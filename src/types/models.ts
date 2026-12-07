@@ -1,0 +1,141 @@
+export type MarkdownViewMode = "edit" | "split" | "preview";
+export type LeftToolTab = "project" | "outline";
+export type BottomToolTab = "git" | "terminal";
+export type GitSubTab = "changes" | "log";
+export type DiffViewMode = "unified" | "side-by-side";
+export type TerminalShell = "powershell" | "cmd";
+
+export type GitFileStatusKind = "M" | "A" | "D" | "R" | "U" | "C" | "";
+
+export interface FileNode {
+  name: string;
+  path: string;
+  relativePath: string;
+  isDir: boolean;
+  size: number;
+}
+
+export interface FileContentPayload {
+  path: string;
+  content: string;
+  isLarge: boolean;
+  isBinary: boolean;
+  isImage: boolean;
+  imageDataUrl?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  size: number;
+  eol: "LF" | "CRLF";
+}
+
+export interface TabItem {
+  path: string;
+  name: string;
+  relativePath: string;
+  content: string;
+  savedContent: string;
+  isDirty: boolean;
+  isLarge: boolean;
+  isBinary: boolean;
+  isImage: boolean;
+  imageDataUrl?: string;
+  size: number;
+  eol: "LF" | "CRLF";
+  cursorLine: number;
+  cursorCol: number;
+  lastSavedAt?: string;
+}
+
+export interface OutlineHeading {
+  level: number;
+  text: string;
+  line: number;
+}
+
+export interface GitFileEntry {
+  path: string;
+  name: string;
+  dir: string;
+  status: GitFileStatusKind;
+  staged: boolean;
+  untracked?: boolean;
+}
+
+export interface GitStatusPayload {
+  isRepo: boolean;
+  branch: string;
+  ahead: number;
+  behind: number;
+  staged: GitFileEntry[];
+  unstaged: GitFileEntry[];
+}
+
+export interface GitDiffPayload {
+  path: string;
+  status: GitFileStatusKind;
+  isImage: boolean;
+  isLarge: boolean;
+  oldText: string;
+  newText: string;
+  oldImageUrl?: string;
+  newImageUrl?: string;
+  oldSize?: number;
+  newSize?: number;
+  oldDimensions?: string;
+  newDimensions?: string;
+}
+
+export interface CommitEntry {
+  hash: string;
+  shortHash: string;
+  author: string;
+  date: string;
+  message: string;
+  refs?: string;
+}
+
+export interface CommitFileEntry {
+  path: string;
+  name: string;
+  dir: string;
+  status: GitFileStatusKind;
+}
+
+export interface BranchInfo {
+  name: string;
+  current: boolean;
+  remote: boolean;
+}
+
+export interface SearchMatchLine {
+  line: number;
+  column: number;
+  text: string;
+  matchStart: number;
+  matchEnd: number;
+}
+
+export interface SearchMatchFile {
+  path: string;
+  relativePath: string;
+  matches: SearchMatchLine[];
+}
+
+export interface SessionState {
+  lastWorkspace: string | null;
+  recentWorkspaces: string[];
+  openTabs: string[];
+  activeTabPath: string | null;
+  leftWidth: number;
+  bottomHeight: number;
+  leftOpen: boolean;
+  leftTab: LeftToolTab;
+  bottomOpen: boolean;
+  bottomTab: BottomToolTab;
+  markdownMode: MarkdownViewMode;
+  previewCentered: boolean;
+}
+
+export interface FsChangedEvent {
+  paths: string[];
+}

@@ -1,0 +1,295 @@
+import { useEffect, useRef, useState } from "react";
+import { Terminal as XTerm } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import "@xterm/xterm/css/xterm.css";
+import { Plus, X, Minus, ChevronDown } from "lucide-react";
+import { backend } from "../../services/backend";
+import type { TerminalShell } from "../../types/models";
+import { useUiStore } from "../../stores/uiStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
+
+interface TermTab {
+  id: string;
+  title: string;
+  shell: TerminalShell;
+  ptyId?: string;
+}
+
+function XtermInstance({
+  tab,
+  active,
+  cwd,
+  onReadyPty,
+}: {
+  tab: TermTab;
+  active: boolean;
+  cwd: string;
+  onReadyPty: (tabId: string, ptyId: string) => void;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const ptyIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    const term = new XTerm({
+      scrollback: 2000,
+      fontSize: 13,
+      lineHeight: 1.35,
+      fontFamily: '"JetBrains Mono", "Consolas", "Cascadia Mono", monospace',
+      cursorStyle: "bar",
+      cursorBlink: true,
+      theme: {
+        background: "#FFFFFF",
+        foreground: "#080808",
+        cursor: "#3574F0",
+        selectionBackground: "#D4E2FF",
+        black: "#080808",
+        red: "#C93B3B",
+        green: "#067D17",
+        yellow: "#B45309",
+        blue: "#0B57D0",
+        magenta: "#871094",
+        cyan: "#00627A",
+        white: "#6C707E",
+        brightBlack: "#6C707E",
+        brightRed: "#DC2626",
+        brightGreen: "#16A34A",
+        brightYellow: "#D97706",
+        brightBlue: "#3574F0",
+        brightMagenta: "#A21CAF",
+        brightCyan: "#0891B2",
+        brightWhite: "#080808",
+      },
+    });
+
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(host);
+    fitRef.current = fit;
+
+    const safeFit = () => {
+      if (!host || host.clientWidth < 20 || host.clientHeight < 20) return false;
+      try {
+        fit.fit();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    let unlistenOut: (() => void) | null = null;
+    let unlistenExit: (() => void) | null = null;
+    let disposed = false;
+
+    const initPty = async () => {
+      safeFit();
+      const cols = term.cols || 80;
+      const rows = term.rows || 24;
+      try {
+        const ptyId = await backend.ptySpawn(tab.shell, cwd, cols, rows);
+        if (disposed) {
+          void backend.ptyKill(ptyId);
+          return;
+        }
+        ptyIdRef.current = ptyId;
+        onReadyPty(tab.id, ptyId);
+
+        unlistenOut = await backend.onPtyOutput(ptyId, (chunk) => {
+          term.write(chunk);
+        });
+        unlistenExit = await backend.onPtyExit(ptyId, () => {
+          term.writeln("\r\n[终端进程已退出]");
+        });
+      } catch (err) {
+        term.writeln(`\r\n[启动终端失败: ${String(err)}]`);
+      }
+    };
+
+    const rafId = requestAnimationFrame(() => {
+      if (!disposed) void initPty();
+    });
+
+    const dataDisp = term.onData((data) => {
+      if (ptyIdRef.current) {
+        void backend.ptyWrite(ptyIdRef.current, data);
+      }
+    });
+
+    const ro = new ResizeObserver(() => {
+      if (safeFit() && ptyIdRef.current) {
+        void backend.ptyResize(ptyIdRef.current, term.cols, term.rows);
+      }
+    });
+    ro.observe(host);
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+      dataDisp.dispose();
+      unlistenOut?.();
+      unlistenExit?.();
+      if (ptyIdRef.current) {
+        void backend.ptyKill(ptyIdRef.current);
+      }
+      term.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (active && hostRef.current && hostRef.current.clientWidth >= 20 && hostRef.current.clientHeight >= 20) {
+      requestAnimationFrame(() => {
+        try {
+          fitRef.current?.fit();
+        } catch {
+          // ignore
+        }
+      });
+    }
+  }, [active]);
+
+  return (
+    <div
+      ref={hostRef}
+      className={`h-full w-full px-2 py-1 bg-editor ${active ? "block" : "hidden"}`}
+    />
+  );
+}
+
+export function TerminalPanel() {
+  const rootPath = useWorkspaceStore((s) => s.rootPath) ?? "";
+  const setBottomOpen = useUiStore((s) => s.setBottomOpen);
+
+  const [tabs, setTabs] = useState<TermTab[]>(() => [
+    { id: "term-1", title: "PowerShell", shell: "powershell" },
+  ]);
+  const [activeId, setActiveId] = useState<string>("term-1");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const counterRef = useRef(2);
+
+  const spawnTab = (shell: TerminalShell) => {
+    setMenuOpen(false);
+    const id = `term-${counterRef.current++}`;
+    const label = shell === "cmd" ? "cmd" : "PowerShell";
+    setTabs((prev) => [...prev, { id, title: `${label} #${counterRef.current - 1}`, shell }]);
+    setActiveId(id);
+  };
+
+  const closeTab = (id: string) => {
+    setTabs((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      if (activeId === id) {
+        setActiveId(next[next.length - 1]?.id ?? "");
+      }
+      if (next.length === 0) {
+        setBottomOpen(false);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div className="h-full flex flex-col bg-chrome">
+      <div className="h-[26px] px-2.5 border-b border-subtle flex items-center justify-between shrink-0 select-none">
+        <div className="flex items-center gap-1 h-full">
+          <span className="text-[12px] font-semibold text-ink mr-2">Terminal:</span>
+          {tabs.map((t) => {
+            const isActive = t.id === activeId;
+            return (
+              <div
+                key={t.id}
+                onClick={() => setActiveId(t.id)}
+                className={`relative h-full px-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
+                  isActive
+                    ? "bg-editor text-ink font-medium"
+                    : "text-inkMuted hover:bg-hover hover:text-ink"
+                }`}
+              >
+                <span>{t.title}</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    closeTab(t.id);
+                  }}
+                  className="p-0.5 rounded-[3px] hover:bg-[#DFE3EB]"
+                  title="关闭终端"
+                >
+                  <X size={11} strokeWidth={1.6} />
+                </button>
+                {isActive && (
+                  <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-accent" />
+                )}
+              </div>
+            );
+          })}
+
+          <div className="relative ml-1 flex items-center">
+            <button
+              type="button"
+              onClick={() => spawnTab("powershell")}
+              className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
+              title="新建 PowerShell 终端"
+            >
+              <Plus size={12} strokeWidth={1.6} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              className="p-0.5 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
+              title="选择 Shell 类型"
+            >
+              <ChevronDown size={11} strokeWidth={1.6} />
+            </button>
+
+            {menuOpen && (
+              <div className="absolute left-0 top-full mt-0.5 w-36 bg-white border border-subtle rounded shadow-md py-1 z-50 text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => spawnTab("powershell")}
+                  className="w-full px-3 py-1 text-left hover:bg-hover"
+                >
+                  PowerShell
+                </button>
+                <button
+                  type="button"
+                  onClick={() => spawnTab("cmd")}
+                  className="w-full px-3 py-1 text-left hover:bg-hover"
+                >
+                  Command Prompt (cmd)
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setBottomOpen(false)}
+          className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
+          title="隐藏 Terminal (Alt+F12)"
+        >
+          <Minus size={12} strokeWidth={1.5} />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-hidden bg-editor">
+        {tabs.map((t) => (
+          <XtermInstance
+            key={t.id}
+            tab={t}
+            active={t.id === activeId}
+            cwd={rootPath}
+            onReadyPty={(tabId, ptyId) => {
+              setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, ptyId } : x)));
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}

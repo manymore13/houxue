@@ -1,0 +1,62 @@
+mod fs;
+mod git;
+mod pty;
+mod search;
+mod session;
+mod watcher;
+
+use fs::SelfWriteGuard;
+use pty::PtyManager;
+use tauri::{Manager, RunEvent};
+use watcher::WatcherState;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(SelfWriteGuard::default())
+        .manage(WatcherState::default())
+        .manage(PtyManager::default())
+        .invoke_handler(tauri::generate_handler![
+            fs::read_dir,
+            fs::read_file,
+            fs::write_file,
+            fs::save_pasted_image,
+            fs::create_entry,
+            fs::rename_entry,
+            fs::trash_entry,
+            fs::reveal_in_explorer,
+            watcher::watch_workspace,
+            session::load_session,
+            session::save_session,
+            search::list_workspace_files,
+            search::search_in_files,
+            git::git_init,
+            git::git_status,
+            git::git_diff_content,
+            git::git_stage,
+            git::git_unstage,
+            git::git_rollback,
+            git::git_commit,
+            git::git_last_commit_message,
+            git::git_log,
+            git::git_commit_files,
+            git::git_branches,
+            git::git_checkout,
+            git::git_create_branch,
+            git::git_remote_op,
+            pty::pty_spawn,
+            pty::pty_write,
+            pty::pty_resize,
+            pty::pty_kill,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building IDER application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            let pty_mgr = app_handle.state::<PtyManager>();
+            pty_mgr.kill_all();
+        }
+    });
+}

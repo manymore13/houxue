@@ -1,0 +1,47 @@
+:root {
+  /* 背景色 */
+  --bg-chrome: #F7F8FA;
+  --bg-editor: #FFFFFF;
+  --bg-hover: #EDF0F5;
+  --bg-selected-focused: #D4E2FF;
+  --bg-selected-unfocused: #E8EAEE;
+
+  /* 边框与分割线 */
+  --border-subtle: #EBECF0;
+  --border-strong: #D1D5DB;
+
+  /* 文字色 */
+  --text-primary: #080808;
+  --text-secondary: #6C707E;
+  --text-muted: #9CA3AF;
+
+  /* 品牌与强调色 */
+  --accent-blue: #3574F0;
+
+  /* Git 文件状态色 */
+  --git-modified: #0B57D0;
+  --git-added: #067D17;
+  --git-deleted: #6C707E;
+  --git-conflict: #C93B3B;
+
+  /* Diff 词级高亮色（IntelliJ Light） */
+  --diff-add-line: #E6F6E6;
+  --diff-add-word: #B7E6B7;
+  --diff-del-line: #FCEAEA;
+  --diff-del-word: #F5B8B8;
+  --diff-change-marker: #D4E2FF;
+
+  /* 排版与微交互令牌 */
+  --editor-gutter-text: #A8ADBD;
+  --editor-selection: #A6D2FF;
+  --md-quote-bg: #F7F8FA;
+  --md-code-pill-bg: #F3F4F6;
+  --md-code-pill-border: #E5E7EB;
+
+  /* 动态焦点感知选中色 */
+  --selection-active: var(--bg-selected-focused);
+}
+
+body.window-blurred {
+  --selection-active: var(--bg-selected-unfocused);
+}

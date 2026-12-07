@@ -1,0 +1,226 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open } from "@tauri-apps/plugin-dialog";
+import type { BackendAdapter } from "./backend";
+import type {
+  BranchInfo,
+  CommitEntry,
+  CommitFileEntry,
+  FileContentPayload,
+  FileNode,
+  FsChangedEvent,
+  GitDiffPayload,
+  GitStatusPayload,
+  SearchMatchFile,
+  SessionState,
+} from "../types/models";
+
+function joinLocalPath(baseFile: string, rel: string): string {
+  const cleanRel = rel.replace(/\//g, "\\");
+  if (/^[a-zA-Z]:[\\/]/.test(cleanRel) || cleanRel.startsWith("\\\\")) {
+    return cleanRel;
+  }
+  const normalizedBase = baseFile.replace(/\//g, "\\");
+  const lastSlash = normalizedBase.lastIndexOf("\\");
+  const dir = lastSlash >= 0 ? normalizedBase.slice(0, lastSlash) : normalizedBase;
+  const parts = dir.split("\\");
+  for (const seg of cleanRel.split("\\")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (parts.length > 1) parts.pop();
+    } else {
+      parts.push(seg);
+    }
+  }
+  return parts.join("\\");
+}
+
+export const tauriBackend: BackendAdapter = {
+  isTauri: true,
+
+  async pickFolder() {
+    const res = await open({ directory: true, multiple: false, title: "打开本地目录" });
+    return typeof res === "string" ? res : null;
+  },
+
+  async watchWorkspace(root) {
+    await invoke("watch_workspace", { root });
+  },
+
+  async readDir(path, root) {
+    return invoke<FileNode[]>("read_dir", { path, root });
+  },
+
+  async readFile(path) {
+    return invoke<FileContentPayload>("read_file", { path });
+  },
+
+  async writeFile(path, content) {
+    await invoke("write_file", { path, content });
+  },
+
+  async savePastedImage(docPath, base64Png) {
+    return invoke<string>("save_pasted_image", { docPath, base64Png });
+  },
+
+  async createEntry(parentDir, name, isDir) {
+    return invoke<string>("create_entry", { parentDir, name, isDir });
+  },
+
+  async renameEntry(oldPath, newName) {
+    return invoke<string>("rename_entry", { oldPath, newName });
+  },
+
+  async trashEntry(path) {
+    await invoke("trash_entry", { path });
+  },
+
+  async revealInExplorer(path) {
+    await invoke("reveal_in_explorer", { path });
+  },
+
+  resolveAssetUrl(docPath, relSrc) {
+    if (/^(https?:|data:|asset:|https?:\/\/asset\.localhost)/i.test(relSrc)) {
+      return relSrc;
+    }
+    const decodedRel = decodeURIComponent(relSrc);
+    const fullPath = joinLocalPath(docPath, decodedRel);
+    return convertFileSrc(fullPath);
+  },
+
+  async listWorkspaceFiles(root) {
+    return invoke<string[]>("list_workspace_files", { root });
+  },
+
+  async searchInFiles(root, query, caseSensitive, regex) {
+    return invoke<SearchMatchFile[]>("search_in_files", {
+      root,
+      query,
+      caseSensitive,
+      regex,
+    });
+  },
+
+  async gitInit(root) {
+    await invoke("git_init", { root });
+  },
+
+  async gitStatus(root) {
+    return invoke<GitStatusPayload>("git_status", { root });
+  },
+
+  async gitDiffContent(root, relPath, staged, commitHash) {
+    return invoke<GitDiffPayload>("git_diff_content", {
+      root,
+      relPath,
+      staged,
+      commitHash: commitHash ?? null,
+    });
+  },
+
+  async gitStage(root, paths) {
+    await invoke("git_stage", { root, paths });
+  },
+
+  async gitUnstage(root, paths) {
+    await invoke("git_unstage", { root, paths });
+  },
+
+  async gitRollback(root, paths, untrackedPaths) {
+    await invoke("git_rollback", { root, paths, untrackedPaths });
+  },
+
+  async gitCommit(root, message, amend) {
+    return invoke<string>("git_commit", { root, message, amend });
+  },
+
+  async gitLastCommitMessage(root) {
+    return invoke<string>("git_last_commit_message", { root });
+  },
+
+  async gitLog(root, skip, limit, filter) {
+    return invoke<CommitEntry[]>("git_log", {
+      root,
+      skip,
+      limit,
+      filter: filter ?? null,
+    });
+  },
+
+  async gitCommitFiles(root, hash) {
+    return invoke<CommitFileEntry[]>("git_commit_files", { root, hash });
+  },
+
+  async gitBranches(root) {
+    return invoke<BranchInfo[]>("git_branches", { root });
+  },
+
+  async gitCheckout(root, branch) {
+    await invoke("git_checkout", { root, branch });
+  },
+
+  async gitCreateBranch(root, name) {
+    await invoke("git_create_branch", { root, name });
+  },
+
+  async gitRemoteOp(root, op) {
+    return invoke<string>("git_remote_op", { root, op });
+  },
+
+  async ptySpawn(shell, cwd, cols, rows) {
+    return invoke<string>("pty_spawn", { shell, cwd, cols, rows });
+  },
+
+  async ptyWrite(ptyId, data) {
+    await invoke("pty_write", { ptyId, data });
+  },
+
+  async ptyResize(ptyId, cols, rows) {
+    await invoke("pty_resize", { ptyId, cols, rows });
+  },
+
+  async ptyKill(ptyId) {
+    await invoke("pty_kill", { ptyId });
+  },
+
+  async onPtyOutput(ptyId, cb) {
+    return listen<string>(`pty:output:${ptyId}`, (e) => cb(e.payload));
+  },
+
+  async onPtyExit(ptyId, cb) {
+    return listen<number>(`pty:exit:${ptyId}`, (e) => cb(e.payload));
+  },
+
+  async onFsChanged(cb) {
+    return listen<FsChangedEvent>("fs:changed", (e) => cb(e.payload));
+  },
+
+  async onGitDirty(cb) {
+    return listen("git:dirty", () => cb());
+  },
+
+  async loadSession() {
+    return invoke<SessionState | null>("load_session");
+  },
+
+  async saveSession(state) {
+    await invoke("save_session", { state });
+  },
+
+  async windowMinimize() {
+    await getCurrentWindow().minimize();
+  },
+
+  async windowToggleMaximize() {
+    await getCurrentWindow().toggleMaximize();
+  },
+
+  async windowClose() {
+    await getCurrentWindow().close();
+  },
+
+  async windowIsMaximized() {
+    return getCurrentWindow().isMaximized();
+  },
+};

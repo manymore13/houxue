@@ -1,0 +1,335 @@
+import { create } from "zustand";
+import type { OutlineHeading, TabItem } from "../types/models";
+import { backend } from "../services/backend";
+import { useUiStore } from "./uiStore";
+
+interface EditorState {
+  tabs: TabItem[];
+  activeTabPath: string | null;
+  recentFiles: string[];
+  lruOrder: string[]; // Most recently used paths first (max 10 hot buffers)
+  jumpRequest: { path: string; line: number; token: number } | null;
+
+  openFile: (path: string, rootPath: string | null, jumpLine?: number) => Promise<void>;
+  setActiveTab: (path: string) => Promise<void>;
+  closeTab: (path: string) => Promise<void>;
+  closeOtherTabs: (keepPath: string) => Promise<void>;
+  closeTabsToRight: (path: string) => Promise<void>;
+  closeAllTabs: () => Promise<void>;
+  reorderTabs: (fromIdx: number, toIdx: number) => void;
+  updateContent: (path: string, newContent: string) => void;
+  updateCursor: (path: string, line: number, col: number) => void;
+  saveTab: (path: string) => Promise<void>;
+  saveAllDirty: () => Promise<void>;
+  reloadFromDiskIfClean: (changedPaths: string[]) => Promise<void>;
+  renameTabPath: (oldPath: string, newPath: string) => void;
+  removeTabsUnderPath: (targetPath: string) => void;
+  requestJumpToLine: (path: string, line: number) => void;
+  clearTabs: () => void;
+}
+
+const MAX_HOT_BUFFERS = 10;
+
+function toRel(fullPath: string, root: string | null): string {
+  if (!root) return fullPath;
+  const nr = root.replace(/\//g, "\\").replace(/\\+$/, "");
+  const nf = fullPath.replace(/\//g, "\\");
+  if (nf.toLowerCase().startsWith(nr.toLowerCase() + "\\")) {
+    return nf.slice(nr.length + 1).replace(/\\/g, "/");
+  }
+  return nf.replace(/\\/g, "/");
+}
+
+function getBaseName(p: string): string {
+  const idx = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/"));
+  return idx >= 0 ? p.slice(idx + 1) : p;
+}
+
+function nowTimeStr(): string {
+  const d = new Date();
+  return d.toTimeString().slice(0, 8);
+}
+
+export function extractMarkdownOutline(content: string): OutlineHeading[] {
+  const headings: OutlineHeading[] = [];
+  const lines = content.split(/\r?\n/);
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const m = /^(#{1,6})\s+(.+?)\s*#*$/.exec(line);
+    if (m) {
+      headings.push({
+        level: m[1].length,
+        text: m[2].trim(),
+        line: i + 1,
+      });
+    }
+  }
+  return headings;
+}
+
+export const useEditorStore = create<EditorState>((set, get) => ({
+  tabs: [],
+  activeTabPath: null,
+  recentFiles: [],
+  lruOrder: [],
+  jumpRequest: null,
+
+  openFile: async (path, rootPath, jumpLine) => {
+    const normPath = path.replace(/\//g, "\\");
+    const existing = get().tabs.find((t) => t.path.toLowerCase() === normPath.toLowerCase());
+    const prevActive = get().activeTabPath;
+    if (prevActive && prevActive.toLowerCase() !== normPath.toLowerCase()) {
+      await get().saveTab(prevActive);
+    }
+
+    if (existing) {
+      // If buffer was evicted by LRU, reload from disk
+      if (!existing.isBinary && !existing.isImage && existing.content === "" && existing.size > 0) {
+        const payload = await backend.readFile(existing.path);
+        set((s) => ({
+          tabs: s.tabs.map((t) =>
+            t.path === existing.path
+              ? { ...t, content: payload.content, savedContent: payload.content }
+              : t,
+          ),
+        }));
+      }
+      const nextLru = [existing.path, ...get().lruOrder.filter((p) => p !== existing.path)];
+      const nextRecent = [
+        existing.relativePath,
+        ...get().recentFiles.filter((r) => r !== existing.relativePath),
+      ].slice(0, 20);
+      set({
+        activeTabPath: existing.path,
+        lruOrder: nextLru,
+        recentFiles: nextRecent,
+        ...(jumpLine
+          ? { jumpRequest: { path: existing.path, line: jumpLine, token: Date.now() } }
+          : {}),
+      });
+      return;
+    }
+
+    const payload = await backend.readFile(normPath);
+    const rel = toRel(normPath, rootPath);
+    const tab: TabItem = {
+      path: payload.path,
+      name: getBaseName(payload.path),
+      relativePath: rel,
+      content: payload.content,
+      savedContent: payload.content,
+      isDirty: false,
+      isLarge: payload.isLarge,
+      isBinary: payload.isBinary,
+      isImage: payload.isImage,
+      imageDataUrl: payload.imageDataUrl,
+      size: payload.size,
+      eol: payload.eol,
+      cursorLine: jumpLine ?? 1,
+      cursorCol: 1,
+    };
+
+    const nextLru = [tab.path, ...get().lruOrder.filter((p) => p !== tab.path)];
+    const hotSet = new Set(nextLru.slice(0, MAX_HOT_BUFFERS));
+
+    set((s) => ({
+      tabs: [
+        ...s.tabs.map((t) =>
+          !hotSet.has(t.path) && !t.isDirty ? { ...t, content: "", savedContent: "" } : t,
+        ),
+        tab,
+      ],
+      activeTabPath: tab.path,
+      lruOrder: nextLru,
+      recentFiles: [rel, ...s.recentFiles.filter((r) => r !== rel)].slice(0, 20),
+      ...(jumpLine ? { jumpRequest: { path: tab.path, line: jumpLine, token: Date.now() } } : {}),
+    }));
+  },
+
+  setActiveTab: async (path) => {
+    const prev = get().activeTabPath;
+    if (prev && prev !== path) {
+      await get().saveTab(prev);
+    }
+    const target = get().tabs.find((t) => t.path === path);
+    if (!target) return;
+    if (!target.isBinary && !target.isImage && target.content === "" && target.size > 0) {
+      const payload = await backend.readFile(target.path);
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.path === target.path
+            ? { ...t, content: payload.content, savedContent: payload.content }
+            : t,
+        ),
+      }));
+    }
+    const nextLru = [path, ...get().lruOrder.filter((p) => p !== path)];
+    set({ activeTabPath: path, lruOrder: nextLru });
+  },
+
+  closeTab: async (path) => {
+    await get().saveTab(path);
+    const { tabs, activeTabPath } = get();
+    const idx = tabs.findIndex((t) => t.path === path);
+    if (idx < 0) return;
+    const nextTabs = tabs.filter((t) => t.path !== path);
+    let nextActive = activeTabPath;
+    if (activeTabPath === path) {
+      nextActive = nextTabs[Math.min(idx, nextTabs.length - 1)]?.path ?? null;
+    }
+    set({
+      tabs: nextTabs,
+      activeTabPath: nextActive,
+      lruOrder: get().lruOrder.filter((p) => p !== path),
+    });
+  },
+
+  closeOtherTabs: async (keepPath) => {
+    await get().saveAllDirty();
+    const keep = get().tabs.find((t) => t.path === keepPath);
+    if (!keep) return;
+    set({ tabs: [keep], activeTabPath: keep.path, lruOrder: [keep.path] });
+  },
+
+  closeTabsToRight: async (path) => {
+    await get().saveAllDirty();
+    const { tabs, activeTabPath } = get();
+    const idx = tabs.findIndex((t) => t.path === path);
+    if (idx < 0) return;
+    const nextTabs = tabs.slice(0, idx + 1);
+    const activeStill = nextTabs.some((t) => t.path === activeTabPath);
+    set({
+      tabs: nextTabs,
+      activeTabPath: activeStill ? activeTabPath : path,
+    });
+  },
+
+  closeAllTabs: async () => {
+    await get().saveAllDirty();
+    set({ tabs: [], activeTabPath: null, lruOrder: [] });
+  },
+
+  reorderTabs: (fromIdx, toIdx) => {
+    const tabs = [...get().tabs];
+    if (fromIdx < 0 || toIdx < 0 || fromIdx >= tabs.length || toIdx >= tabs.length) return;
+    const [moved] = tabs.splice(fromIdx, 1);
+    tabs.splice(toIdx, 0, moved);
+    set({ tabs });
+  },
+
+  updateContent: (path, newContent) => {
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.path === path
+          ? { ...t, content: newContent, isDirty: newContent !== t.savedContent }
+          : t,
+      ),
+    }));
+  },
+
+  updateCursor: (path, line, col) => {
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.path === path ? { ...t, cursorLine: line, cursorCol: col } : t,
+      ),
+    }));
+  },
+
+  saveTab: async (path) => {
+    const tab = get().tabs.find((t) => t.path === path);
+    if (!tab || !tab.isDirty || tab.isBinary || tab.isImage) return;
+    await backend.writeFile(tab.path, tab.content);
+    const savedAt = nowTimeStr();
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.path === path
+          ? {
+              ...t,
+              savedContent: tab.content,
+              isDirty: false,
+              size: tab.content.length,
+              lastSavedAt: savedAt,
+            }
+          : t,
+      ),
+    }));
+    useUiStore.getState().setStatusMessage(`已自动保存 · ${savedAt}`);
+  },
+
+  saveAllDirty: async () => {
+    const dirtyTabs = get().tabs.filter((t) => t.isDirty);
+    for (const t of dirtyTabs) {
+      await get().saveTab(t.path);
+    }
+  },
+
+  reloadFromDiskIfClean: async (changedPaths) => {
+    const lowerSet = new Set(changedPaths.map((p) => p.replace(/\//g, "\\").toLowerCase()));
+    const tabs = get().tabs;
+    for (const t of tabs) {
+      if (lowerSet.has(t.path.toLowerCase()) && !t.isDirty) {
+        try {
+          const payload = await backend.readFile(t.path);
+          set((s) => ({
+            tabs: s.tabs.map((item) =>
+              item.path === t.path
+                ? {
+                    ...item,
+                    content: payload.content,
+                    savedContent: payload.content,
+                    imageDataUrl: payload.imageDataUrl,
+                    size: payload.size,
+                    isLarge: payload.isLarge,
+                  }
+                : item,
+            ),
+          }));
+        } catch {
+          // file may have been deleted
+        }
+      }
+    }
+  },
+
+  renameTabPath: (oldPath, newPath) => {
+    const normOld = oldPath.replace(/\//g, "\\").toLowerCase();
+    const normNew = newPath.replace(/\//g, "\\");
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.path.toLowerCase() === normOld
+          ? { ...t, path: normNew, name: getBaseName(normNew) }
+          : t,
+      ),
+      activeTabPath:
+        s.activeTabPath?.toLowerCase() === normOld ? normNew : s.activeTabPath,
+    }));
+  },
+
+  removeTabsUnderPath: (targetPath) => {
+    const normTarget = targetPath.replace(/\//g, "\\").toLowerCase();
+    set((s) => {
+      const next = s.tabs.filter(
+        (t) =>
+          t.path.toLowerCase() !== normTarget &&
+          !t.path.toLowerCase().startsWith(normTarget + "\\"),
+      );
+      const activeAlive = next.some((t) => t.path === s.activeTabPath);
+      return {
+        tabs: next,
+        activeTabPath: activeAlive ? s.activeTabPath : (next[0]?.path ?? null),
+      };
+    });
+  },
+
+  requestJumpToLine: (path, line) => {
+    set({ jumpRequest: { path, line, token: Date.now() } });
+  },
+
+  clearTabs: () => set({ tabs: [], activeTabPath: null, lruOrder: [] }),
+}));

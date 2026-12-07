@@ -1,0 +1,288 @@
+import { useEffect, useRef, useState } from "react";
+import { backend } from "./services/backend";
+import { useEditorStore } from "./stores/editorStore";
+import { useGitStore } from "./stores/gitStore";
+import {
+  DEFAULT_BOTTOM_HEIGHT,
+  DEFAULT_LEFT_WIDTH,
+  useUiStore,
+} from "./stores/uiStore";
+import { useWorkspaceStore } from "./stores/workspaceStore";
+import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
+
+import { TitleMenuBar } from "./components/chrome/TitleMenuBar";
+import { BreadcrumbToolbar } from "./components/chrome/BreadcrumbToolbar";
+import { BottomToolBar } from "./components/chrome/BottomToolBar";
+import { StatusBar } from "./components/chrome/StatusBar";
+import { ToolWindowRail } from "./components/sidebar/ToolWindowRail";
+import { ProjectTree } from "./components/sidebar/ProjectTree";
+import { OutlinePanel } from "./components/sidebar/OutlinePanel";
+import { EditorWorkspace } from "./components/editor/EditorWorkspace";
+import { GitPanel } from "./components/git/GitPanel";
+import { TerminalPanel } from "./components/terminal/TerminalPanel";
+import { QuickOpenModal } from "./components/modals/QuickOpenModal";
+import { GlobalSearchModal } from "./components/modals/GlobalSearchModal";
+
+export default function App() {
+  useGlobalShortcuts();
+
+  const leftWidth = useUiStore((s) => s.leftWidth);
+  const bottomHeight = useUiStore((s) => s.bottomHeight);
+  const leftOpen = useUiStore((s) => s.leftOpen);
+  const leftTab = useUiStore((s) => s.leftTab);
+  const bottomOpen = useUiStore((s) => s.bottomOpen);
+  const bottomTab = useUiStore((s) => s.bottomTab);
+  const zenMode = useUiStore((s) => s.zenMode);
+  const markdownMode = useUiStore((s) => s.markdownMode);
+  const previewCentered = useUiStore((s) => s.previewCentered);
+  const setLeftWidth = useUiStore((s) => s.setLeftWidth);
+  const setBottomHeight = useUiStore((s) => s.setBottomHeight);
+  const setWindowFocused = useUiStore((s) => s.setWindowFocused);
+
+  const rootPath = useWorkspaceStore((s) => s.rootPath);
+  const recentWorkspaces = useWorkspaceStore((s) => s.recentWorkspaces);
+  const tabs = useEditorStore((s) => s.tabs);
+  const activeTabPath = useEditorStore((s) => s.activeTabPath);
+
+  const [draggingLeft, setDraggingLeft] = useState(false);
+  const [draggingBottom, setDraggingBottom] = useState(false);
+  const [terminalActivated, setTerminalActivated] = useState(false);
+  const sessionReadyRef = useRef(false);
+
+  // Lazy-activate Terminal only when user actually opens it
+  useEffect(() => {
+    if (bottomOpen && bottomTab === "terminal") {
+      setTerminalActivated(true);
+    }
+  }, [bottomOpen, bottomTab]);
+
+  // Window focus/blur awareness & auto-save on blur
+  useEffect(() => {
+    const onFocus = () => {
+      document.body.classList.remove("window-blurred");
+      setWindowFocused(true);
+    };
+    const onBlur = () => {
+      document.body.classList.add("window-blurred");
+      setWindowFocused(false);
+      void useEditorStore.getState().saveAllDirty();
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [setWindowFocused]);
+
+  // Load saved session on startup
+  useEffect(() => {
+    let mounted = true;
+    const init = async () => {
+      try {
+        const session = await backend.loadSession();
+        if (!mounted) return;
+        if (session) {
+          useUiStore.getState().applyLayoutFromSession(session);
+          useWorkspaceStore.getState().setRecentWorkspaces(session.recentWorkspaces ?? []);
+          if (session.lastWorkspace) {
+            await useWorkspaceStore.getState().openWorkspace(session.lastWorkspace);
+            await useGitStore.getState().refreshStatus(session.lastWorkspace);
+            await useGitStore.getState().loadLog(session.lastWorkspace, true);
+            for (const p of session.openTabs ?? []) {
+              try {
+                await useEditorStore.getState().openFile(p, session.lastWorkspace);
+              } catch {
+                // Skip missing file from previous session
+              }
+            }
+            if (session.activeTabPath) {
+              await useEditorStore.getState().setActiveTab(session.activeTabPath);
+            }
+          }
+        }
+      } catch {
+        // Fresh startup without prior session
+      } finally {
+        sessionReadyRef.current = true;
+      }
+    };
+    void init();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Debounced session persistence
+  useEffect(() => {
+    if (!sessionReadyRef.current) return;
+    const timer = window.setTimeout(() => {
+      void backend.saveSession({
+        lastWorkspace: rootPath,
+        recentWorkspaces,
+        openTabs: tabs.map((t) => t.path),
+        activeTabPath,
+        leftWidth,
+        bottomHeight,
+        leftOpen,
+        leftTab,
+        bottomOpen,
+        bottomTab,
+        markdownMode,
+        previewCentered,
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [
+    rootPath,
+    recentWorkspaces,
+    tabs,
+    activeTabPath,
+    leftWidth,
+    bottomHeight,
+    leftOpen,
+    leftTab,
+    bottomOpen,
+    bottomTab,
+    markdownMode,
+    previewCentered,
+  ]);
+
+  // Subscribe to Rust filesystem watcher & git dirty events
+  useEffect(() => {
+    let unlistenFs: (() => void) | undefined;
+    let unlistenGit: (() => void) | undefined;
+
+    void backend
+      .onFsChanged((ev) => {
+        void useWorkspaceStore.getState().refreshExpandedDirs();
+        void useEditorStore.getState().reloadFromDiskIfClean(ev.paths);
+      })
+      .then((fn) => {
+        unlistenFs = fn;
+      });
+
+    void backend
+      .onGitDirty(() => {
+        const root = useWorkspaceStore.getState().rootPath;
+        if (root) void useGitStore.getState().refreshStatus(root);
+      })
+      .then((fn) => {
+        unlistenGit = fn;
+      });
+
+    return () => {
+      unlistenFs?.();
+      unlistenGit?.();
+    };
+  }, []);
+
+  const startLeftDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setDraggingLeft(true);
+    const startX = e.clientX;
+    const startW = leftWidth;
+    const onMove = (ev: MouseEvent) => {
+      setLeftWidth(startW + (ev.clientX - startX));
+    };
+    const onUp = () => {
+      setDraggingLeft(false);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const startBottomDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setDraggingBottom(true);
+    const startY = e.clientY;
+    const startH = bottomHeight;
+    const maxH = Math.floor(window.innerHeight * 0.6);
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.min(maxH, Math.max(140, startH - (ev.clientY - startY)));
+      setBottomHeight(next);
+    };
+    const onUp = () => {
+      setDraggingBottom(false);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-chrome text-ink overflow-hidden border border-subtle">
+      {/* 区域 1：自定义标题栏 + 经典菜单栏 (28px) */}
+      <TitleMenuBar />
+
+      {/* 区域 2：面包屑 + Git 微胶囊工具栏 (28px)，Zen 模式隐藏 */}
+      {!zenMode && <BreadcrumbToolbar />}
+
+      {/* 中间核心工作区 */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* 区域 3：22px 竖排 Tool Window 条 */}
+        {!zenMode && <ToolWindowRail />}
+
+        {/* 区域 4：左侧可折叠侧边栏 */}
+        {!zenMode && leftOpen && (
+          <>
+            <aside
+              style={{ width: `${leftWidth}px` }}
+              className="h-full shrink-0 overflow-hidden"
+            >
+              {leftTab === "project" ? <ProjectTree /> : <OutlinePanel />}
+            </aside>
+            <div
+              onMouseDown={startLeftDrag}
+              onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
+              title="拖拽调整侧边栏宽度，双击还原"
+              className={`ider-splitter-v ${draggingLeft ? "dragging" : ""}`}
+            />
+          </>
+        )}
+
+        {/* 右侧主体：编辑器 + 底部可折叠面板 */}
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          <EditorWorkspace />
+
+          {!zenMode && bottomOpen && (
+            <>
+              <div
+                onMouseDown={startBottomDrag}
+                onDoubleClick={() => setBottomHeight(DEFAULT_BOTTOM_HEIGHT)}
+                title="拖拽调整面板高度，双击还原"
+                className={`ider-splitter-h ${draggingBottom ? "dragging" : ""}`}
+              />
+              <section
+                style={{ height: `${bottomHeight}px` }}
+                className="w-full shrink-0 overflow-hidden border-t border-subtle"
+              >
+                <div className={bottomTab === "git" ? "h-full" : "hidden"}>
+                  <GitPanel />
+                </div>
+                {terminalActivated && (
+                  <div className={bottomTab === "terminal" ? "h-full" : "hidden"}>
+                    <TerminalPanel />
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* 区域 7a：底部工具窗口切换条 (22px) */}
+      {!zenMode && <BottomToolBar />}
+
+      {/* 区域 7b：底部状态栏 (22px) */}
+      <StatusBar />
+
+      {/* 快捷弹窗 */}
+      <QuickOpenModal />
+      <GlobalSearchModal />
+    </div>
+  );
+}

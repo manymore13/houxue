@@ -1,0 +1,81 @@
+import type {
+  BranchInfo,
+  CommitEntry,
+  CommitFileEntry,
+  FileContentPayload,
+  FileNode,
+  FsChangedEvent,
+  GitDiffPayload,
+  GitStatusPayload,
+  SearchMatchFile,
+  SessionState,
+  TerminalShell,
+} from "../types/models";
+import { tauriBackend } from "./tauriBackend";
+import { mockBackend } from "./mockBackend";
+
+export interface BackendAdapter {
+  isTauri: boolean;
+  pickFolder: () => Promise<string | null>;
+  watchWorkspace: (root: string) => Promise<void>;
+  readDir: (path: string, root: string) => Promise<FileNode[]>;
+  readFile: (path: string) => Promise<FileContentPayload>;
+  writeFile: (path: string, content: string) => Promise<void>;
+  savePastedImage: (docPath: string, base64Png: string) => Promise<string>;
+  createEntry: (parentDir: string, name: string, isDir: boolean) => Promise<string>;
+  renameEntry: (oldPath: string, newName: string) => Promise<string>;
+  trashEntry: (path: string) => Promise<void>;
+  revealInExplorer: (path: string) => Promise<void>;
+  resolveAssetUrl: (docPath: string, relSrc: string) => string;
+
+  listWorkspaceFiles: (root: string) => Promise<string[]>;
+  searchInFiles: (
+    root: string,
+    query: string,
+    caseSensitive: boolean,
+    regex: boolean,
+  ) => Promise<SearchMatchFile[]>;
+
+  gitInit: (root: string) => Promise<void>;
+  gitStatus: (root: string) => Promise<GitStatusPayload>;
+  gitDiffContent: (
+    root: string,
+    relPath: string,
+    staged: boolean,
+    commitHash?: string,
+  ) => Promise<GitDiffPayload>;
+  gitStage: (root: string, paths: string[]) => Promise<void>;
+  gitUnstage: (root: string, paths: string[]) => Promise<void>;
+  gitRollback: (root: string, paths: string[], untrackedPaths: string[]) => Promise<void>;
+  gitCommit: (root: string, message: string, amend: boolean) => Promise<string>;
+  gitLastCommitMessage: (root: string) => Promise<string>;
+  gitLog: (root: string, skip: number, limit: number, filter?: string) => Promise<CommitEntry[]>;
+  gitCommitFiles: (root: string, hash: string) => Promise<CommitFileEntry[]>;
+  gitBranches: (root: string) => Promise<BranchInfo[]>;
+  gitCheckout: (root: string, branch: string) => Promise<void>;
+  gitCreateBranch: (root: string, name: string) => Promise<void>;
+  gitRemoteOp: (root: string, op: "fetch" | "pull" | "push") => Promise<string>;
+
+  ptySpawn: (shell: TerminalShell, cwd: string, cols: number, rows: number) => Promise<string>;
+  ptyWrite: (ptyId: string, data: string) => Promise<void>;
+  ptyResize: (ptyId: string, cols: number, rows: number) => Promise<void>;
+  ptyKill: (ptyId: string) => Promise<void>;
+  onPtyOutput: (ptyId: string, cb: (data: string) => void) => Promise<() => void>;
+  onPtyExit: (ptyId: string, cb: (code: number) => void) => Promise<() => void>;
+
+  onFsChanged: (cb: (event: FsChangedEvent) => void) => Promise<() => void>;
+  onGitDirty: (cb: () => void) => Promise<() => void>;
+
+  loadSession: () => Promise<SessionState | null>;
+  saveSession: (state: SessionState) => Promise<void>;
+
+  windowMinimize: () => Promise<void>;
+  windowToggleMaximize: () => Promise<void>;
+  windowClose: () => Promise<void>;
+  windowIsMaximized: () => Promise<boolean>;
+}
+
+export const isTauriEnv =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export const backend: BackendAdapter = isTauriEnv ? tauriBackend : mockBackend;
