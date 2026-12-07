@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
-import { FolderOpen, Search, GitBranch } from "lucide-react";
+import { FolderOpen, Search, AlignCenter, Maximize2 } from "lucide-react";
 import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
@@ -9,6 +9,13 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { TabBar } from "./TabBar";
+import {
+  IdeaLogoIcon,
+  IdeaMdEditorOnlyIcon,
+  IdeaMdSplitIcon,
+  IdeaMdPreviewOnlyIcon,
+  IdeaToolGitIcon,
+} from "../icons/IdeaIcons";
 
 export function EditorWorkspace() {
   const tabs = useEditorStore((s) => s.tabs);
@@ -19,6 +26,11 @@ export function EditorWorkspace() {
   const openWorkspace = useWorkspaceStore((s) => s.openWorkspace);
 
   const markdownMode = useUiStore((s) => s.markdownMode);
+  const setMarkdownMode = useUiStore((s) => s.setMarkdownMode);
+  const previewCentered = useUiStore((s) => s.previewCentered);
+  const togglePreviewCentered = useUiStore((s) => s.togglePreviewCentered);
+  const zenMode = useUiStore((s) => s.zenMode);
+  const toggleZenMode = useUiStore((s) => s.toggleZenMode);
   const setQuickOpenVisible = useUiStore((s) => s.setQuickOpenVisible);
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
 
@@ -86,20 +98,81 @@ export function EditorWorkspace() {
   const showPreview = isMarkdown && (markdownMode === "split" || markdownMode === "preview");
 
   return (
-    <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-editor">
+    <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#FFFFFF]">
       {tabs.length > 0 && <TabBar />}
 
       <div ref={splitBoxRef} className="flex-1 min-h-0 flex relative overflow-hidden">
+        {/* IntelliJ IDEA 2024.3 经典右上角悬浮 Markdown 三态切换工具条 */}
+        {isMarkdown && (
+          <div className="absolute top-2.5 right-4 z-20 flex items-center gap-0.5 bg-[#F2F2F2]/95 border border-[#D1D1D1] rounded-[3px] p-0.5 shadow-sm select-none">
+            <button
+              type="button"
+              onClick={() => setMarkdownMode("edit")}
+              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
+                markdownMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+              }`}
+              title="Editor only"
+            >
+              <IdeaMdEditorOnlyIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMarkdownMode("split")}
+              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
+                markdownMode === "split" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+              }`}
+              title="Editor and Preview"
+            >
+              <IdeaMdSplitIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMarkdownMode("preview")}
+              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
+                markdownMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+              }`}
+              title="Preview only"
+            >
+              <IdeaMdPreviewOnlyIcon size={14} />
+            </button>
+
+            <div className="w-[1px] h-[14px] bg-[#D1D1D1] mx-0.5" />
+
+            {markdownMode !== "edit" && (
+              <button
+                type="button"
+                onClick={togglePreviewCentered}
+                className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center ${
+                  previewCentered ? "bg-[#D5D5D5] text-[#000000]" : "text-[#6E6E6E] hover:bg-[#E2E2E2]"
+                }`}
+                title={previewCentered ? "Centered layout (780px)" : "Full width layout"}
+              >
+                <AlignCenter size={12} strokeWidth={1.6} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleZenMode}
+              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center ${
+                zenMode ? "bg-[#D5D5D5] text-[#000000]" : "text-[#6E6E6E] hover:bg-[#E2E2E2]"
+              }`}
+              title="Zen Mode (Ctrl+Shift+Enter)"
+            >
+              <Maximize2 size={11} strokeWidth={1.6} />
+            </button>
+          </div>
+        )}
+
         {!activeTab ? (
-          <div className="flex-1 flex flex-col items-center justify-center bg-editor text-inkMuted select-none px-6">
-            <div className="w-11 h-11 rounded-lg bg-chrome border border-subtle flex items-center justify-center text-accent font-bold text-[18px] mb-3">
-              I
+          <div className="flex-1 flex flex-col items-center justify-center bg-[#F2F2F2] text-[#787878] select-none px-6">
+            <div className="mb-3">
+              <IdeaLogoIcon size={40} />
             </div>
-            <div className="text-[14px] font-semibold text-ink mb-1">
-              IDER · Classic Light Workspace
+            <div className="text-[14px] font-semibold text-[#1D1D1D] mb-1">
+              IntelliJ IDEA 2024.3.1.1 (IDER Classic Light)
             </div>
-            <p className="text-[12px] text-inkMuted mb-5 text-center max-w-md">
-              极度轻量的 Markdown 文档写作与 Git 工作台。从左侧选择文档，或使用下方快捷键快速直达。
+            <p className="text-[12px] text-[#787878] mb-5 text-center max-w-md">
+              Select a file from the Project tool window, or use a shortcut below.
             </p>
             <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-[12px]">
               <button
@@ -111,40 +184,40 @@ export function EditorWorkspace() {
                     await useGitStore.getState().refreshStatus(chosen);
                   }
                 }}
-                className="flex items-center gap-2 hover:text-ink text-left"
+                className="flex items-center gap-2 hover:text-[#000000] text-left"
               >
                 <FolderOpen size={14} strokeWidth={1.5} />
-                <span>打开本地目录</span>
-                <span className="font-mono text-[11px] text-inkMuted ml-2">Ctrl+O</span>
+                <span>Open Folder...</span>
+                <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+O</span>
               </button>
               <button
                 type="button"
                 onClick={() => setQuickOpenVisible(true)}
-                className="flex items-center gap-2 hover:text-ink text-left"
+                className="flex items-center gap-2 hover:text-[#000000] text-left"
               >
                 <Search size={14} strokeWidth={1.5} />
-                <span>快速打开文件</span>
-                <span className="font-mono text-[11px] text-inkMuted ml-2">Ctrl+P</span>
+                <span>Search Everywhere</span>
+                <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+P</span>
               </button>
               <button
                 type="button"
                 onClick={() => setGlobalSearchVisible(true)}
-                className="flex items-center gap-2 hover:text-ink text-left"
+                className="flex items-center gap-2 hover:text-[#000000] text-left"
               >
                 <Search size={14} strokeWidth={1.5} />
-                <span>工作区全文搜索</span>
-                <span className="font-mono text-[11px] text-inkMuted ml-2">Ctrl+Shift+F</span>
+                <span>Find in Files</span>
+                <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+Shift+F</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
                   if (rootPath) useUiStore.getState().openGitAndFocusCommit();
                 }}
-                className="flex items-center gap-2 hover:text-ink text-left"
+                className="flex items-center gap-2 hover:text-[#000000] text-left"
               >
-                <GitBranch size={14} strokeWidth={1.5} />
-                <span>打开 Git 提交面板</span>
-                <span className="font-mono text-[11px] text-inkMuted ml-2">Ctrl+K</span>
+                <IdeaToolGitIcon size={14} />
+                <span>Commit Changes</span>
+                <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+K</span>
               </button>
             </div>
           </div>
@@ -153,15 +226,15 @@ export function EditorWorkspace() {
             <img
               src={activeTab.imageDataUrl}
               alt={activeTab.name}
-              className="max-w-full max-h-[82%] object-contain rounded border border-subtle shadow-sm"
+              className="max-w-full max-h-[82%] object-contain border border-[#D1D1D1] shadow-sm"
             />
-            <div className="mt-3 px-3 py-1 bg-chrome border border-subtle rounded text-[11px] text-inkMuted font-mono">
+            <div className="mt-3 px-3 py-1 bg-[#F2F2F2] border border-[#D1D1D1] rounded-[2px] text-[11px] text-[#595959] font-mono">
               {activeTab.name} · {(activeTab.size / 1024).toFixed(1)} KB
             </div>
           </div>
         ) : activeTab.isBinary ? (
-          <div className="flex-1 flex items-center justify-center text-[12px] text-inkMuted">
-            二进制文件不支持以纯文本编辑（{activeTab.name}）
+          <div className="flex-1 flex items-center justify-center text-[12px] text-[#787878]">
+            Binary file cannot be edited as text ({activeTab.name})
           </div>
         ) : (
           <>
@@ -184,7 +257,7 @@ export function EditorWorkspace() {
               <div
                 onMouseDown={startSplitDrag}
                 onDoubleClick={() => setSplitRatio(0.5)}
-                title="拖拽调整分栏比例，双击还原 50/50"
+                title="Drag to resize split, double-click to reset 50/50"
                 className={`ider-splitter-v ${draggingSplit ? "dragging" : ""}`}
               />
             )}

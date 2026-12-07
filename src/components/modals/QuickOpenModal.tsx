@@ -82,8 +82,8 @@ export function QuickOpenModal() {
       }}
       className="fixed inset-0 z-50 bg-black/15 flex items-start justify-center pt-[12vh]"
     >
-      <div className="w-[560px] max-w-[92vw] bg-white border border-strong rounded-[6px] shadow-xl overflow-hidden text-[12px]">
-        <div className="h-[36px] px-3 border-b border-subtle flex items-center gap-2 bg-chrome">
+      <div className="w-[560px] max-w-[92vw] bg-white border border-[#C4C4C4] rounded-[2px] shadow-xl overflow-hidden text-[12px]">
+        <div className="h-[34px] px-3 border-b border-[#D1D1D1] flex items-center gap-2 bg-[#F2F2F2]">
           <Search size={14} strokeWidth={1.6} className="text-inkMuted shrink-0" />
           <input
             autoFocus
@@ -125,15 +125,18 @@ export function QuickOpenModal() {
                   key={item.rel}
                   onMouseEnter={() => setSelectedIdx(idx)}
                   onClick={() => void openTarget(item.rel)}
-                  className={`h-[26px] px-3 flex items-center gap-2 cursor-pointer ${
-                    active ? "bg-selected" : "hover:bg-hover"
+                  className={`h-[24px] px-3 flex items-center gap-2 cursor-pointer ${
+                    active ? "bg-[#2675BF] text-white" : "hover:bg-[#EDF5FC] text-[#000000]"
                   }`}
                 >
-                  <FileTypeIcon name={name} size={13} />
-                  <span className="text-ink truncate">
+                  <FileTypeIcon name={name} size={14} />
+                  <span className="truncate">
                     {name.split("").map((ch, i) =>
                       idxSet.has(nameOffset + i) ? (
-                        <strong key={i} className="text-accent font-semibold">
+                        <strong
+                          key={i}
+                          className={active ? "text-white underline font-semibold" : "text-[#0032A0] font-semibold"}
+                        >
                           {ch}
                         </strong>
                       ) : (
@@ -141,7 +144,15 @@ export function QuickOpenModal() {
                       ),
                     )}
                   </span>
-                  {dir && <span className="text-[11px] text-inkMuted truncate ml-auto">{dir}</span>}
+                  {dir && (
+                    <span
+                      className={`text-[11px] truncate ml-auto ${
+                        active ? "text-white/85" : "text-[#787878]"
+                      }`}
+                    >
+                      {dir}
+                    </span>
+                  )}
                 </div>
               );
             })

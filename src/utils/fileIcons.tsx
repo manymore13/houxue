@@ -1,21 +1,42 @@
 import {
-  FileText,
-  FileCode2,
-  FileJson,
-  FileImage,
-  Folder,
-  FolderOpen,
-  File,
-  Terminal,
-  Settings2,
-} from "lucide-react";
+  IdeaFolderIcon,
+  IdeaMarkdownIcon,
+  IdeaJsonIcon,
+  IdeaJsIcon,
+  IdeaTsIcon,
+  IdeaImageIcon,
+  IdeaHtmlIcon,
+  IdeaCssIcon,
+  IdeaPythonIcon,
+  IdeaConfigIcon,
+  IdeaShellIcon,
+  IdeaGitFileIcon,
+  IdeaTextFileIcon,
+} from "../components/icons/IdeaIcons";
 import type { GitFileStatusKind } from "../types/models";
+
+const IGNORED_DIRS = new Set([
+  "node_modules",
+  "dist",
+  "target",
+  ".wrangler",
+  ".git",
+  ".idea",
+  ".vscode",
+  "__pycache__",
+  "build",
+  "out",
+]);
+
+export function isIgnoredDirName(name: string): boolean {
+  return IGNORED_DIRS.has(name.toLowerCase());
+}
 
 export function FileTypeIcon({
   name,
   isDir,
   isOpen,
-  size = 14,
+  size = 15,
 }: {
   name: string;
   isDir?: boolean;
@@ -23,47 +44,82 @@ export function FileTypeIcon({
   size?: number;
 }) {
   if (isDir) {
-    return isOpen ? (
-      <FolderOpen size={size} strokeWidth={1.5} className="text-[#6C707E] shrink-0" />
-    ) : (
-      <Folder size={size} strokeWidth={1.5} className="text-[#6C707E] shrink-0" />
+    return (
+      <IdeaFolderIcon
+        size={size}
+        open={isOpen}
+        excluded={isIgnoredDirName(name)}
+        className="shrink-0"
+      />
     );
   }
+
   const lower = name.toLowerCase();
   if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
-    return <FileText size={size} strokeWidth={1.5} className="text-[#3574F0] shrink-0" />;
+    return <IdeaMarkdownIcon size={size} className="shrink-0" />;
   }
-  if (lower.endsWith(".json") || lower.endsWith(".yaml") || lower.endsWith(".yml")) {
-    return <FileJson size={size} strokeWidth={1.5} className="text-[#6C707E] shrink-0" />;
+  if (lower.endsWith(".json") || lower.endsWith(".jsonc")) {
+    return <IdeaJsonIcon size={size} className="shrink-0" />;
   }
-  if (/\.(png|jpg|jpeg|webp|gif|svg|bmp)$/i.test(lower)) {
-    return <FileImage size={size} strokeWidth={1.5} className="text-[#067D17] shrink-0" />;
+  if (lower.endsWith(".ts") || lower.endsWith(".tsx") || lower.endsWith(".mts")) {
+    return <IdeaTsIcon size={size} className="shrink-0" />;
   }
-  if (/\.(ts|tsx|js|jsx|rs|py|html|css|scss)$/i.test(lower)) {
-    return <FileCode2 size={size} strokeWidth={1.5} className="text-[#6C707E] shrink-0" />;
+  if (lower.endsWith(".js") || lower.endsWith(".jsx") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
+    return <IdeaJsIcon size={size} className="shrink-0" />;
+  }
+  if (/\.(png|jpg|jpeg|webp|gif|svg|bmp|ico)$/i.test(lower)) {
+    return <IdeaImageIcon size={size} className="shrink-0" />;
+  }
+  if (lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".xml")) {
+    return <IdeaHtmlIcon size={size} className="shrink-0" />;
+  }
+  if (lower.endsWith(".css") || lower.endsWith(".scss") || lower.endsWith(".less")) {
+    return <IdeaCssIcon size={size} className="shrink-0" />;
+  }
+  if (lower.endsWith(".py")) {
+    return <IdeaPythonIcon size={size} className="shrink-0" />;
   }
   if (/\.(sh|ps1|bat|cmd)$/i.test(lower)) {
-    return <Terminal size={size} strokeWidth={1.5} className="text-[#6C707E] shrink-0" />;
+    return <IdeaShellIcon size={size} className="shrink-0" />;
   }
-  if (/\.(toml|ini|conf|env)$/i.test(lower)) {
-    return <Settings2 size={size} strokeWidth={1.5} className="text-[#6C707E] shrink-0" />;
+  if (lower === ".gitignore" || lower === ".gitattributes" || lower === ".gitmodules") {
+    return <IdeaGitFileIcon size={size} className="shrink-0" />;
   }
-  return <File size={size} strokeWidth={1.5} className="text-[#6C707E] shrink-0" />;
+  if (/\.(yaml|yml|toml|ini|conf|env|lock)$/i.test(lower)) {
+    return <IdeaConfigIcon size={size} className="shrink-0" />;
+  }
+  return <IdeaTextFileIcon size={size} className="shrink-0" />;
 }
 
-export function gitStatusTextClass(status?: GitFileStatusKind): string {
+/**
+ * IntelliJ IDEA 2024.3.1.1 Classic Light Git file status colors:
+ * - M / R (Modified / Renamed): #0032A0 (Classic Blue)
+ * - A (Added / Staged new): #0A7700 (Classic Green)
+ * - U (Unversioned / Untracked): #8B3C2B (Classic Terracotta Rust-Brown)
+ * - D (Deleted): #616161 (Gray strikethrough)
+ * - C (Conflict): #D51010 (Red)
+ */
+export function gitStatusTextClass(
+  status?: GitFileStatusKind,
+  opts?: { untracked?: boolean; isIgnored?: boolean },
+): string {
+  if (opts?.isIgnored) {
+    return "text-[#727238]";
+  }
+  if (opts?.untracked || status === "U") {
+    return "text-[#8B3C2B]";
+  }
   switch (status) {
     case "M":
     case "R":
-      return "text-[#0B57D0]";
+      return "text-[#0032A0]";
     case "A":
-    case "U":
-      return "text-[#067D17]";
+      return "text-[#0A7700]";
     case "D":
-      return "text-[#6C707E] line-through";
+      return "text-[#616161] line-through";
     case "C":
-      return "text-[#C93B3B]";
+      return "text-[#D51010]";
     default:
-      return "text-[#080808]";
+      return "text-[#000000]";
   }
 }

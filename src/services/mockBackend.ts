@@ -129,6 +129,24 @@ export async function loadExtension(hasMath: boolean) {
 }
 \`\`\`
 `,
+  "D:\\dev\\wx-card\\package.json": `{
+  "name": "wx-card",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  }
+}
+`,
+  "D:\\dev\\wx-card\\.gitignore": `node_modules/
+dist/
+.wrangler/
+`,
+  "D:\\dev\\wx-card\\src\\index.js": `export function initCard() {
+  return { ready: true };
+}
+`,
   "D:\\dev\\wx-card\\src\\index.ts": `export interface WorkspaceStats {
   memoryMb: number;
   openTabs: number;
@@ -169,11 +187,13 @@ export function formatMemoryBudget(stats: WorkspaceStats): string {
 const files = new Map<string, string>(Object.entries(INITIAL_FILES));
 const dirs = new Set<string>([
   ROOT,
-  `${ROOT}\\notes`,
-  `${ROOT}\\src`,
+  `${ROOT}\\.wrangler`,
   `${ROOT}\\docs`,
   `${ROOT}\\docs\\marketing`,
   `${ROOT}\\docs\\marketing\\assets`,
+  `${ROOT}\\node_modules`,
+  `${ROOT}\\notes`,
+  `${ROOT}\\src`,
 ]);
 
 const binaryImages = new Map<string, { url: string; size: number; w: number; h: number }>([
@@ -197,7 +217,7 @@ let gitEntries: GitFileEntry[] = [
     name: "AGENTS.md",
     dir: "",
     status: "M",
-    staged: true,
+    staged: false,
   },
   {
     path: "notes/02-wechat.md",
@@ -217,7 +237,7 @@ let gitEntries: GitFileEntry[] = [
     path: "notes/03-cards.md",
     name: "03-cards.md",
     dir: "notes",
-    status: "A",
+    status: "U",
     staged: false,
     untracked: true,
   },
@@ -225,8 +245,9 @@ let gitEntries: GitFileEntry[] = [
     path: "docs/marketing/assets/xhs-avatar-circle.png",
     name: "xhs-avatar-circle.png",
     dir: "docs\\marketing\\assets",
-    status: "M",
+    status: "U",
     staged: false,
+    untracked: true,
   },
 ];
 
@@ -710,19 +731,19 @@ export const mockBackend: BackendAdapter = {
       lastWorkspace: ROOT,
       recentWorkspaces: [ROOT],
       openTabs: [
-        `${ROOT}\\notes\\01-note.md`,
+        `${ROOT}\\AGENTS.md`,
+        `${ROOT}\\package.json`,
         `${ROOT}\\notes\\02-wechat.md`,
-        `${ROOT}\\notes\\03-cards.md`,
       ],
-      activeTabPath: `${ROOT}\\notes\\02-wechat.md`,
-      leftWidth: 240,
+      activeTabPath: `${ROOT}\\AGENTS.md`,
+      leftWidth: 230,
       bottomHeight: 260,
       leftOpen: true,
       leftTab: "project",
       bottomOpen: true,
       bottomTab: "git",
-      markdownMode: "split",
-      previewCentered: true,
+      markdownMode: "preview",
+      previewCentered: false,
     };
   },
 

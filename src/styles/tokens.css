@@ -1,45 +1,59 @@
 :root {
-  /* 背景色 */
-  --bg-chrome: #F7F8FA;
+  /* IntelliJ IDEA 2024.3.1.1 Classic UI (IntelliJ Light) 背景色 */
+  --bg-chrome: #F2F2F2;
+  --bg-chrome-alt: #EBEBEB;
   --bg-editor: #FFFFFF;
-  --bg-hover: #EDF0F5;
-  --bg-selected-focused: #D4E2FF;
-  --bg-selected-unfocused: #E8EAEE;
+  --bg-hover: #DFDFDF;
+  --bg-row-hover: #EDF5FC;
+  --bg-rail-active: #CFCFCF;
+  --bg-selected-focused: #2675BF;
+  --bg-selected-focused-text: #FFFFFF;
+  --bg-selected-unfocused: #D5D5D5;
+  --bg-selected-unfocused-text: #000000;
 
   /* 边框与分割线 */
-  --border-subtle: #EBECF0;
-  --border-strong: #D1D5DB;
+  --border-subtle: #D1D1D1;
+  --border-inner: #E5E5E5;
+  --border-strong: #C4C4C4;
 
   /* 文字色 */
-  --text-primary: #080808;
-  --text-secondary: #6C707E;
-  --text-muted: #9CA3AF;
+  --text-primary: #000000;
+  --text-secondary: #595959;
+  --text-muted: #787878;
 
-  /* 品牌与强调色 */
-  --accent-blue: #3574F0;
+  /* 品牌与强调色（IntelliJ Classic Light） */
+  --accent-blue: #4083C9;
+  --accent-blue-btn: #3672B8;
+  --accent-blue-border: #2B5E99;
+  --accent-focus: #4F9EE3;
 
-  /* Git 文件状态色 */
-  --git-modified: #0B57D0;
-  --git-added: #067D17;
-  --git-deleted: #6C707E;
-  --git-conflict: #C93B3B;
+  /* Git 文件状态色（IntelliJ Classic Light） */
+  --git-modified: #0032A0;
+  --git-added: #0A7700;
+  --git-unversioned: #8B3C2B;
+  --git-deleted: #616161;
+  --git-conflict: #D51010;
+  --git-ignored: #727238;
 
-  /* Diff 词级高亮色（IntelliJ Light） */
-  --diff-add-line: #E6F6E6;
-  --diff-add-word: #B7E6B7;
-  --diff-del-line: #FCEAEA;
-  --diff-del-word: #F5B8B8;
-  --diff-change-marker: #D4E2FF;
+  /* Diff 词级高亮色（IntelliJ Classic Light） */
+  --diff-add-line: #BEE6BE;
+  --diff-add-word: #9CE09C;
+  --diff-add-gutter: #A8E0A8;
+  --diff-del-line: #FCE4E4;
+  --diff-del-word: #F2B8B8;
+  --diff-change-marker: #B8D7F7;
 
-  /* 排版与微交互令牌 */
-  --editor-gutter-text: #A8ADBD;
+  /* 编辑器与 Markdown 令牌 */
+  --editor-gutter-bg: #F2F2F2;
+  --editor-gutter-text: #999999;
   --editor-selection: #A6D2FF;
-  --md-quote-bg: #F7F8FA;
-  --md-code-pill-bg: #F3F4F6;
-  --md-code-pill-border: #E5E7EB;
+  --md-quote-bg: #F5F7FA;
+  --md-quote-border: #8AB3E1;
+  --md-code-pill-bg: #F2F2F2;
+  --md-code-pill-border: #DCDCDC;
 
   /* 动态焦点感知选中色 */
-  --selection-active: var(--bg-selected-focused);
+  --selection-active: var(--bg-selected-unfocused);
 }
 
 body.window-blurred {

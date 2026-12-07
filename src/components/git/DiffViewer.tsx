@@ -9,27 +9,29 @@ import {
   goToPreviousChunk,
   presentableDiff,
 } from "@codemirror/merge";
-import { ArrowUp, ArrowDown, Columns2, Rows2 } from "lucide-react";
+import { ArrowUp, ArrowDown, ChevronDown, HelpCircle } from "lucide-react";
 import type { GitDiffPayload } from "../../types/models";
 import { useGitStore } from "../../stores/gitStore";
 import { intellijLightHighlight } from "../editor/CodeMirrorEditor";
 import { ImageDiffViewer } from "./ImageDiffViewer";
+import { IdeaSettingsIcon } from "../icons/IdeaIcons";
 
-function computeLineStats(oldText: string, newText: string): { added: number; removed: number } {
+function computeDiffStats(
+  oldText: string,
+  newText: string,
+): { added: number; removed: number; hunks: number } {
   const changes = presentableDiff(oldText, newText);
   let added = 0;
   let removed = 0;
   for (const ch of changes) {
     if (ch.toA > ch.fromA) {
-      const slice = oldText.slice(ch.fromA, ch.toA);
-      removed += slice.split("\n").length;
+      removed += oldText.slice(ch.fromA, ch.toA).split("\n").length;
     }
     if (ch.toB > ch.fromB) {
-      const slice = newText.slice(ch.fromB, ch.toB);
-      added += slice.split("\n").length;
+      added += newText.slice(ch.fromB, ch.toB).split("\n").length;
     }
   }
-  return { added, removed };
+  return { added, removed, hunks: changes.length };
 }
 
 export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
@@ -42,8 +44,8 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
   const mergeViewRef = useRef<MergeView | null>(null);
 
   const stats = useMemo(() => {
-    if (!diff || diff.isImage || diff.isLarge) return { added: 0, removed: 0 };
-    return computeLineStats(diff.oldText, diff.newText);
+    if (!diff || diff.isImage || diff.isLarge) return { added: 0, removed: 0, hunks: 0 };
+    return computeDiffStats(diff.oldText, diff.newText);
   }, [diff]);
 
   useEffect(() => {
@@ -124,16 +126,16 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
 
   if (diffLoading) {
     return (
-      <div className="h-full flex items-center justify-center text-[12px] text-inkMuted bg-editor">
-        正在加载差异对比...
+      <div className="h-full flex items-center justify-center text-[12px] text-[#787878] bg-[#FFFFFF]">
+        Loading diff...
       </div>
     );
   }
 
   if (!diff) {
     return (
-      <div className="h-full flex items-center justify-center text-[12px] text-inkMuted bg-editor">
-        选择左侧变更文件查看词级 Diff 对比
+      <div className="h-full flex items-center justify-center text-[12px] text-[#787878] bg-[#FFFFFF]">
+        Select a file in Local Changes to view diff
       </div>
     );
   }
@@ -144,99 +146,94 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
 
   if (diff.isLarge) {
     return (
-      <div className="h-full flex items-center justify-center text-[12px] text-inkMuted bg-editor">
-        文件 Diff 超过 1MB，已跳过内联对比以维持低内存占用（{diff.path}）
+      <div className="h-full flex items-center justify-center text-[12px] text-[#787878] bg-[#FFFFFF]">
+        Diff exceeds 1MB limit ({diff.path})
       </div>
     );
   }
 
-  const isEolOnly =
-    Boolean(diff) &&
-    !diff!.isImage &&
-    !diff!.isLarge &&
-    diff!.oldText !== diff!.newText &&
-    diff!.oldText.replace(/\r\n/g, "\n") === diff!.newText.replace(/\r\n/g, "\n");
-
-  const bannerBg =
-    diff.status === "A"
-      ? "bg-[#EBF7EC] text-[#067D17]"
-      : diff.status === "D"
-        ? "bg-[#F3F4F6] text-[#6C707E]"
-        : "bg-[#EEF4FF] text-[#0B57D0]";
-  const bannerLabel =
-    diff.status === "A"
-      ? "Content added"
-      : diff.status === "D"
-        ? "Content deleted"
-        : "Modified";
+  const oldEol = diff.oldText.includes("\r\n") ? "CRLF" : "LF";
+  const newEol = diff.newText.includes("\r\n") ? "CRLF" : "LF";
 
   return (
-    <div className="h-full flex flex-col bg-editor overflow-hidden">
-      {/* 顶部 Diff 工具栏 */}
-      <div className="h-[26px] px-2 bg-chrome border-b border-subtle flex items-center justify-between text-[11px] shrink-0 select-none">
-        <div className="flex items-center gap-1.5 min-w-0">
+    <div className="h-full flex flex-col bg-[#FFFFFF] overflow-hidden">
+      {/* 顶部经典 IntelliJ Diff 工具栏 */}
+      <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between text-[11.5px] shrink-0 select-none">
+        <div className="flex items-center gap-1 min-w-0">
           <button
             type="button"
             onClick={() => jumpChunk("prev")}
-            className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-            title="上一处变更"
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center"
+            title="Previous Difference (Shift+F7)"
           >
-            <ArrowUp size={12} strokeWidth={1.6} />
+            <ArrowUp size={13} strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={() => jumpChunk("next")}
-            className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-            title="下一处变更"
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center"
+            title="Next Difference (F7)"
           >
-            <ArrowDown size={12} strokeWidth={1.6} />
+            <ArrowDown size={13} strokeWidth={1.6} />
           </button>
 
-          <span className={`px-1.5 py-0.5 rounded-[3px] font-medium ${bannerBg}`}>
-            {bannerLabel}
+          <div className="w-[1px] h-[14px] bg-[#D1D1D1] mx-0.5" />
+
+          {/* Unified / Side-by-side 经典下拉样式切换 */}
+          <button
+            type="button"
+            onClick={() => setDiffMode(diffMode === "unified" ? "side-by-side" : "unified")}
+            className="h-[20px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[2px] flex items-center gap-1.5 text-[11px] text-[#000000]"
+            title="Switch Diff Viewer Mode"
+          >
+            <span>{diffMode === "unified" ? "Unified viewer" : "Side-by-side viewer"}</span>
+            <ChevronDown size={10} className="text-[#6E6E6E]" />
+          </button>
+
+          <span className="h-[20px] px-2 bg-white border border-[#C4C4C4] rounded-[2px] hidden md:inline-flex items-center gap-1.5 text-[11px] text-[#000000]">
+            <span>Highlight words</span>
+            <ChevronDown size={10} className="text-[#6E6E6E]" />
           </span>
-          {isEolOnly && (
-            <span className="px-1.5 py-0.5 rounded-[3px] bg-[#FFF8E1] text-[#92400E] font-medium shrink-0">
-              仅换行符变化 (LF ↔ CRLF)
-            </span>
-          )}
-          <span className="text-ink font-mono truncate max-w-[260px]">{diff.path}</span>
+
+          <span className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] hidden lg:flex items-center justify-center">
+            <IdeaSettingsIcon size={13} />
+          </span>
+          <span className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] hidden lg:flex items-center justify-center">
+            <HelpCircle size={13} strokeWidth={1.5} />
+          </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="font-mono text-[11px]">
-            <span className="text-[#067D17]">+{stats.added}</span>{" "}
-            <span className="text-[#C93B3B]">-{stats.removed}</span>
+        <div className="flex items-center gap-2 shrink-0 text-[11px] text-[#595959]">
+          <span>
+            {stats.hunks} {stats.hunks === 1 ? "difference" : "differences"}
           </span>
+        </div>
+      </div>
 
-          <div className="flex items-center bg-[#ECEEF2] p-0.5 rounded-[4px] gap-0.5">
-            <button
-              type="button"
-              onClick={() => setDiffMode("unified")}
-              className={`px-1.5 py-0.5 rounded-[3px] flex items-center gap-1 ${
-                diffMode === "unified"
-                  ? "bg-white text-ink font-medium shadow-sm"
-                  : "text-inkMuted hover:text-ink"
-              }`}
-              title="Unified 统一词级 Diff"
-            >
-              <Rows2 size={11} strokeWidth={1.5} />
-              <span>Unified</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDiffMode("side-by-side")}
-              className={`px-1.5 py-0.5 rounded-[3px] flex items-center gap-1 ${
-                diffMode === "side-by-side"
-                  ? "bg-white text-ink font-medium shadow-sm"
-                  : "text-inkMuted hover:text-ink"
-              }`}
-              title="Side-by-Side 左右对比"
-            >
-              <Columns2 size={11} strokeWidth={1.5} />
-              <span>Side-by-Side</span>
-            </button>
+      {/* IntelliJ 经典 Diff 文件版本头 (HEAD + Current version + CRLF/LF) */}
+      <div className="px-2.5 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11.5px] leading-[1.45] shrink-0 select-none">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-medium text-[#000000]">HEAD</span>
+            <span className="text-[#787878] truncate">{diff.path}</span>
           </div>
+          <span
+            className={`font-semibold text-[11px] shrink-0 ${
+              oldEol === "CRLF" ? "text-[#C93B3B]" : "text-[#2675BF]"
+            }`}
+          >
+            {oldEol}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[#000000]">Current version</span>
+          <span
+            className={`font-semibold text-[11px] shrink-0 ${
+              newEol === "CRLF" ? "text-[#C93B3B]" : "text-[#2675BF]"
+            }`}
+          >
+            {newEol}
+          </span>
         </div>
       </div>
 

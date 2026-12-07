@@ -19,9 +19,9 @@ export function ImageDiffViewer({ diff }: { diff: GitDiffPayload }) {
 
   return (
     <div className="h-full flex flex-col bg-editor overflow-hidden">
-      <div className="h-[26px] px-3 bg-[#EBF7EC] border-b border-subtle flex items-center justify-between text-[11px] shrink-0">
+      <div className="h-[26px] px-3 bg-[#E3F4E3] border-b border-[#D1D1D1] flex items-center justify-between text-[11px] shrink-0">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-[#067D17]">
+          <span className="font-semibold text-[#0A7700]">
             {diff.status === "A"
               ? "Content added"
               : diff.status === "D"
@@ -33,28 +33,28 @@ export function ImageDiffViewer({ diff }: { diff: GitDiffPayload }) {
 
         <div className="flex items-center gap-1">
           {hasBoth && (
-            <div className="flex items-center bg-white border border-subtle rounded-[4px] p-0.5 gap-0.5">
+            <div className="flex items-center bg-white border border-[#C4C4C4] rounded-[2px] p-0.5 gap-0.5">
               <button
                 type="button"
                 onClick={() => setMode("slider")}
-                className={`px-1.5 py-0.5 rounded-[3px] flex items-center gap-1 ${
-                  mode === "slider" ? "bg-selected text-ink font-medium" : "text-inkMuted hover:text-ink"
+                className={`px-1.5 py-0.5 rounded-[2px] flex items-center gap-1 ${
+                  mode === "slider" ? "bg-[#D5D5D5] text-[#000000] font-medium" : "text-[#595959] hover:text-[#000000]"
                 }`}
                 title="左右滑动卷帘对比"
               >
                 <SlidersHorizontal size={11} strokeWidth={1.5} />
-                <span>卷帘对比</span>
+                <span>Slider</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMode("side")}
-                className={`px-1.5 py-0.5 rounded-[3px] flex items-center gap-1 ${
-                  mode === "side" ? "bg-selected text-ink font-medium" : "text-inkMuted hover:text-ink"
+                className={`px-1.5 py-0.5 rounded-[2px] flex items-center gap-1 ${
+                  mode === "side" ? "bg-[#D5D5D5] text-[#000000] font-medium" : "text-[#595959] hover:text-[#000000]"
                 }`}
                 title="并排对比"
               >
                 <Columns2 size={11} strokeWidth={1.5} />
-                <span>并排</span>
+                <span>Side-by-Side</span>
               </button>
             </div>
           )}

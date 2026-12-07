@@ -15,6 +15,7 @@ import { BreadcrumbToolbar } from "./components/chrome/BreadcrumbToolbar";
 import { BottomToolBar } from "./components/chrome/BottomToolBar";
 import { StatusBar } from "./components/chrome/StatusBar";
 import { ToolWindowRail } from "./components/sidebar/ToolWindowRail";
+import { RightToolWindowRail } from "./components/sidebar/RightToolWindowRail";
 import { ProjectTree } from "./components/sidebar/ProjectTree";
 import { OutlinePanel } from "./components/sidebar/OutlinePanel";
 import { EditorWorkspace } from "./components/editor/EditorWorkspace";
@@ -258,7 +259,7 @@ export default function App() {
               />
               <section
                 style={{ height: `${bottomHeight}px` }}
-                className="w-full shrink-0 overflow-hidden border-t border-subtle"
+                className="w-full shrink-0 overflow-hidden border-t border-[#D1D1D1]"
               >
                 <div className={bottomTab === "git" ? "h-full" : "hidden"}>
                   <GitPanel />
@@ -272,6 +273,9 @@ export default function App() {
             </>
           )}
         </main>
+
+        {/* 右侧 22px 竖排 Tool Window 条（IntelliJ IDEA Classic 标配） */}
+        {!zenMode && <RightToolWindowRail />}
       </div>
 
       {/* 区域 7a：底部工具窗口切换条 (22px) */}

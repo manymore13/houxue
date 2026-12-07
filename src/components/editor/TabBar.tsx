@@ -1,15 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  X,
-  Columns2,
-  FileCode,
-  Eye,
-  AlignCenter,
-  Maximize2,
-} from "lucide-react";
+import { X, MoreVertical } from "lucide-react";
 import { useEditorStore } from "../../stores/editorStore";
+import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
-import { FileTypeIcon } from "../../utils/fileIcons";
+import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
 
 interface TabCtxMenu {
   x: number;
@@ -27,12 +21,8 @@ export function TabBar() {
   const closeAllTabs = useEditorStore((s) => s.closeAllTabs);
   const reorderTabs = useEditorStore((s) => s.reorderTabs);
 
-  const markdownMode = useUiStore((s) => s.markdownMode);
-  const setMarkdownMode = useUiStore((s) => s.setMarkdownMode);
-  const previewCentered = useUiStore((s) => s.previewCentered);
-  const togglePreviewCentered = useUiStore((s) => s.togglePreviewCentered);
-  const zenMode = useUiStore((s) => s.zenMode);
-  const toggleZenMode = useUiStore((s) => s.toggleZenMode);
+  const staged = useGitStore((s) => s.staged);
+  const unstaged = useGitStore((s) => s.unstaged);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
 
   const [dragIdx, setDragIdx] = useState<number | null>(null);
@@ -50,20 +40,17 @@ export function TabBar() {
     return () => window.removeEventListener("mousedown", onDown);
   }, [ctxMenu]);
 
-  const activeTab = tabs.find((t) => t.path === activeTabPath);
-  const isMarkdown =
-    activeTab &&
-    !activeTab.isLarge &&
-    !activeTab.isBinary &&
-    (activeTab.name.toLowerCase().endsWith(".md") ||
-      activeTab.name.toLowerCase().endsWith(".markdown"));
+  const statusByRel = new Map<string, { status: "M" | "A" | "D" | "R" | "U" | "C" | ""; untracked?: boolean }>();
+  for (const f of staged) statusByRel.set(f.path.replace(/\\/g, "/"), { status: f.status });
+  for (const f of unstaged) statusByRel.set(f.path.replace(/\\/g, "/"), { status: f.status, untracked: f.untracked });
 
   return (
-    <div className="h-[28px] bg-chrome border-b border-subtle flex items-center justify-between shrink-0 select-none">
-      {/* 可水平滚动的标签栏 */}
+    <div className="h-[28px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0 select-none">
+      {/* 可水平滚动的经典 IntelliJ IDEA 标签栏 */}
       <div className="flex-1 flex items-center overflow-x-auto overflow-y-hidden h-full">
         {tabs.map((tab, idx) => {
           const isActive = tab.path === activeTabPath;
+          const gitInfo = statusByRel.get(tab.relativePath.replace(/\\/g, "/"));
           return (
             <div
               key={tab.path}
@@ -88,18 +75,24 @@ export function TabBar() {
                 setCtxMenu({ x: e.clientX, y: e.clientY, path: tab.path });
               }}
               title={tab.path}
-              className={`group relative h-full px-2.5 flex items-center gap-1.5 border-r border-subtle cursor-pointer shrink-0 max-w-[200px] text-[12px] ${
+              className={`group relative h-full px-2.5 flex items-center gap-1.5 border-r border-[#E2E2E2] cursor-pointer shrink-0 max-w-[210px] text-[12px] ${
                 isActive
-                  ? "bg-editor text-ink font-medium"
-                  : "bg-chrome text-inkMuted hover:bg-hover hover:text-ink"
+                  ? "bg-[#FFFFFF] text-[#000000]"
+                  : "bg-[#F2F2F2] text-[#1D1D1D] hover:bg-[#E5E5E5]"
               }`}
             >
-              <FileTypeIcon name={tab.name} size={13} />
-              <span className="truncate">{tab.name}</span>
+              <FileTypeIcon name={tab.name} size={14} />
+              <span
+                className={`truncate ${gitStatusTextClass(gitInfo?.status, {
+                  untracked: gitInfo?.untracked,
+                })}`}
+              >
+                {tab.name}
+              </span>
               {tab.isDirty && (
                 <span
-                  className="w-1.5 h-1.5 rounded-full bg-accent shrink-0"
-                  title="待自动保存"
+                  className="w-1.5 h-1.5 rounded-full bg-[#4083C9] shrink-0"
+                  title="Modified"
                 />
               )}
               <button
@@ -108,92 +101,41 @@ export function TabBar() {
                   e.stopPropagation();
                   void closeTab(tab.path);
                 }}
-                className="p-0.5 rounded-[3px] text-inkMuted hover:bg-[#DFE3EB] hover:text-ink opacity-70 group-hover:opacity-100 shrink-0"
-                title="关闭 (Ctrl+W)"
+                className="p-0.5 rounded-[2px] text-[#787878] hover:bg-[#D5D5D5] hover:text-[#000000] shrink-0"
+                title="Close (Ctrl+W)"
               >
                 <X size={11} strokeWidth={1.6} />
               </button>
               {isActive && (
-                <div className="absolute left-0 right-0 bottom-0 h-[2px] bg-accent" />
+                <div className="absolute left-0 right-0 bottom-0 h-[3px] bg-[#4083C9]" />
               )}
             </div>
           );
         })}
       </div>
 
-      {/* Markdown 右上角三态切换 + 居中/Zen */}
-      {isMarkdown && (
-        <div className="flex items-center gap-0.5 px-2 h-full border-l border-subtle bg-chrome shrink-0">
-          {markdownMode !== "edit" && (
-            <button
-              type="button"
-              onClick={togglePreviewCentered}
-              className={`p-1 rounded-[4px] hover:bg-hover ${
-                previewCentered ? "text-accent" : "text-inkMuted hover:text-ink"
-              }`}
-              title={previewCentered ? "当前: 居中阅读 (780px)，点击切换铺满" : "当前: 铺满宽度，点击切换居中"}
-            >
-              <AlignCenter size={13} strokeWidth={1.5} />
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={toggleZenMode}
-            className={`p-1 rounded-[4px] hover:bg-hover mr-1 ${
-              zenMode ? "bg-selected text-accent" : "text-inkMuted hover:text-ink"
-            }`}
-            title="沉浸写作模式 (Ctrl+Shift+Enter)"
-          >
-            <Maximize2 size={12} strokeWidth={1.5} />
-          </button>
-
-          <div className="flex items-center bg-[#ECEEF2] p-0.5 rounded-[4px] gap-0.5">
-            <button
-              type="button"
-              onClick={() => setMarkdownMode("edit")}
-              className={`p-1 rounded-[3px] transition-colors ${
-                markdownMode === "edit"
-                  ? "bg-white text-ink shadow-sm"
-                  : "text-inkMuted hover:text-ink"
-              }`}
-              title="纯编辑"
-            >
-              <FileCode size={12} strokeWidth={1.6} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setMarkdownMode("split")}
-              className={`p-1 rounded-[3px] transition-colors ${
-                markdownMode === "split"
-                  ? "bg-white text-ink shadow-sm"
-                  : "text-inkMuted hover:text-ink"
-              }`}
-              title="左右分栏预览"
-            >
-              <Columns2 size={12} strokeWidth={1.6} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setMarkdownMode("preview")}
-              className={`p-1 rounded-[3px] transition-colors ${
-                markdownMode === "preview"
-                  ? "bg-white text-ink shadow-sm"
-                  : "text-inkMuted hover:text-ink"
-              }`}
-              title="纯预览"
-            >
-              <Eye size={12} strokeWidth={1.6} />
-            </button>
-          </div>
-        </div>
-      )}
+      {/* 标签栏右侧经典更多按钮 */}
+      <div className="flex items-center px-1 h-full shrink-0 text-[#6E6E6E]">
+        <button
+          type="button"
+          onClick={(e) => {
+            if (activeTabPath) {
+              const rect = e.currentTarget.getBoundingClientRect();
+              setCtxMenu({ x: rect.left - 140, y: rect.bottom + 2, path: activeTabPath });
+            }
+          }}
+          className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+          title="More Tab Actions"
+        >
+          <MoreVertical size={13} strokeWidth={1.6} />
+        </button>
+      </div>
 
       {ctxMenu && (
         <div
           ref={ctxRef}
           style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          className="fixed z-50 w-44 bg-white border border-subtle rounded shadow-md py-1 text-[12px]"
+          className="fixed z-50 w-44 bg-white border border-[#C4C4C4] shadow-md py-1 text-[12px]"
         >
           <button
             type="button"
@@ -202,9 +144,9 @@ export function TabBar() {
               setCtxMenu(null);
               void closeTab(p);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-hover"
+            className="w-full px-3 py-1 text-left hover:bg-[#2675BF] hover:text-white"
           >
-            关闭当前标签
+            Close Tab
           </button>
           <button
             type="button"
@@ -213,9 +155,9 @@ export function TabBar() {
               setCtxMenu(null);
               void closeOtherTabs(p);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-hover"
+            className="w-full px-3 py-1 text-left hover:bg-[#2675BF] hover:text-white"
           >
-            关闭其他标签
+            Close Other Tabs
           </button>
           <button
             type="button"
@@ -224,9 +166,9 @@ export function TabBar() {
               setCtxMenu(null);
               void closeTabsToRight(p);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-hover"
+            className="w-full px-3 py-1 text-left hover:bg-[#2675BF] hover:text-white"
           >
-            关闭右侧标签
+            Close Tabs to the Right
           </button>
           <button
             type="button"
@@ -234,22 +176,22 @@ export function TabBar() {
               setCtxMenu(null);
               void closeAllTabs();
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-hover"
+            className="w-full px-3 py-1 text-left hover:bg-[#2675BF] hover:text-white"
           >
-            关闭全部标签
+            Close All Tabs
           </button>
-          <div className="my-1 border-t border-subtle" />
+          <div className="my-1 border-t border-[#E5E5E5]" />
           <button
             type="button"
             onClick={() => {
               const p = ctxMenu.path;
               setCtxMenu(null);
               void navigator.clipboard?.writeText(p);
-              setStatusMessage(`已复制路径: ${p}`);
+              setStatusMessage(`Copied path: ${p}`);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-hover"
+            className="w-full px-3 py-1 text-left hover:bg-[#2675BF] hover:text-white"
           >
-            复制文件路径
+            Copy Path/Reference
           </button>
         </div>
       )}

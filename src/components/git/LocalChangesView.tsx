@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  RefreshCw,
-  Check,
-  RotateCcw,
   Plus,
   Minus,
   ChevronDown,
   ChevronRight,
+  RotateCcw,
 } from "lucide-react";
 import { backend } from "../../services/backend";
 import type { GitFileEntry } from "../../types/models";
@@ -14,6 +12,11 @@ import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
+import {
+  IdeaRefreshIcon,
+  IdeaGitCommitIcon,
+  IdeaRollbackIcon,
+} from "../icons/IdeaIcons";
 import { DiffViewer } from "./DiffViewer";
 
 export function LocalChangesView() {
@@ -32,7 +35,8 @@ export function LocalChangesView() {
   const commitFocusTrigger = useUiStore((s) => s.commitFocusTrigger);
 
   const [stagedOpen, setStagedOpen] = useState(true);
-  const [unstagedOpen, setUnstagedOpen] = useState(true);
+  const [changesOpen, setChangesOpen] = useState(true);
+  const [unversionedOpen, setUnversionedOpen] = useState(true);
   const [commitMessage, setCommitMessage] = useState("");
   const [amend, setAmend] = useState(false);
   const [leftWidth, setLeftWidth] = useState(340);
@@ -44,6 +48,9 @@ export function LocalChangesView() {
       msgInputRef.current?.focus();
     }
   }, [commitFocusTrigger]);
+
+  const trackedUnstaged = unstaged.filter((e) => !e.untracked && e.status !== "U");
+  const unversionedFiles = unstaged.filter((e) => e.untracked || e.status === "U");
 
   const handleAmendToggle = async (checked: boolean) => {
     setAmend(checked);
@@ -59,8 +66,6 @@ export function LocalChangesView() {
 
   const handleCommit = async (pushAfter = false) => {
     if (!rootPath) return;
-    // If nothing is staged, auto-stage unstaged files for IDEA-like convenience?
-    // Keep explicit staging unless user has staged items; if staged is empty and unstaged > 0, stage all first.
     if (staged.length === 0 && unstaged.length > 0) {
       await stageFiles(
         rootPath,
@@ -97,16 +102,22 @@ export function LocalChangesView() {
       <div
         key={`${entry.staged ? "S" : "U"}-${entry.path}`}
         onClick={() => rootPath && void selectChangeFile(rootPath, entry)}
-        className={`group h-[22px] px-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
-          isSelected ? "bg-[var(--selection-active)]" : "hover:bg-hover"
+        className={`idea-tree-row group h-[22px] pl-6 pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
+          isSelected ? "selected" : "hover:bg-[#EDF5FC]"
         }`}
       >
-        <FileTypeIcon name={entry.name} size={13} />
-        <span className={`truncate font-medium ${gitStatusTextClass(entry.status)}`}>
+        <FileTypeIcon name={entry.name} size={14} />
+        <span
+          className={`truncate ${gitStatusTextClass(entry.status, {
+            untracked: entry.untracked,
+          })}`}
+        >
           {entry.name}
         </span>
         {entry.dir && (
-          <span className="text-[11px] text-inkMuted truncate flex-1">{entry.dir}</span>
+          <span className="text-[11px] text-[#787878] truncate flex-1">
+            {entry.dir.replace(/\//g, "\\")}
+          </span>
         )}
         {!entry.dir && <span className="flex-1" />}
 
@@ -119,8 +130,8 @@ export function LocalChangesView() {
                 e.stopPropagation();
                 if (rootPath) void unstageFiles(rootPath, [entry.path]);
               }}
-              className="p-0.5 rounded-[3px] hover:bg-[#DFE3EB] text-inkMuted hover:text-ink"
-              title="取消暂存 (Unstage)"
+              className="p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000]"
+              title="Unstage"
             >
               <Minus size={11} strokeWidth={1.8} />
             </button>
@@ -132,8 +143,8 @@ export function LocalChangesView() {
                   e.stopPropagation();
                   if (rootPath) void stageFiles(rootPath, [entry.path]);
                 }}
-                className="p-0.5 rounded-[3px] hover:bg-[#DFE3EB] text-[#067D17]"
-                title="暂存 (Stage)"
+                className="p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#0A7700]"
+                title="Stage"
               >
                 <Plus size={11} strokeWidth={1.8} />
               </button>
@@ -143,8 +154,8 @@ export function LocalChangesView() {
                   e.stopPropagation();
                   setConfirmRollback(entry);
                 }}
-                className="p-0.5 rounded-[3px] hover:bg-[#DFE3EB] text-[#C93B3B]"
-                title="还原变更 (Rollback)"
+                className="p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#D51010]"
+                title="Rollback"
               >
                 <RotateCcw size={11} strokeWidth={1.6} />
               </button>
@@ -156,25 +167,38 @@ export function LocalChangesView() {
   };
 
   return (
-    <div className="h-full flex min-h-0 overflow-hidden bg-chrome">
-      {/* 最左侧竖排迷你操作栏 */}
-      <div className="w-[26px] border-r border-subtle flex flex-col items-center py-1 gap-1 shrink-0 bg-chrome">
+    <div className="h-full flex min-h-0 overflow-hidden bg-[#F2F2F2]">
+      {/* 最左侧竖排经典 IntelliJ 工具条 */}
+      <div className="w-[26px] border-r border-[#D1D1D1] flex flex-col items-center py-1 gap-1 shrink-0 bg-[#F2F2F2]">
         <button
           type="button"
           onClick={() => rootPath && void refreshStatus(rootPath)}
-          className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-          title="刷新状态"
+          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+          title="Refresh"
         >
-          <RefreshCw size={12} strokeWidth={1.5} />
+          <IdeaRefreshIcon size={14} blue />
         </button>
         <button
           type="button"
           onClick={() => msgInputRef.current?.focus()}
-          className="p-1 rounded-[4px] hover:bg-hover text-[#067D17]"
-          title="聚焦提交框 (Ctrl+K)"
+          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+          title="Commit (Ctrl+K)"
         >
-          <Check size={13} strokeWidth={2} />
+          <IdeaGitCommitIcon size={15} />
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (selectedChange && !selectedChange.staged) {
+              setConfirmRollback(selectedChange);
+            }
+          }}
+          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+          title="Rollback Selected"
+        >
+          <IdeaRollbackIcon size={14} />
+        </button>
+        <div className="w-[14px] h-[1px] bg-[#D1D1D1] my-0.5" />
         <button
           type="button"
           onClick={() => {
@@ -185,10 +209,10 @@ export function LocalChangesView() {
               );
             }
           }}
-          className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-          title="全部暂存 (Stage All)"
+          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000] flex items-center justify-center"
+          title="Stage All"
         >
-          <Plus size={12} strokeWidth={1.6} />
+          <Plus size={13} strokeWidth={1.7} />
         </button>
         <button
           type="button"
@@ -200,66 +224,83 @@ export function LocalChangesView() {
               );
             }
           }}
-          className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-          title="全部取消暂存 (Unstage All)"
+          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000] flex items-center justify-center"
+          title="Unstage All"
         >
-          <Minus size={12} strokeWidth={1.6} />
+          <Minus size={13} strokeWidth={1.7} />
         </button>
       </div>
 
-      {/* 左栏：Changes 分组列表 + 底部 Commit 区域 */}
+      {/* 左栏：纯白底 Changes / Unversioned Files 分组树 + 底部 Commit 区域 */}
       <div
         style={{ width: `${leftWidth}px` }}
-        className="flex flex-col min-w-[240px] shrink-0 bg-editor border-r border-subtle"
+        tabIndex={0}
+        className="idea-tree flex flex-col min-w-[240px] shrink-0 bg-[#FFFFFF] border-r border-[#D1D1D1] focus:outline-none"
       >
-        <div className="flex-1 min-h-0 overflow-y-auto py-1 select-none">
+        <div className="flex-1 min-h-0 overflow-y-auto py-0.5 select-none">
           {/* Staged Changes */}
+          {staged.length > 0 && (
+            <div>
+              <div
+                onClick={() => setStagedOpen((v) => !v)}
+                className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
+              >
+                <span className="text-[#6E6E6E]">
+                  {stagedOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                </span>
+                <span className="font-semibold text-[#000000]">Staged</span>
+                <span className="text-[11px] text-[#787878]">
+                  {staged.length} {staged.length === 1 ? "file" : "files"}
+                </span>
+              </div>
+              {stagedOpen && staged.map(renderEntryRow)}
+            </div>
+          )}
+
+          {/* Changes (tracked modified/deleted/added) */}
           <div>
             <div
-              onClick={() => setStagedOpen((v) => !v)}
-              className="h-[22px] px-2 flex items-center justify-between cursor-pointer hover:bg-hover text-[12px]"
+              onClick={() => setChangesOpen((v) => !v)}
+              className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
             >
-              <div className="flex items-center gap-1 font-semibold text-ink">
-                {stagedOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                <span>Staged Changes</span>
-                <span className="text-[11px] font-normal text-inkMuted">
-                  {staged.length} files
-                </span>
-              </div>
+              <span className="text-[#6E6E6E]">
+                {changesOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              </span>
+              <span className="font-semibold text-[#000000]">Changes</span>
+              <span className="text-[11px] text-[#787878]">
+                {trackedUnstaged.length} {trackedUnstaged.length === 1 ? "file" : "files"}
+              </span>
             </div>
-            {stagedOpen &&
-              (staged.length === 0 ? (
-                <div className="pl-7 py-1 text-[11px] text-inkMuted">暂无已暂存文件</div>
+            {changesOpen &&
+              (trackedUnstaged.length === 0 ? (
+                <div className="pl-7 py-1 text-[11px] text-[#787878]">No modified tracked files</div>
               ) : (
-                staged.map(renderEntryRow)
+                trackedUnstaged.map(renderEntryRow)
               ))}
           </div>
 
-          {/* Unstaged Changes */}
-          <div className="mt-1">
-            <div
-              onClick={() => setUnstagedOpen((v) => !v)}
-              className="h-[22px] px-2 flex items-center justify-between cursor-pointer hover:bg-hover text-[12px]"
-            >
-              <div className="flex items-center gap-1 font-semibold text-ink">
-                {unstagedOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                <span>Changes</span>
-                <span className="text-[11px] font-normal text-inkMuted">
-                  {unstaged.length} files
+          {/* Unversioned Files (exact IntelliJ IDEA Classic grouping!) */}
+          {unversionedFiles.length > 0 && (
+            <div className="mt-0.5">
+              <div
+                onClick={() => setUnversionedOpen((v) => !v)}
+                className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
+              >
+                <span className="text-[#6E6E6E]">
+                  {unversionedOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                </span>
+                <span className="font-semibold text-[#000000]">Unversioned Files</span>
+                <span className="text-[11px] text-[#787878]">
+                  {unversionedFiles.length} {unversionedFiles.length === 1 ? "file" : "files"}
                 </span>
               </div>
+              {unversionedOpen && unversionedFiles.map(renderEntryRow)}
             </div>
-            {unstagedOpen &&
-              (unstaged.length === 0 ? (
-                <div className="pl-7 py-1 text-[11px] text-inkMuted">工作区干净，无未提交变更</div>
-              ) : (
-                unstaged.map(renderEntryRow)
-              ))}
-          </div>
+          )}
         </div>
 
-        {/* 精简 Commit 框 */}
-        <div className="p-2 border-t border-subtle bg-chrome shrink-0">
+        {/* 经典 Commit 框 */}
+        <div className="p-1.5 border-t border-[#D1D1D1] bg-[#F2F2F2] shrink-0">
           <textarea
             ref={msgInputRef}
             rows={2}
@@ -271,16 +312,16 @@ export function LocalChangesView() {
                 void handleCommit(false);
               }
             }}
-            placeholder="Commit Message... (Ctrl+Enter 提交)"
-            className="w-full px-2 py-1 text-[12px] bg-white border border-strong rounded-[3px] resize-none focus:outline-none focus:border-accent"
+            placeholder="Commit Message... (Ctrl+Enter)"
+            className="w-full px-2 py-1 text-[12px] leading-[1.35] bg-white text-[#000000] border border-[#C4C4C4] rounded-[2px] resize-none focus:outline-none focus:border-[#4F9EE3]"
           />
-          <div className="mt-1.5 flex items-center justify-between text-[11px]">
-            <label className="inline-flex items-center gap-1.5 text-ink cursor-pointer">
+          <div className="mt-1 flex items-center justify-between text-[11px]">
+            <label className="inline-flex items-center gap-1.5 text-[#000000] cursor-pointer">
               <input
                 type="checkbox"
                 checked={amend}
                 onChange={(e) => void handleAmendToggle(e.target.checked)}
-                className="accent-accent"
+                className="accent-[#3672B8]"
               />
               <span>Amend</span>
             </label>
@@ -289,16 +330,16 @@ export function LocalChangesView() {
               <button
                 type="button"
                 onClick={() => void handleCommit(false)}
-                className="px-2.5 py-1 rounded-[3px] bg-accent text-white font-medium hover:opacity-90"
+                className="px-3 py-0.5 idea-btn-primary font-medium"
               >
                 Commit
               </button>
               <button
                 type="button"
                 onClick={() => void handleCommit(true)}
-                className="px-2 py-1 rounded-[3px] bg-white border border-strong text-ink hover:bg-hover"
+                className="px-2.5 py-0.5 idea-btn-default"
               >
-                Commit & Push
+                Commit and Push...
               </button>
             </div>
           </div>
@@ -310,7 +351,7 @@ export function LocalChangesView() {
         onMouseDown={startResize}
         onDoubleClick={() => setLeftWidth(340)}
         className="ider-splitter-v"
-        title="拖拽调整宽度，双击还原"
+        title="Drag to resize, double-click to reset"
       />
 
       {/* 右栏：Diff 对比视图 */}
@@ -321,36 +362,41 @@ export function LocalChangesView() {
       {/* Rollback 确认弹窗 */}
       {confirmRollback && (
         <div className="fixed inset-0 z-50 bg-black/20 flex items-center justify-center">
-          <div className="w-80 bg-white border border-subtle rounded shadow-lg p-4 text-[12px]">
-            <div className="font-semibold text-[13px] mb-1.5">确认还原变更</div>
-            <p className="text-inkMuted mb-4 break-all">
-              确定要丢弃 <span className="text-ink font-medium">{confirmRollback.path}</span> 的本地修改吗？此操作不可撤销。
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmRollback(null)}
-                className="px-3 py-1 rounded border border-strong bg-white hover:bg-hover"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const target = confirmRollback;
-                  setConfirmRollback(null);
-                  if (rootPath) {
-                    await rollbackFiles(
-                      rootPath,
-                      target.untracked ? [] : [target.path],
-                      target.untracked ? [target.path] : [],
-                    );
-                  }
-                }}
-                className="px-3 py-1 rounded bg-[#C93B3B] text-white hover:opacity-90"
-              >
-                确定还原
-              </button>
+          <div className="w-80 bg-[#F2F2F2] border border-[#C4C4C4] shadow-lg overflow-hidden text-[12px]">
+            <div className="px-3 py-2 bg-[#F2F2F2] border-b border-[#D1D1D1] font-semibold text-[#000000]">
+              Rollback Changes
+            </div>
+            <div className="p-4 bg-white">
+              <p className="text-[#1D1D1D] mb-4 break-all">
+                Discard local changes in{" "}
+                <span className="font-semibold">{confirmRollback.path}</span>? This cannot be undone.
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmRollback(null)}
+                  className="px-3 py-1 idea-btn-default"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const target = confirmRollback;
+                    setConfirmRollback(null);
+                    if (rootPath) {
+                      await rollbackFiles(
+                        rootPath,
+                        target.untracked ? [] : [target.path],
+                        target.untracked ? [target.path] : [],
+                      );
+                    }
+                  }}
+                  className="px-3 py-1 idea-btn-primary"
+                >
+                  Rollback
+                </button>
+              </div>
             </div>
           </div>
         </div>

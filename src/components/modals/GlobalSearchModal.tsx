@@ -50,8 +50,8 @@ export function GlobalSearchModal() {
       }}
       className="fixed inset-0 z-50 bg-black/15 flex items-start justify-center pt-[10vh]"
     >
-      <div className="w-[680px] max-w-[94vw] bg-white border border-strong rounded-[6px] shadow-xl overflow-hidden text-[12px]">
-        <div className="h-[38px] px-3 border-b border-subtle flex items-center gap-2 bg-chrome">
+      <div className="w-[680px] max-w-[94vw] bg-white border border-[#C4C4C4] rounded-[2px] shadow-xl overflow-hidden text-[12px]">
+        <div className="h-[36px] px-3 border-b border-[#D1D1D1] flex items-center gap-2 bg-[#F2F2F2]">
           <Search size={14} strokeWidth={1.6} className="text-inkMuted shrink-0" />
           <input
             autoFocus
@@ -67,24 +67,24 @@ export function GlobalSearchModal() {
           <button
             type="button"
             onClick={() => setCaseSensitive((v) => !v)}
-            className={`px-1.5 py-0.5 rounded-[3px] font-mono text-[11px] border ${
+            className={`px-1.5 py-0.5 rounded-[2px] font-mono text-[11px] border ${
               caseSensitive
-                ? "bg-selected border-accent text-accent font-semibold"
-                : "border-transparent text-inkMuted hover:bg-hover"
+                ? "bg-[#D5D5D5] border-[#87AFDA] text-[#000000] font-semibold"
+                : "border-transparent text-[#595959] hover:bg-[#DFDFDF]"
             }`}
-            title="区分大小写"
+            title="Match Case"
           >
             Aa
           </button>
           <button
             type="button"
             onClick={() => setUseRegex((v) => !v)}
-            className={`px-1.5 py-0.5 rounded-[3px] font-mono text-[11px] border ${
+            className={`px-1.5 py-0.5 rounded-[2px] font-mono text-[11px] border ${
               useRegex
-                ? "bg-selected border-accent text-accent font-semibold"
-                : "border-transparent text-inkMuted hover:bg-hover"
+                ? "bg-[#D5D5D5] border-[#87AFDA] text-[#000000] font-semibold"
+                : "border-transparent text-[#595959] hover:bg-[#DFDFDF]"
             }`}
-            title="正则表达式"
+            title="Regex"
           >
             .*
           </button>
@@ -132,12 +132,12 @@ export function GlobalSearchModal() {
                         setVisible(false);
                         await openFile(file.path, rootPath, m.line);
                       }}
-                      className="w-full px-5 py-1 text-left flex items-center gap-2 hover:bg-selected text-[12px]"
+                      className="group w-full px-5 py-1 text-left flex items-center gap-2 hover:bg-[#2675BF] hover:text-white text-[12px]"
                     >
-                      <span className="text-[11px] text-inkMuted font-mono w-10 shrink-0">
+                      <span className="text-[11px] text-[#787878] group-hover:text-white/85 font-mono w-10 shrink-0">
                         :{m.line}
                       </span>
-                      <span className="font-mono text-[12px] truncate text-ink">
+                      <span className="font-mono text-[12px] truncate">
                         {before}
                         <mark className="bg-[#FFE58F] text-ink rounded-[2px] px-0.5">
                           {hit}

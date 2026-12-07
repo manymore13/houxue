@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
   ChevronDown,
-  Crosshair,
   ChevronsDownUp,
   ChevronsUpDown,
-  RefreshCw,
   Minus,
   FilePlus,
   FolderPlus,
@@ -14,18 +12,28 @@ import {
   Copy,
   FolderOpen,
 } from "lucide-react";
-import type { FileNode } from "../../types/models";
+import type { FileNode, GitFileStatusKind } from "../../types/models";
 import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
-import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
+import {
+  FileTypeIcon,
+  gitStatusTextClass,
+  isIgnoredDirName,
+} from "../../utils/fileIcons";
+import {
+  IdeaFolderIcon,
+  IdeaLocateIcon,
+  IdeaRefreshIcon,
+  IdeaSettingsIcon,
+} from "../icons/IdeaIcons";
 
 interface ContextMenuState {
   x: number;
   y: number;
-  node: FileNode | null; // null means project root
+  node: FileNode | null;
 }
 
 interface InlineEditState {
@@ -77,9 +85,13 @@ export function ProjectTree() {
     return () => window.removeEventListener("mousedown", onDown);
   }, [ctxMenu]);
 
-  const statusByRel = new Map<string, "M" | "A" | "D" | "R" | "U" | "C" | "">();
-  for (const f of staged) statusByRel.set(f.path.replace(/\\/g, "/"), f.status);
-  for (const f of unstaged) statusByRel.set(f.path.replace(/\\/g, "/"), f.status);
+  const statusByRel = new Map<string, { status: GitFileStatusKind; untracked?: boolean }>();
+  for (const f of staged) {
+    statusByRel.set(f.path.replace(/\\/g, "/"), { status: f.status, untracked: false });
+  }
+  for (const f of unstaged) {
+    statusByRel.set(f.path.replace(/\\/g, "/"), { status: f.status, untracked: f.untracked });
+  }
 
   const submitInlineEdit = async () => {
     if (!inlineEdit || !rootPath) return;
@@ -121,9 +133,9 @@ export function ProjectTree() {
       const parent = target.path.replace(/[\\/][^\\/]+$/, "");
       await refreshDir(parent);
       await useGitStore.getState().refreshStatus(rootPath);
-      setStatusMessage(`已移入回收站: ${target.name}`);
+      setStatusMessage(`Moved to Recycle Bin: ${target.name}`);
     } catch (err) {
-      setStatusMessage(`删除失败: ${String(err)}`);
+      setStatusMessage(`Delete failed: ${String(err)}`);
     }
   };
 
@@ -136,14 +148,8 @@ export function ProjectTree() {
       setInlineEdit({ mode: "rename", parentDir, targetPath: selectedPath, value: name });
     } else if (e.key === "Delete" && selectedPath !== rootPath) {
       e.preventDefault();
-      const findNode = (nodes: FileNode[]): FileNode | null => {
-        for (const n of nodes) {
-          if (n.path === selectedPath) return n;
-        }
-        return null;
-      };
       for (const list of Object.values(dirChildren)) {
-        const found = findNode(list);
+        const found = list.find((n) => n.path === selectedPath);
         if (found) {
           setDeleteConfirm(found);
           break;
@@ -166,7 +172,7 @@ export function ProjectTree() {
               <FileTypeIcon
                 name={inlineEdit.value || "new"}
                 isDir={inlineEdit.mode === "new-dir"}
-                size={13}
+                size={15}
               />
               <input
                 autoFocus
@@ -177,8 +183,8 @@ export function ProjectTree() {
                   if (e.key === "Enter") void submitInlineEdit();
                   if (e.key === "Escape") setInlineEdit(null);
                 }}
-                placeholder={inlineEdit.mode === "new-dir" ? "新建文件夹名..." : "新建文件名..."}
-                className="flex-1 min-w-0 h-[18px] px-1 text-[12px] bg-white border border-accent rounded-[2px] focus:outline-none"
+                placeholder={inlineEdit.mode === "new-dir" ? "New folder..." : "New file..."}
+                className="flex-1 min-w-0 h-[18px] px-1 text-[12px] bg-white border border-[#4F9EE3] rounded-[2px] focus:outline-none"
               />
             </div>
           )}
@@ -189,7 +195,8 @@ export function ProjectTree() {
           const isRenaming =
             inlineEdit?.mode === "rename" &&
             inlineEdit.targetPath?.toLowerCase() === node.path.toLowerCase();
-          const gitStat = statusByRel.get(node.relativePath.replace(/\\/g, "/"));
+          const gitInfo = statusByRel.get(node.relativePath.replace(/\\/g, "/"));
+          const isIgnored = node.isDir && isIgnoredDirName(node.name);
 
           return (
             <div key={node.path}>
@@ -208,13 +215,11 @@ export function ProjectTree() {
                   setSelectedPath(node.path);
                   setCtxMenu({ x: e.clientX, y: e.clientY, node });
                 }}
-                className={`h-[22px] flex items-center gap-1 pr-2 cursor-pointer text-[12px] ${
-                  isSelected
-                    ? "bg-[var(--selection-active)]"
-                    : "hover:bg-hover"
+                className={`idea-tree-row h-[22px] flex items-center gap-1 pr-2 cursor-pointer text-[12px] ${
+                  isSelected ? "selected" : "hover:bg-[#EDF5FC]"
                 }`}
               >
-                <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-inkMuted">
+                <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-[#6E6E6E]">
                   {node.isDir ? (
                     isExpanded ? (
                       <ChevronDown size={12} strokeWidth={1.6} />
@@ -224,7 +229,7 @@ export function ProjectTree() {
                   ) : null}
                 </span>
 
-                <FileTypeIcon name={node.name} isDir={node.isDir} isOpen={isExpanded} size={13} />
+                <FileTypeIcon name={node.name} isDir={node.isDir} isOpen={isExpanded} size={15} />
 
                 {isRenaming ? (
                   <input
@@ -237,10 +242,15 @@ export function ProjectTree() {
                       if (e.key === "Enter") void submitInlineEdit();
                       if (e.key === "Escape") setInlineEdit(null);
                     }}
-                    className="flex-1 min-w-0 h-[18px] px-1 text-[12px] bg-white border border-accent rounded-[2px] focus:outline-none"
+                    className="flex-1 min-w-0 h-[18px] px-1 text-[12px] bg-white text-[#000000] border border-[#4F9EE3] rounded-[2px] focus:outline-none"
                   />
                 ) : (
-                  <span className={`truncate flex-1 ${gitStatusTextClass(gitStat)}`}>
+                  <span
+                    className={`truncate flex-1 ${gitStatusTextClass(gitInfo?.status, {
+                      untracked: gitInfo?.untracked,
+                      isIgnored,
+                    })}`}
+                  >
                     {node.name}
                   </span>
                 )}
@@ -257,12 +267,50 @@ export function ProjectTree() {
     <div
       tabIndex={0}
       onKeyDown={handleTreeKeyDown}
-      className="h-full flex flex-col bg-chrome focus:outline-none select-none"
+      className="idea-tree h-full flex flex-col bg-[#FFFFFF] focus:outline-none select-none"
     >
-      {/* 顶部栏 Project ▾ + 操作图标 */}
-      <div className="h-[26px] px-2 border-b border-subtle flex items-center justify-between shrink-0">
-        <span className="text-[12px] font-semibold text-ink">Project</span>
-        <div className="flex items-center gap-0.5 text-inkMuted">
+      {/* 顶部栏 Project ▾ + 经典 IntelliJ 操作图标 */}
+      <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#000000]">
+          <IdeaFolderIcon size={14} />
+          <span>Project</span>
+          <ChevronDown size={11} className="text-[#6E6E6E]" />
+        </div>
+        <div className="flex items-center gap-0.5 text-[#6E6E6E]">
+          <button
+            type="button"
+            onClick={() => {
+              if (activeTabPath) void revealPathInTree(activeTabPath);
+            }}
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            title="Select Opened File"
+          >
+            <IdeaLocateIcon size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void expandLoadedDirs()}
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            title="Expand All"
+          >
+            <ChevronsUpDown size={13} strokeWidth={1.6} />
+          </button>
+          <button
+            type="button"
+            onClick={collapseAllDirs}
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            title="Collapse All"
+          >
+            <ChevronsDownUp size={13} strokeWidth={1.6} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void refreshExpandedDirs()}
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            title="Reload from Disk"
+          >
+            <IdeaRefreshIcon size={13} />
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -270,61 +318,27 @@ export function ProjectTree() {
                 setInlineEdit({ mode: "new-file", parentDir: rootPath, value: "" });
               }
             }}
-            className="p-1 rounded-[4px] hover:bg-hover hover:text-ink"
-            title="新建文件"
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            title="New File"
           >
-            <FilePlus size={12} strokeWidth={1.5} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (activeTabPath) void revealPathInTree(activeTabPath);
-            }}
-            className="p-1 rounded-[4px] hover:bg-hover hover:text-ink"
-            title="定位当前打开文件"
-          >
-            <Crosshair size={12} strokeWidth={1.5} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void expandLoadedDirs()}
-            className="p-1 rounded-[4px] hover:bg-hover hover:text-ink"
-            title="展开一层"
-          >
-            <ChevronsUpDown size={12} strokeWidth={1.5} />
-          </button>
-          <button
-            type="button"
-            onClick={collapseAllDirs}
-            className="p-1 rounded-[4px] hover:bg-hover hover:text-ink"
-            title="全部折叠"
-          >
-            <ChevronsDownUp size={12} strokeWidth={1.5} />
-          </button>
-          <button
-            type="button"
-            onClick={() => void refreshExpandedDirs()}
-            className="p-1 rounded-[4px] hover:bg-hover hover:text-ink"
-            title="刷新目录"
-          >
-            <RefreshCw size={12} strokeWidth={1.5} />
+            <IdeaSettingsIcon size={13} />
           </button>
           <button
             type="button"
             onClick={() => setLeftOpen(false)}
-            className="p-1 rounded-[4px] hover:bg-hover hover:text-ink"
-            title="隐藏面板 (Alt+1)"
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            title="Hide (Shift+Esc)"
           >
-            <Minus size={12} strokeWidth={1.5} />
+            <Minus size={13} strokeWidth={1.6} />
           </button>
         </div>
       </div>
 
-      {/* 树内容 */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden py-1">
+      {/* 纯白树内容区 */}
+      <div className="flex-1 overflow-y-auto overflow-x-hidden py-0.5 bg-[#FFFFFF]">
         {!rootPath ? (
-          <div className="p-4 text-center text-inkMuted text-[12px]">
-            <p className="mb-2">尚未打开任何本地目录</p>
+          <div className="p-4 text-center text-[#787878] text-[12px]">
+            <p className="mb-2">No project directory opened</p>
             <button
               type="button"
               onClick={async () => {
@@ -334,9 +348,9 @@ export function ProjectTree() {
                   await useGitStore.getState().refreshStatus(chosen);
                 }
               }}
-              className="px-3 py-1 bg-accent text-white rounded text-[12px] hover:opacity-90"
+              className="px-3 py-1 idea-btn-primary text-[12px]"
             >
-              打开文件夹
+              Open Folder...
             </button>
           </div>
         ) : (
@@ -351,20 +365,20 @@ export function ProjectTree() {
                 setSelectedPath(rootPath);
                 setCtxMenu({ x: e.clientX, y: e.clientY, node: null });
               }}
-              className={`h-[22px] px-1.5 flex items-center gap-1 cursor-pointer text-[12px] ${
-                selectedPath === rootPath ? "bg-[var(--selection-active)]" : "hover:bg-hover"
+              className={`idea-tree-row h-[22px] px-1.5 flex items-center gap-1 cursor-pointer text-[12px] ${
+                selectedPath === rootPath ? "selected" : "hover:bg-[#EDF5FC]"
               }`}
             >
-              <span className="w-3.5 h-3.5 flex items-center justify-center text-inkMuted">
+              <span className="w-3.5 h-3.5 flex items-center justify-center text-[#6E6E6E]">
                 {expandedDirs[rootPath] ? (
                   <ChevronDown size={12} strokeWidth={1.6} />
                 ) : (
                   <ChevronRight size={12} strokeWidth={1.6} />
                 )}
               </span>
-              <FileTypeIcon name={projectName} isDir isOpen={!!expandedDirs[rootPath]} size={13} />
-              <span className="font-semibold text-ink truncate">{projectName}</span>
-              <span className="text-[11px] text-inkMuted truncate ml-1">{rootPath}</span>
+              <FileTypeIcon name={projectName} isDir isOpen={!!expandedDirs[rootPath]} size={15} />
+              <span className="font-semibold text-[#000000] truncate">{projectName}</span>
+              <span className="text-[11px] text-[#787878] truncate ml-1">{rootPath}</span>
             </div>
 
             {expandedDirs[rootPath] && renderNodes(rootPath, 1)}
@@ -372,12 +386,12 @@ export function ProjectTree() {
         )}
       </div>
 
-      {/* 右键菜单 */}
+      {/* 经典右键菜单 */}
       {ctxMenu && rootPath && (
         <div
           ref={menuRef}
           style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          className="fixed z-50 w-48 bg-white border border-subtle rounded shadow-md py-1 text-[12px]"
+          className="fixed z-50 w-52 bg-white border border-[#C4C4C4] shadow-md py-1 text-[12px]"
         >
           <button
             type="button"
@@ -391,10 +405,10 @@ export function ProjectTree() {
               await expandDir(targetDir);
               setInlineEdit({ mode: "new-file", parentDir: targetDir, value: "" });
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-hover"
+            className="w-full px-3 py-1 text-left flex items-center gap-2 hover:bg-[#2675BF] hover:text-white"
           >
-            <FilePlus size={13} strokeWidth={1.5} className="text-inkMuted" />
-            <span>新建文件</span>
+            <FilePlus size={13} strokeWidth={1.5} />
+            <span>New File</span>
           </button>
           <button
             type="button"
@@ -408,15 +422,15 @@ export function ProjectTree() {
               await expandDir(targetDir);
               setInlineEdit({ mode: "new-dir", parentDir: targetDir, value: "" });
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-hover"
+            className="w-full px-3 py-1 text-left flex items-center gap-2 hover:bg-[#2675BF] hover:text-white"
           >
-            <FolderPlus size={13} strokeWidth={1.5} className="text-inkMuted" />
-            <span>新建文件夹</span>
+            <FolderPlus size={13} strokeWidth={1.5} />
+            <span>New Directory</span>
           </button>
 
           {ctxMenu.node && (
             <>
-              <div className="my-1 border-t border-subtle" />
+              <div className="my-1 border-t border-[#E5E5E5]" />
               <button
                 type="button"
                 onClick={() => {
@@ -429,13 +443,15 @@ export function ProjectTree() {
                     value: n.name,
                   });
                 }}
-                className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-hover"
+                className="group w-full px-3 py-1 text-left flex items-center justify-between hover:bg-[#2675BF] hover:text-white"
               >
                 <span className="flex items-center gap-2">
-                  <Pencil size={13} strokeWidth={1.5} className="text-inkMuted" />
-                  <span>重命名</span>
+                  <Pencil size={13} strokeWidth={1.5} />
+                  <span>Rename...</span>
                 </span>
-                <span className="text-[11px] text-inkMuted font-mono">F2</span>
+                <span className="text-[11px] text-[#787878] group-hover:text-white/90 font-mono">
+                  F2
+                </span>
               </button>
               <button
                 type="button"
@@ -444,18 +460,20 @@ export function ProjectTree() {
                   setCtxMenu(null);
                   setDeleteConfirm(n);
                 }}
-                className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-hover text-[#C93B3B]"
+                className="group w-full px-3 py-1 text-left flex items-center justify-between hover:bg-[#2675BF] hover:text-white text-[#D51010]"
               >
                 <span className="flex items-center gap-2">
                   <Trash2 size={13} strokeWidth={1.5} />
-                  <span>删除到回收站</span>
+                  <span>Delete...</span>
                 </span>
-                <span className="text-[11px] text-inkMuted font-mono">Del</span>
+                <span className="text-[11px] text-[#787878] group-hover:text-white/90 font-mono">
+                  Del
+                </span>
               </button>
             </>
           )}
 
-          <div className="my-1 border-t border-subtle" />
+          <div className="my-1 border-t border-[#E5E5E5]" />
           <button
             type="button"
             onClick={() => {
@@ -463,10 +481,10 @@ export function ProjectTree() {
               setCtxMenu(null);
               void backend.revealInExplorer(target);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-hover"
+            className="w-full px-3 py-1 text-left flex items-center gap-2 hover:bg-[#2675BF] hover:text-white"
           >
-            <FolderOpen size={13} strokeWidth={1.5} className="text-inkMuted" />
-            <span>在资源管理器中显示</span>
+            <FolderOpen size={13} strokeWidth={1.5} />
+            <span>Open In Explorer</span>
           </button>
           <button
             type="button"
@@ -474,12 +492,12 @@ export function ProjectTree() {
               const target = ctxMenu.node?.relativePath ?? ".";
               setCtxMenu(null);
               void navigator.clipboard?.writeText(target);
-              setStatusMessage(`已复制相对路径: ${target}`);
+              setStatusMessage(`Copied relative path: ${target}`);
             }}
-            className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-hover"
+            className="w-full px-3 py-1 text-left flex items-center gap-2 hover:bg-[#2675BF] hover:text-white"
           >
-            <Copy size={13} strokeWidth={1.5} className="text-inkMuted" />
-            <span>复制相对路径</span>
+            <Copy size={13} strokeWidth={1.5} />
+            <span>Copy Path/Reference</span>
           </button>
         </div>
       )}
@@ -487,27 +505,30 @@ export function ProjectTree() {
       {/* 删除二次确认弹窗 */}
       {deleteConfirm && (
         <div className="fixed inset-0 z-50 bg-black/20 flex items-center justify-center">
-          <div className="w-80 bg-white border border-subtle rounded shadow-lg p-4 text-[12px]">
-            <div className="font-semibold text-[13px] mb-1.5">确认删除到回收站</div>
-            <p className="text-inkMuted mb-4 break-all">
-              确定要将 <span className="text-ink font-medium">{deleteConfirm.name}</span>{" "}
-              移入系统回收站吗？
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteConfirm(null)}
-                className="px-3 py-1 rounded border border-strong bg-white hover:bg-hover"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                onClick={() => void confirmDelete()}
-                className="px-3 py-1 rounded bg-[#C93B3B] text-white hover:opacity-90"
-              >
-                移入回收站
-              </button>
+          <div className="w-80 bg-[#F2F2F2] border border-[#C4C4C4] shadow-lg overflow-hidden text-[12px]">
+            <div className="px-3 py-2 bg-[#F2F2F2] border-b border-[#D1D1D1] font-semibold text-[#000000]">
+              Delete
+            </div>
+            <div className="p-4 bg-white">
+              <p className="text-[#1D1D1D] mb-4 break-all">
+                Delete <span className="font-semibold">{deleteConfirm.name}</span> to Recycle Bin?
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirm(null)}
+                  className="px-3 py-1 idea-btn-default"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void confirmDelete()}
+                  className="px-3 py-1 idea-btn-primary"
+                >
+                  OK
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -44,21 +44,21 @@ function XtermInstance({
       theme: {
         background: "#FFFFFF",
         foreground: "#080808",
-        cursor: "#3574F0",
-        selectionBackground: "#D4E2FF",
+        cursor: "#4083C9",
+        selectionBackground: "#A6D2FF",
         black: "#080808",
-        red: "#C93B3B",
-        green: "#067D17",
+        red: "#D51010",
+        green: "#0A7700",
         yellow: "#B45309",
-        blue: "#0B57D0",
+        blue: "#0032A0",
         magenta: "#871094",
         cyan: "#00627A",
-        white: "#6C707E",
-        brightBlack: "#6C707E",
+        white: "#6E6E6E",
+        brightBlack: "#787878",
         brightRed: "#DC2626",
         brightGreen: "#16A34A",
         brightYellow: "#D97706",
-        brightBlue: "#3574F0",
+        brightBlue: "#2675BF",
         brightMagenta: "#A21CAF",
         brightCyan: "#0891B2",
         brightWhite: "#080808",
@@ -193,20 +193,20 @@ export function TerminalPanel() {
   };
 
   return (
-    <div className="h-full flex flex-col bg-chrome">
-      <div className="h-[26px] px-2.5 border-b border-subtle flex items-center justify-between shrink-0 select-none">
-        <div className="flex items-center gap-1 h-full">
-          <span className="text-[12px] font-semibold text-ink mr-2">Terminal:</span>
+    <div className="h-full flex flex-col bg-[#F2F2F2]">
+      <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0 select-none">
+        <div className="flex items-center gap-0.5 h-full">
+          <span className="text-[12px] text-[#000000] mr-2 pl-0.5">Terminal:</span>
           {tabs.map((t) => {
             const isActive = t.id === activeId;
             return (
               <div
                 key={t.id}
                 onClick={() => setActiveId(t.id)}
-                className={`relative h-full px-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
+                className={`relative h-full px-2.5 flex items-center gap-1.5 cursor-pointer text-[12px] ${
                   isActive
-                    ? "bg-editor text-ink font-medium"
-                    : "text-inkMuted hover:bg-hover hover:text-ink"
+                    ? "bg-[#E2E2E2] text-[#000000] font-medium"
+                    : "text-[#1D1D1D] hover:bg-[#E5E5E5]"
                 }`}
               >
                 <span>{t.title}</span>
@@ -216,13 +216,13 @@ export function TerminalPanel() {
                     e.stopPropagation();
                     closeTab(t.id);
                   }}
-                  className="p-0.5 rounded-[3px] hover:bg-[#DFE3EB]"
-                  title="关闭终端"
+                  className="p-0.5 rounded-[2px] hover:bg-[#CFCFCF]"
+                  title="Close Session"
                 >
                   <X size={11} strokeWidth={1.6} />
                 </button>
                 {isActive && (
-                  <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-accent" />
+                  <span className="absolute left-0 right-0 bottom-0 h-[3px] bg-[#4083C9]" />
                 )}
               </div>
             );
