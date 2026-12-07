@@ -153,53 +153,66 @@ export const useGitStore = create<GitState>((set, get) => ({
         return;
       }
       set({ selectedDiff: diff, diffLoading: false });
-    } catch {
+    } catch (err) {
       set({ selectedDiff: null, diffLoading: false });
+      useUiStore.getState().pushToast("warning", `Failed to load diff (${entry.name}): ${String(err)}`);
     }
   },
 
   stageFiles: async (root, paths) => {
     if (paths.length === 0) return;
-    await backend.gitStage(root, paths);
-    await get().refreshStatus(root);
+    try {
+      await backend.gitStage(root, paths);
+      await get().refreshStatus(root);
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Git Stage failed: ${String(err)}`);
+    }
   },
 
   unstageFiles: async (root, paths) => {
     if (paths.length === 0) return;
-    await backend.gitUnstage(root, paths);
-    await get().refreshStatus(root);
+    try {
+      await backend.gitUnstage(root, paths);
+      await get().refreshStatus(root);
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Git Unstage failed: ${String(err)}`);
+    }
   },
 
   rollbackFiles: async (root, tracked, untracked) => {
-    await backend.gitRollback(root, tracked, untracked);
-    await get().refreshStatus(root);
-    useUiStore.getState().setStatusMessage("已还原所选变更");
+    try {
+      await backend.gitRollback(root, tracked, untracked);
+      await get().refreshStatus(root);
+      useUiStore.getState().pushToast("success", "Rolled back selected changes");
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Git Rollback failed: ${String(err)}`);
+    }
   },
 
   commit: async (root, message, amend, pushAfter = false) => {
     const trimmed = message.trim();
     if (!trimmed) {
-      useUiStore.getState().setStatusMessage("请输入 Commit 提交说明");
+      useUiStore.getState().setStatusMessage("Enter a commit message");
       return false;
     }
-    set({ busyAction: "正在提交..." });
+    set({ busyAction: "Committing..." });
     try {
       const hash = await backend.gitCommit(root, trimmed, amend);
       await get().refreshStatus(root);
       await get().loadLog(root, true);
       if (pushAfter) {
-        set({ busyAction: "正在推送..." });
+        set({ busyAction: "Pushing..." });
         await backend.gitRemoteOp(root, "push");
         await get().refreshStatus(root);
-        useUiStore.getState().setStatusMessage(`✓ 已提交并推送 · ${hash.slice(0, 7)}`);
+        useUiStore.getState().setStatusMessage(`Committed & pushed · ${hash.slice(0, 7)}`);
       } else {
-        useUiStore.getState().setStatusMessage(`✓ 已提交 · ${hash.slice(0, 7)}`);
+        useUiStore.getState().setStatusMessage(`Committed · ${hash.slice(0, 7)}`);
       }
       set({ busyAction: null });
       return true;
     } catch (err) {
       set({ busyAction: null });
-      useUiStore.getState().setStatusMessage(`Git 提交失败: ${String(err)}`);
+      useUiStore.getState().pushToast("error", `Git Commit failed: ${String(err)}`);
       return false;
     }
   },
@@ -251,15 +264,15 @@ export const useGitStore = create<GitState>((set, get) => ({
   },
 
   checkoutBranch: async (root, branch) => {
-    set({ busyAction: `正在切换到 ${branch}...` });
+    set({ busyAction: `Switching to ${branch}...` });
     try {
       await backend.gitCheckout(root, branch);
       await get().refreshStatus(root);
       await get().refreshBranches(root);
       await get().loadLog(root, true);
-      useUiStore.getState().setStatusMessage(`已切换分支至 ${branch}`);
+      useUiStore.getState().setStatusMessage(`Checked out branch ${branch}`);
     } catch (err) {
-      useUiStore.getState().setStatusMessage(`切换分支失败: ${String(err)}`);
+      useUiStore.getState().pushToast("error", `Checkout failed: ${String(err)}`);
     } finally {
       set({ busyAction: null });
     }
@@ -267,14 +280,14 @@ export const useGitStore = create<GitState>((set, get) => ({
 
   createBranch: async (root, name) => {
     if (!name.trim()) return;
-    set({ busyAction: `正在创建分支 ${name}...` });
+    set({ busyAction: `Creating branch ${name}...` });
     try {
       await backend.gitCreateBranch(root, name.trim());
       await get().refreshStatus(root);
       await get().refreshBranches(root);
-      useUiStore.getState().setStatusMessage(`已创建并切换至 ${name.trim()}`);
+      useUiStore.getState().pushToast("success", `Created and switched to ${name.trim()}`);
     } catch (err) {
-      useUiStore.getState().setStatusMessage(`新建分支失败: ${String(err)}`);
+      useUiStore.getState().pushToast("error", `Create branch failed: ${String(err)}`);
     } finally {
       set({ busyAction: null });
     }
@@ -282,24 +295,28 @@ export const useGitStore = create<GitState>((set, get) => ({
 
   remoteOp: async (root, op) => {
     const label = op === "fetch" ? "Fetch" : op === "pull" ? "Pull" : "Push";
-    set({ busyAction: `正在执行 Git ${label}...` });
+    set({ busyAction: `Running Git ${label}...` });
     try {
       await backend.gitRemoteOp(root, op);
       await get().refreshStatus(root);
       await get().loadLog(root, true);
-      useUiStore.getState().setStatusMessage(`✓ Git ${label} 完成`);
+      useUiStore.getState().pushToast("success", `Git ${label} completed`);
     } catch (err) {
-      useUiStore.getState().setStatusMessage(`Git ${label} 失败: ${String(err)}`);
+      useUiStore.getState().pushToast("error", `Git ${label} failed: ${String(err)}`);
     } finally {
       set({ busyAction: null });
     }
   },
 
   initRepo: async (root) => {
-    await backend.gitInit(root);
-    await get().refreshStatus(root);
-    await get().refreshBranches(root);
-    useUiStore.getState().setStatusMessage("✓ 已初始化 Git 仓库");
+    try {
+      await backend.gitInit(root);
+      await get().refreshStatus(root);
+      await get().refreshBranches(root);
+      useUiStore.getState().pushToast("success", "Initialized Git repository");
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Failed to initialize Git repository: ${String(err)}`);
+    }
   },
 
   getPathStatus: (relPath) => {

@@ -40,8 +40,15 @@ export function LocalChangesView() {
   const [commitMessage, setCommitMessage] = useState("");
   const [amend, setAmend] = useState(false);
   const [leftWidth, setLeftWidth] = useState(340);
+  const [draggingSplit, setDraggingSplit] = useState(false);
   const [confirmRollback, setConfirmRollback] = useState<GitFileEntry | null>(null);
   const msgInputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const onEscape = () => setConfirmRollback(null);
+    window.addEventListener("ider:escape", onEscape);
+    return () => window.removeEventListener("ider:escape", onEscape);
+  }, []);
 
   useEffect(() => {
     if (commitFocusTrigger > 0) {
@@ -81,17 +88,24 @@ export function LocalChangesView() {
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
+    setDraggingSplit(true);
+    document.body.classList.add("ider-resizing-col");
     const startX = e.clientX;
     const startW = leftWidth;
     const onMove = (ev: MouseEvent) => {
-      setLeftWidth(Math.min(560, Math.max(240, startW + (ev.clientX - startX))));
+      const maxW = Math.min(560, Math.max(260, Math.floor(window.innerWidth * 0.55)));
+      setLeftWidth(Math.min(maxW, Math.max(220, startW + (ev.clientX - startX))));
     };
     const onUp = () => {
+      setDraggingSplit(false);
+      document.body.classList.remove("ider-resizing-col");
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", onUp);
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
   };
 
   const renderEntryRow = (entry: GitFileEntry) => {
@@ -130,7 +144,7 @@ export function LocalChangesView() {
                 e.stopPropagation();
                 if (rootPath) void unstageFiles(rootPath, [entry.path]);
               }}
-              className="p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000]"
+              className="idea-row-action p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000]"
               title="Unstage"
             >
               <Minus size={11} strokeWidth={1.8} />
@@ -143,7 +157,7 @@ export function LocalChangesView() {
                   e.stopPropagation();
                   if (rootPath) void stageFiles(rootPath, [entry.path]);
                 }}
-                className="p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#0A7700]"
+                className="idea-row-action p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#0A7700]"
                 title="Stage"
               >
                 <Plus size={11} strokeWidth={1.8} />
@@ -154,7 +168,7 @@ export function LocalChangesView() {
                   e.stopPropagation();
                   setConfirmRollback(entry);
                 }}
-                className="p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#D51010]"
+                className="idea-row-action p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#D51010]"
                 title="Rollback"
               >
                 <RotateCcw size={11} strokeWidth={1.6} />
@@ -350,7 +364,7 @@ export function LocalChangesView() {
       <div
         onMouseDown={startResize}
         onDoubleClick={() => setLeftWidth(340)}
-        className="ider-splitter-v"
+        className={`ider-splitter-v ${draggingSplit ? "dragging" : ""}`}
         title="Drag to resize, double-click to reset"
       />
 

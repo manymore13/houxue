@@ -33,6 +33,7 @@ export function TitleMenuBar() {
 
   const toggleLeftTab = useUiStore((s) => s.toggleLeftTab);
   const toggleBottomTab = useUiStore((s) => s.toggleBottomTab);
+  const zenMode = useUiStore((s) => s.zenMode);
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
   const setQuickOpenVisible = useUiStore((s) => s.setQuickOpenVisible);
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
@@ -54,8 +55,13 @@ export function TitleMenuBar() {
         setOpenMenu(null);
       }
     };
+    const onEscape = () => setOpenMenu(null);
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+    window.addEventListener("ider:escape", onEscape);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("ider:escape", onEscape);
+    };
   }, [openMenu]);
 
   const handleOpenFolder = async () => {
@@ -183,7 +189,7 @@ export function TitleMenuBar() {
       },
       { label: "", divider: true },
       {
-        label: "Appearance: Enter Zen Mode",
+        label: zenMode ? "Appearance: Exit Zen Mode" : "Appearance: Enter Zen Mode",
         shortcut: "Ctrl+Shift+Enter",
         onClick: () => {
           setOpenMenu(null);
@@ -418,7 +424,10 @@ export function TitleMenuBar() {
         </button>
         <button
           type="button"
-          onClick={() => void backend.windowClose()}
+          onClick={async () => {
+            await useEditorStore.getState().saveAllDirty();
+            await backend.windowClose();
+          }}
           className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#E81123] hover:text-white"
           title="Close"
         >

@@ -30,8 +30,8 @@ const IMG_AFTER =
     `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
       <defs>
         <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#3574F0"/>
-          <stop offset="100%" stop-color="#0B57D0"/>
+          <stop offset="0%" stop-color="#4083C9"/>
+          <stop offset="100%" stop-color="#2675BF"/>
         </linearGradient>
       </defs>
       <rect width="512" height="512" rx="256" fill="#D4E2FF"/>

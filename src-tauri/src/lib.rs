@@ -55,6 +55,8 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
+            let watcher_state = app_handle.state::<WatcherState>();
+            watcher_state.stop();
             let pty_mgr = app_handle.state::<PtyManager>();
             pty_mgr.kill_all();
         }

@@ -1,11 +1,13 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use tokio::process::Command;
 
+#[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MAX_DIFF_TEXT_BYTES: usize = 1024 * 1024; // 1 MB guard
+const BINARY_PROBE_BYTES: usize = 8192;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -120,6 +122,19 @@ fn map_xy_status(c: char) -> &'static str {
         '?' => "A",
         _ => "M",
     }
+}
+
+fn has_binary_null(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(BINARY_PROBE_BYTES)].contains(&0)
+}
+
+fn is_safe_relative_subpath(rel: &str) -> bool {
+    let p = Path::new(rel);
+    if p.is_absolute() {
+        return false;
+    }
+    !p.components()
+        .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
 }
 
 pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
@@ -260,7 +275,10 @@ pub fn parse_git_log_records(raw: &str) -> Vec<CommitEntry> {
         }
         let cols: Vec<&str> = trimmed.split('\x1f').collect();
         if cols.len() >= 5 {
-            let refs = cols.get(5).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            let refs = cols
+                .get(5)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
             commits.push(CommitEntry {
                 hash: cols[0].trim().to_string(),
                 short_hash: cols[1].trim().to_string(),
@@ -335,7 +353,18 @@ pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
         }
     }
 
-    let bytes = run_git(&root, &["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z"]).await?;
+    let bytes = run_git(
+        &root,
+        &[
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--untracked-files=all",
+            "-z",
+        ],
+    )
+    .await?;
     Ok(parse_porcelain_v2_z(&bytes))
 }
 
@@ -350,8 +379,12 @@ pub async fn git_diff_content(
     let is_image = is_image_rel(&norm_rel);
 
     let (old_bytes, new_bytes) = if let Some(hash) = commit_hash {
-        let old_spec = format!("{hash}^:{norm_rel}");
-        let new_spec = format!("{hash}:{norm_rel}");
+        let clean_hash = hash.trim();
+        if clean_hash.is_empty() || clean_hash.starts_with('-') {
+            return Err("无效的提交哈希".to_string());
+        }
+        let old_spec = format!("{clean_hash}^:{norm_rel}");
+        let new_spec = format!("{clean_hash}:{norm_rel}");
         let old_b = run_git(&root, &["show", &old_spec]).await.unwrap_or_default();
         let new_b = run_git(&root, &["show", &new_spec]).await.unwrap_or_default();
         (old_b, new_b)
@@ -362,11 +395,31 @@ pub async fn git_diff_content(
         let new_b = run_git(&root, &["show", &new_spec]).await.unwrap_or_default();
         (old_b, new_b)
     } else {
-        // Unstaged: index (:path) vs working tree (or HEAD if untracked)
+        // Unstaged: index (:path) vs working tree (or empty if untracked)
+        let full_path = Path::new(&root).join(norm_rel.replace('/', "\\"));
+        if !is_image {
+            if let Ok(meta) = fs::metadata(&full_path) {
+                if meta.len() as usize > MAX_DIFF_TEXT_BYTES {
+                    return Ok(GitDiffPayload {
+                        path: norm_rel,
+                        status: "M".to_string(),
+                        is_image: false,
+                        is_large: true,
+                        old_text: String::new(),
+                        new_text: String::new(),
+                        old_image_url: None,
+                        new_image_url: None,
+                        old_size: None,
+                        new_size: Some(meta.len()),
+                        old_dimensions: None,
+                        new_dimensions: None,
+                    });
+                }
+            }
+        }
         let index_b = run_git(&root, &["show", &format!(":{norm_rel}")])
             .await
             .unwrap_or_default();
-        let full_path = Path::new(&root).join(norm_rel.replace('/', "\\"));
         let work_b = fs::read(&full_path).unwrap_or_default();
         (index_b, work_b)
     };
@@ -413,7 +466,11 @@ pub async fn git_diff_content(
         });
     }
 
-    if old_bytes.len() > MAX_DIFF_TEXT_BYTES || new_bytes.len() > MAX_DIFF_TEXT_BYTES {
+    if old_bytes.len() > MAX_DIFF_TEXT_BYTES
+        || new_bytes.len() > MAX_DIFF_TEXT_BYTES
+        || has_binary_null(&old_bytes)
+        || has_binary_null(&new_bytes)
+    {
         return Ok(GitDiffPayload {
             path: norm_rel,
             status,
@@ -423,8 +480,8 @@ pub async fn git_diff_content(
             new_text: String::new(),
             old_image_url: None,
             new_image_url: None,
-            old_size: None,
-            new_size: None,
+            old_size: Some(old_bytes.len() as u64),
+            new_size: Some(new_bytes.len() as u64),
             old_dimensions: None,
             new_dimensions: None,
         });
@@ -493,6 +550,9 @@ pub async fn git_rollback(
         run_git(&root, &args).await?;
     }
     for u in untracked_paths {
+        if !is_safe_relative_subpath(&u) {
+            return Err(format!("拒绝越界路径还原: {u}"));
+        }
         let full: PathBuf = Path::new(&root).join(u.replace('/', "\\"));
         if full.exists() {
             trash::delete(&full).map_err(|e| format!("还原未跟踪文件失败: {e}"))?;
@@ -503,6 +563,9 @@ pub async fn git_rollback(
 
 #[tauri::command]
 pub async fn git_commit(root: String, message: String, amend: bool) -> Result<String, String> {
+    if message.trim().is_empty() {
+        return Err("提交信息不能为空".to_string());
+    }
     let mut args = vec!["commit", "-m", message.as_str()];
     if amend {
         args.push("--amend");
@@ -514,8 +577,10 @@ pub async fn git_commit(root: String, message: String, amend: bool) -> Result<St
 
 #[tauri::command]
 pub async fn git_last_commit_message(root: String) -> Result<String, String> {
-    let out = run_git(&root, &["log", "-1", "--pretty=%B"]).await?;
-    Ok(String::from_utf8_lossy(&out).trim().to_string())
+    match run_git(&root, &["log", "-1", "--pretty=%B"]).await {
+        Ok(out) => Ok(String::from_utf8_lossy(&out).trim().to_string()),
+        Err(_) => Ok(String::new()),
+    }
 }
 
 #[tauri::command]
@@ -536,6 +601,7 @@ pub async fn git_log(
     let grep_arg;
     if let Some(f) = filter.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         grep_arg = format!("--grep={f}");
+        args.push("--fixed-strings");
         args.push("--regexp-ignore-case");
         args.push(grep_arg.as_str());
     }
@@ -551,7 +617,24 @@ pub async fn git_log(
 
 #[tauri::command]
 pub async fn git_commit_files(root: String, hash: String) -> Result<Vec<CommitFileEntry>, String> {
-    let bytes = run_git(&root, &["show", "--name-status", "--format=", "-z", &hash]).await?;
+    let clean_hash = hash.trim();
+    if clean_hash.is_empty() || clean_hash.starts_with('-') {
+        return Err("无效的提交哈希".to_string());
+    }
+    let bytes = run_git(
+        &root,
+        &[
+            "show",
+            "-m",
+            "--first-parent",
+            "--name-status",
+            "--format=",
+            "-z",
+            clean_hash,
+            "--",
+        ],
+    )
+    .await?;
     let raw = String::from_utf8_lossy(&bytes);
     let parts: Vec<&str> = raw.split('\0').filter(|s| !s.is_empty()).collect();
     let mut files = Vec::new();
@@ -610,19 +693,39 @@ pub async fn git_branches(root: String) -> Result<Vec<BranchInfo>, String> {
             });
         }
     }
+    // Empty repo (unborn HEAD): surface the initial branch name cleanly
+    if list.is_empty() {
+        if let Ok(sym) = run_git(&root, &["symbolic-ref", "--short", "HEAD"]).await {
+            let name = String::from_utf8_lossy(&sym).trim().to_string();
+            if !name.is_empty() {
+                list.push(BranchInfo {
+                    name,
+                    current: true,
+                    remote: false,
+                });
+            }
+        }
+    }
     Ok(list)
 }
 
 #[tauri::command]
 pub async fn git_checkout(root: String, branch: String) -> Result<(), String> {
-    let clean = branch.strip_prefix("origin/").unwrap_or(&branch);
+    let clean = branch.trim().strip_prefix("origin/").unwrap_or(branch.trim());
+    if clean.is_empty() || clean.starts_with('-') {
+        return Err("无效的分支名称".to_string());
+    }
     run_git(&root, &["checkout", clean]).await?;
     Ok(())
 }
 
 #[tauri::command]
 pub async fn git_create_branch(root: String, name: String) -> Result<(), String> {
-    run_git(&root, &["checkout", "-b", &name]).await?;
+    let clean = name.trim();
+    if clean.is_empty() || clean.starts_with('-') {
+        return Err("无效的分支名称".to_string());
+    }
+    run_git(&root, &["checkout", "-b", clean]).await?;
     Ok(())
 }
 
@@ -640,6 +743,13 @@ pub async fn git_remote_op(root: String, op: String) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uuid::Uuid;
+
+    fn make_temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ider-test-git-{label}-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
 
     #[test]
     fn parses_porcelain_v2_z_chinese_and_dual_states() {
@@ -666,11 +776,117 @@ mod tests {
 
     #[test]
     fn parses_git_log_records_cleanly() {
-        let raw = "abc123\x1fabc\x1fAlice\x1f2 hours ago\x1ffeat: 支持中文 | 管道符\x1fHEAD -> main\x1e";
+        let raw =
+            "abc123\x1fabc\x1fAlice\x1f2 hours ago\x1ffeat: 支持中文 | 管道符\x1fHEAD -> main\x1e";
         let list = parse_git_log_records(raw);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].short_hash, "abc");
         assert_eq!(list[0].message, "feat: 支持中文 | 管道符");
         assert_eq!(list[0].refs.as_deref(), Some("HEAD -> main"));
+    }
+
+    #[tokio::test]
+    async fn handles_non_git_directory_without_errors() {
+        let dir = make_temp_dir("nonrepo");
+        let root = dir.to_string_lossy().to_string();
+
+        let status = git_status(root.clone()).await.unwrap();
+        assert!(!status.is_repo);
+        assert!(status.staged.is_empty());
+        assert!(status.unstaged.is_empty());
+
+        let log = git_log(root.clone(), 0, 50, None).await.unwrap();
+        assert!(log.is_empty());
+
+        let branches = git_branches(root.clone()).await.unwrap();
+        assert!(branches.is_empty());
+
+        let last_msg = git_last_commit_message(root).await.unwrap();
+        assert!(last_msg.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn handles_empty_repo_quotepath_and_large_binary_diff_guards() {
+        let dir = make_temp_dir("empty-and-unicode");
+        let root = dir.to_string_lossy().to_string();
+
+        git_init(root.clone()).await.unwrap();
+        run_git(&root, &["config", "user.name", "IDER Tester"])
+            .await
+            .unwrap();
+        run_git(&root, &["config", "user.email", "tester@ider.local"])
+            .await
+            .unwrap();
+
+        // Empty repo: status, log, branches, last commit message must all succeed
+        let status0 = git_status(root.clone()).await.unwrap();
+        assert!(status0.is_repo);
+        assert!(!status0.branch.is_empty());
+        assert!(git_log(root.clone(), 0, 50, None).await.unwrap().is_empty());
+        assert!(!git_branches(root.clone()).await.unwrap().is_empty());
+        assert!(git_last_commit_message(root.clone()).await.unwrap().is_empty());
+
+        // Chinese filename with spaces (tests -c core.quotepath=false)
+        let rel = "中文 目录/测试 笔记.md";
+        fs::create_dir_all(dir.join("中文 目录")).unwrap();
+        fs::write(dir.join("中文 目录").join("测试 笔记.md"), "# 标题\n内容\n").unwrap();
+
+        let status1 = git_status(root.clone()).await.unwrap();
+        assert_eq!(status1.unstaged.len(), 1);
+        assert_eq!(status1.unstaged[0].path, rel);
+
+        // Stage & unstage on empty repo (unstage falls back to git rm --cached)
+        git_stage(root.clone(), vec![rel.to_string()]).await.unwrap();
+        let diff_staged = git_diff_content(root.clone(), rel.to_string(), true, None)
+            .await
+            .unwrap();
+        assert_eq!(diff_staged.status, "A");
+        assert!(diff_staged.new_text.contains("# 标题"));
+
+        git_unstage(root.clone(), vec![rel.to_string()]).await.unwrap();
+        let status2 = git_status(root.clone()).await.unwrap();
+        assert!(status2.staged.is_empty());
+        assert_eq!(status2.unstaged.len(), 1);
+
+        // Re-stage & commit, verify log with fixed-strings filter containing brackets
+        git_stage(root.clone(), vec![rel.to_string()]).await.unwrap();
+        let short_hash = git_commit(root.clone(), "[init] 初始提交".to_string(), false)
+            .await
+            .unwrap();
+        assert!(!short_hash.is_empty());
+
+        let filtered = git_log(root.clone(), 0, 50, Some("[init]".to_string()))
+            .await
+            .unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].message, "[init] 初始提交");
+
+        let commit_files = git_commit_files(root.clone(), filtered[0].hash.clone())
+            .await
+            .unwrap();
+        assert_eq!(commit_files.len(), 1);
+        assert_eq!(commit_files[0].path, rel);
+
+        // Large file (>1MB) diff guard
+        let big_path = dir.join("big.txt");
+        fs::write(&big_path, vec![b'a'; MAX_DIFF_TEXT_BYTES + 256]).unwrap();
+        let big_diff = git_diff_content(root.clone(), "big.txt".to_string(), false, None)
+            .await
+            .unwrap();
+        assert!(big_diff.is_large);
+        assert!(big_diff.new_text.is_empty());
+
+        // Binary file diff guard
+        let bin_path = dir.join("data.bin");
+        fs::write(&bin_path, b"BIN\x00\x01\x02").unwrap();
+        let bin_diff = git_diff_content(root.clone(), "data.bin".to_string(), false, None)
+            .await
+            .unwrap();
+        assert!(bin_diff.is_large);
+        assert!(bin_diff.new_text.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

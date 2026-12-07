@@ -174,7 +174,11 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
 
     return () => {
       scroller.removeEventListener("scroll", handleScroll);
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      void useEditorStore.getState().saveTab(activePathRef.current);
       onRegisterView?.(null);
       view.destroy();
       viewRef.current = null;
@@ -184,6 +188,10 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
 
   // Switch active tab state smoothly without destroying DOM
   useEffect(() => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
     const view = viewRef.current;
     if (!view) return;
 
@@ -260,10 +268,10 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
             changes: { from: pos, to: pos, insert: insertText },
             selection: { anchor: pos + insertText.length },
           });
-          setStatusMessage(`已保存粘贴图片: ${relPath}`);
+          setStatusMessage(`Saved pasted image: ${relPath}`);
         }
       } catch (err) {
-        setStatusMessage(`保存粘贴图片失败: ${String(err)}`);
+        setStatusMessage(`Failed to save pasted image: ${String(err)}`);
       }
     };
     reader.readAsDataURL(file);
@@ -273,7 +281,7 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
     <div onPaste={(e) => void handlePaste(e)} className="h-full w-full flex flex-col bg-editor">
       {tab.isLarge && (
         <div className="px-3 py-1 bg-[#FFFBEB] border-b border-[#FDE68A] text-[11px] text-[#92400E] shrink-0">
-          文件超过 2MB（{(tab.size / (1024 * 1024)).toFixed(2)} MB），已自动降级为轻量纯文本模式以保持内存占用。
+          File exceeds 2 MB ({(tab.size / (1024 * 1024)).toFixed(2)} MB) — syntax highlighting disabled for performance.
         </div>
       )}
       <div ref={containerRef} className="flex-1 min-h-0 overflow-hidden" />

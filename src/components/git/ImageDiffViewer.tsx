@@ -40,7 +40,7 @@ export function ImageDiffViewer({ diff }: { diff: GitDiffPayload }) {
                 className={`px-1.5 py-0.5 rounded-[2px] flex items-center gap-1 ${
                   mode === "slider" ? "bg-[#D5D5D5] text-[#000000] font-medium" : "text-[#595959] hover:text-[#000000]"
                 }`}
-                title="左右滑动卷帘对比"
+                title="Slider comparison"
               >
                 <SlidersHorizontal size={11} strokeWidth={1.5} />
                 <span>Slider</span>
@@ -51,7 +51,7 @@ export function ImageDiffViewer({ diff }: { diff: GitDiffPayload }) {
                 className={`px-1.5 py-0.5 rounded-[2px] flex items-center gap-1 ${
                   mode === "side" ? "bg-[#D5D5D5] text-[#000000] font-medium" : "text-[#595959] hover:text-[#000000]"
                 }`}
-                title="并排对比"
+                title="Side-by-side comparison"
               >
                 <Columns2 size={11} strokeWidth={1.5} />
                 <span>Side-by-Side</span>
@@ -61,10 +61,10 @@ export function ImageDiffViewer({ diff }: { diff: GitDiffPayload }) {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-auto p-4 flex flex-col items-center justify-center checkerboard-bg">
+      <div className="flex-1 min-h-0 overflow-auto p-2 flex flex-col items-center checkerboard-bg">
         {mode === "slider" && hasBoth ? (
-          <div className="flex flex-col items-center gap-2 max-w-full">
-            <div className="relative w-[340px] h-[220px] max-w-full border border-subtle rounded overflow-hidden bg-white shadow-sm select-none">
+          <div className="my-auto flex flex-col items-center gap-1.5 max-w-full">
+            <div className="relative w-[280px] h-[146px] max-w-full border border-subtle rounded overflow-hidden bg-white shadow-sm select-none">
               {/* After image (base layer) */}
               <img
                 src={diff.newImageUrl}
@@ -79,7 +79,7 @@ export function ImageDiffViewer({ diff }: { diff: GitDiffPayload }) {
                 <img
                   src={diff.oldImageUrl}
                   alt="Before"
-                  style={{ width: "340px", maxWidth: "none" }}
+                  style={{ width: "280px", maxWidth: "none" }}
                   className="h-full object-contain pointer-events-none"
                 />
               </div>
@@ -99,25 +99,25 @@ export function ImageDiffViewer({ diff }: { diff: GitDiffPayload }) {
                 aria-label="Image diff slider"
               />
             </div>
-            <div className="flex items-center gap-4 text-[11px] text-inkMuted bg-chrome px-3 py-1 rounded border border-subtle font-mono">
+            <div className="flex items-center gap-3 text-[11px] text-inkMuted bg-chrome px-2.5 py-0.5 rounded border border-subtle font-mono">
               <span>
-                旧: {diff.oldDimensions} · {formatBytes(diff.oldSize)}
+                Before: {diff.oldDimensions} · {formatBytes(diff.oldSize)}
               </span>
               <span>→</span>
               <span className="text-ink">
-                新: {diff.newDimensions} · {formatBytes(diff.newSize)}
+                After: {diff.newDimensions} · {formatBytes(diff.newSize)}
               </span>
             </div>
           </div>
         ) : (
-          <div className="flex items-center justify-center gap-6 flex-wrap max-w-full">
+          <div className="my-auto flex items-center justify-center gap-4 flex-wrap max-w-full">
             {diff.oldImageUrl && (
-              <div className="flex flex-col items-center bg-white border border-subtle rounded p-2 shadow-sm">
+              <div className="flex flex-col items-center bg-white border border-subtle rounded p-1.5 shadow-sm">
                 <span className="text-[10px] text-inkMuted mb-1">Before</span>
                 <img
                   src={diff.oldImageUrl}
                   alt="Before"
-                  className="max-h-[175px] max-w-[240px] object-contain"
+                  className="max-h-[126px] max-w-[200px] object-contain"
                 />
                 <span className="mt-1 text-[10px] text-inkMuted font-mono">
                   {diff.oldDimensions} · {formatBytes(diff.oldSize)}
@@ -125,14 +125,14 @@ export function ImageDiffViewer({ diff }: { diff: GitDiffPayload }) {
               </div>
             )}
             {diff.newImageUrl && (
-              <div className="flex flex-col items-center bg-white border border-subtle rounded p-2 shadow-sm">
+              <div className="flex flex-col items-center bg-white border border-subtle rounded p-1.5 shadow-sm">
                 <span className="text-[10px] text-[#067D17] font-medium mb-1">
                   Current version
                 </span>
                 <img
                   src={diff.newImageUrl}
                   alt="Current"
-                  className="max-h-[175px] max-w-[240px] object-contain"
+                  className="max-h-[126px] max-w-[200px] object-contain"
                 />
                 <span className="mt-1 text-[10px] text-ink font-mono">
                   {diff.newDimensions} · {formatBytes(diff.newSize)}

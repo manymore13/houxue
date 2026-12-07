@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct SessionState {
     pub last_workspace: Option<String>,
     pub recent_workspaces: Vec<String>,
@@ -19,30 +19,121 @@ pub struct SessionState {
     pub preview_centered: bool,
 }
 
+impl Default for SessionState {
+    fn default() -> Self {
+        Self {
+            last_workspace: None,
+            recent_workspaces: Vec::new(),
+            open_tabs: Vec::new(),
+            active_tab_path: None,
+            left_width: 240.0,
+            bottom_height: 260.0,
+            left_open: true,
+            left_tab: "project".to_string(),
+            bottom_open: false,
+            bottom_tab: "git".to_string(),
+            markdown_mode: "split".to_string(),
+            preview_centered: true,
+        }
+    }
+}
+
 fn session_file_path() -> Result<PathBuf, String> {
     let base = dirs::config_dir().ok_or("无法定位系统配置目录")?;
     Ok(base.join("com.ider.app").join("session.json"))
 }
 
-#[tauri::command]
-pub fn load_session() -> Result<Option<SessionState>, String> {
-    let path = session_file_path()?;
+pub(crate) fn load_session_from_path(path: &Path) -> Result<Option<SessionState>, String> {
     if !path.exists() {
         return Ok(None);
     }
-    let raw = fs::read_to_string(&path).map_err(|e| format!("读取会话失败: {e}"))?;
+    let raw = fs::read_to_string(path).map_err(|e| format!("读取会话失败: {e}"))?;
     match serde_json::from_str::<SessionState>(&raw) {
         Ok(state) => Ok(Some(state)),
         Err(_) => Ok(None),
     }
 }
 
-#[tauri::command]
-pub fn save_session(state: SessionState) -> Result<(), String> {
-    let path = session_file_path()?;
+pub(crate) fn save_session_to_path(path: &Path, state: &SessionState) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
-    let json = serde_json::to_string_pretty(&state).map_err(|e| format!("序列化会话失败: {e}"))?;
-    fs::write(&path, json).map_err(|e| format!("写入会话失败: {e}"))
+    let json = serde_json::to_string_pretty(state).map_err(|e| format!("序列化会话失败: {e}"))?;
+    let tmp_path = path.with_extension("json.tmp");
+    if fs::write(&tmp_path, &json).is_ok() {
+        if fs::rename(&tmp_path, path).is_ok() {
+            return Ok(());
+        }
+        let _ = fs::remove_file(&tmp_path);
+    }
+    fs::write(path, json).map_err(|e| format!("写入会话失败: {e}"))
+}
+
+#[tauri::command]
+pub fn load_session() -> Result<Option<SessionState>, String> {
+    let path = session_file_path()?;
+    load_session_from_path(&path)
+}
+
+#[tauri::command]
+pub fn save_session(state: SessionState) -> Result<(), String> {
+    let path = session_file_path()?;
+    save_session_to_path(&path, &state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    fn temp_session_path(label: &str) -> PathBuf {
+        std::env::temp_dir()
+            .join(format!("ider-test-session-{label}-{}", Uuid::new_v4()))
+            .join("session.json")
+    }
+
+    #[test]
+    fn round_trips_session_with_chinese_paths() {
+        let path = temp_session_path("roundtrip");
+        let state = SessionState {
+            last_workspace: Some(r"D:\文档\我的项目".to_string()),
+            recent_workspaces: vec![r"D:\文档\我的项目".to_string()],
+            open_tabs: vec![r"D:\文档\我的项目\笔记 01.md".to_string()],
+            active_tab_path: Some(r"D:\文档\我的项目\笔记 01.md".to_string()),
+            left_width: 280.0,
+            bottom_height: 300.0,
+            left_open: true,
+            left_tab: "outline".to_string(),
+            bottom_open: true,
+            bottom_tab: "terminal".to_string(),
+            markdown_mode: "preview".to_string(),
+            preview_centered: false,
+        };
+
+        save_session_to_path(&path, &state).expect("save should succeed");
+        let loaded = load_session_from_path(&path)
+            .expect("load should succeed")
+            .expect("session should exist");
+        assert_eq!(loaded, state);
+
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn handles_missing_corrupt_and_partial_session_files() {
+        let path = temp_session_path("edge");
+        assert_eq!(load_session_from_path(&path).unwrap(), None);
+
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "{not valid json").unwrap();
+        assert_eq!(load_session_from_path(&path).unwrap(), None);
+
+        fs::write(&path, r#"{"lastWorkspace": "C:\\demo"}"#).unwrap();
+        let partial = load_session_from_path(&path).unwrap().unwrap();
+        assert_eq!(partial.last_workspace.as_deref(), Some(r"C:\demo"));
+        assert_eq!(partial.left_width, 240.0);
+        assert_eq!(partial.markdown_mode, "split");
+
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
 }

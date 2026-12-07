@@ -103,15 +103,17 @@ export function QuickOpenModal() {
                 void openTarget(ranked[selectedIdx].rel);
               }
             }}
-            placeholder="输入文件名快速跳转（最近打开优先）..."
+            placeholder="Search files by name (recent files first)..."
             className="flex-1 bg-transparent text-[13px] text-ink focus:outline-none"
           />
           <span className="text-[11px] text-inkMuted font-mono">ESC</span>
         </div>
 
         <div className="max-h-[340px] overflow-y-auto py-1">
-          {ranked.length === 0 ? (
-            <div className="px-4 py-6 text-center text-inkMuted">没有匹配的工作区文件</div>
+          {!rootPath ? (
+            <div className="px-4 py-6 text-center text-inkMuted">Open a workspace folder first (Ctrl+O)</div>
+          ) : ranked.length === 0 ? (
+            <div className="px-4 py-6 text-center text-inkMuted">No matching workspace files</div>
           ) : (
             ranked.map((item, idx) => {
               const name = item.rel.split("/").pop() || item.rel;

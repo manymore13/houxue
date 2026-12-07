@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { syntaxHighlighting } from "@codemirror/language";
@@ -12,6 +12,7 @@ import {
 import { ArrowUp, ArrowDown, ChevronDown, HelpCircle } from "lucide-react";
 import type { GitDiffPayload } from "../../types/models";
 import { useGitStore } from "../../stores/gitStore";
+import { useUiStore } from "../../stores/uiStore";
 import { intellijLightHighlight } from "../editor/CodeMirrorEditor";
 import { ImageDiffViewer } from "./ImageDiffViewer";
 import { IdeaSettingsIcon } from "../icons/IdeaIcons";
@@ -34,10 +35,22 @@ function computeDiffStats(
   return { added, removed, hunks: changes.length };
 }
 
-export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
+export function DiffViewer({
+  diff,
+  oldLabel = "HEAD",
+  newLabel = "Current version",
+}: {
+  diff: GitDiffPayload | null;
+  oldLabel?: string;
+  newLabel?: string;
+}) {
   const diffMode = useGitStore((s) => s.diffMode);
   const setDiffMode = useGitStore((s) => s.setDiffMode);
   const diffLoading = useGitStore((s) => s.diffLoading);
+  const setStatusMessage = useUiStore((s) => s.setStatusMessage);
+
+  const [highlightWords, setHighlightWords] = useState(true);
+  const [collapseUnchanged, setCollapseUnchanged] = useState(true);
 
   const hostRef = useRef<HTMLDivElement>(null);
   const unifiedViewRef = useRef<EditorView | null>(null);
@@ -58,7 +71,7 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
     mergeViewRef.current = null;
     host.innerHTML = "";
 
-    if (!diff || diff.isImage || diff.isLarge) return;
+    if (diffLoading || !diff || diff.isImage || diff.isLarge) return;
 
     if (diffMode === "unified") {
       const view = new EditorView({
@@ -67,14 +80,15 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
           extensions: [
             EditorState.readOnly.of(true),
             EditorView.editable.of(false),
+            EditorView.lineWrapping,
             lineNumbers(),
             syntaxHighlighting(intellijLightHighlight),
             unifiedMergeView({
               original: diff.oldText,
-              highlightChanges: true,
+              highlightChanges: highlightWords,
               gutter: true,
               mergeControls: false,
-              collapseUnchanged: { margin: 3, minSize: 4 },
+              collapseUnchanged: collapseUnchanged ? { margin: 3, minSize: 4 } : undefined,
             }),
           ],
         }),
@@ -88,6 +102,7 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
           extensions: [
             EditorState.readOnly.of(true),
             EditorView.editable.of(false),
+            EditorView.lineWrapping,
             lineNumbers(),
             syntaxHighlighting(intellijLightHighlight),
           ],
@@ -97,14 +112,15 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
           extensions: [
             EditorState.readOnly.of(true),
             EditorView.editable.of(false),
+            EditorView.lineWrapping,
             lineNumbers(),
             syntaxHighlighting(intellijLightHighlight),
           ],
         },
         parent: host,
-        highlightChanges: true,
+        highlightChanges: highlightWords,
         gutter: true,
-        collapseUnchanged: { margin: 3, minSize: 4 },
+        collapseUnchanged: collapseUnchanged ? { margin: 3, minSize: 4 } : undefined,
       });
       mergeViewRef.current = mv;
     }
@@ -115,7 +131,7 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
       mergeViewRef.current?.destroy();
       mergeViewRef.current = null;
     };
-  }, [diff, diffMode]);
+  }, [diff, diffMode, diffLoading, highlightWords, collapseUnchanged]);
 
   const jumpChunk = (dir: "prev" | "next") => {
     const view = unifiedViewRef.current ?? mergeViewRef.current?.b;
@@ -190,17 +206,48 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
             <ChevronDown size={10} className="text-[#6E6E6E]" />
           </button>
 
-          <span className="h-[20px] px-2 bg-white border border-[#C4C4C4] rounded-[2px] hidden md:inline-flex items-center gap-1.5 text-[11px] text-[#000000]">
-            <span>Highlight words</span>
+          <button
+            type="button"
+            onClick={() => setHighlightWords((v) => !v)}
+            className={`h-[20px] px-2 border rounded-[2px] hidden md:inline-flex items-center gap-1.5 text-[11px] ${
+              highlightWords
+                ? "bg-white border-[#C4C4C4] hover:border-[#87AFDA] text-[#000000]"
+                : "bg-[#E5E5E5] border-[#C4C4C4] text-[#595959]"
+            }`}
+            title="Toggle word-level diff highlighting"
+          >
+            <span>{highlightWords ? "Highlight words" : "No highlight"}</span>
             <ChevronDown size={10} className="text-[#6E6E6E]" />
-          </span>
+          </button>
 
-          <span className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] hidden lg:flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              setCollapseUnchanged((v) => {
+                const next = !v;
+                setStatusMessage(
+                  next ? "Diff: Collapsed unchanged regions" : "Diff: Showing full file context",
+                );
+                return next;
+              });
+            }}
+            className={`w-[22px] h-[20px] rounded-[3px] hidden lg:flex items-center justify-center ${
+              !collapseUnchanged ? "bg-[#D5D5D5] text-[#000000]" : "hover:bg-[#DFDFDF] text-[#6E6E6E]"
+            }`}
+            title={collapseUnchanged ? "Show full file context" : "Collapse unchanged lines"}
+          >
             <IdeaSettingsIcon size={13} />
-          </span>
-          <span className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] hidden lg:flex items-center justify-center">
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setStatusMessage("Diff Viewer: Click ↑/↓ to jump differences · Toggle Unified / Side-by-side")
+            }
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] hidden lg:flex items-center justify-center"
+            title="Diff Shortcuts Help"
+          >
             <HelpCircle size={13} strokeWidth={1.5} />
-          </span>
+          </button>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 text-[11px] text-[#595959]">
@@ -210,11 +257,11 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
         </div>
       </div>
 
-      {/* IntelliJ 经典 Diff 文件版本头 (HEAD + Current version + CRLF/LF) */}
+      {/* IntelliJ 经典 Diff 文件版本头 */}
       <div className="px-2.5 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11.5px] leading-[1.45] shrink-0 select-none">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-medium text-[#000000]">HEAD</span>
+            <span className="font-medium text-[#000000]">{oldLabel}</span>
             <span className="text-[#787878] truncate">{diff.path}</span>
           </div>
           <span
@@ -226,7 +273,7 @@ export function DiffViewer({ diff }: { diff: GitDiffPayload | null }) {
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[#000000]">Current version</span>
+          <span className="text-[#000000]">{newLabel}</span>
           <span
             className={`font-semibold text-[11px] shrink-0 ${
               newEol === "CRLF" ? "text-[#C93B3B]" : "text-[#2675BF]"

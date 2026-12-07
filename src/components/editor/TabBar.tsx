@@ -36,8 +36,13 @@ export function TabBar() {
         setCtxMenu(null);
       }
     };
+    const onEscape = () => setCtxMenu(null);
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+    window.addEventListener("ider:escape", onEscape);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("ider:escape", onEscape);
+    };
   }, [ctxMenu]);
 
   const statusByRel = new Map<string, { status: "M" | "A" | "D" | "R" | "U" | "C" | ""; untracked?: boolean }>();

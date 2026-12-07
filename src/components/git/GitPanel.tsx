@@ -4,7 +4,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { LocalChangesView } from "./LocalChangesView";
 import { LogView } from "./LogView";
-import { IdeaSettingsIcon, IdeaToolGitIcon } from "../icons/IdeaIcons";
+import { IdeaRefreshIcon, IdeaToolGitIcon } from "../icons/IdeaIcons";
 
 export function GitPanel() {
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -12,6 +12,7 @@ export function GitPanel() {
   const subTab = useGitStore((s) => s.subTab);
   const setSubTab = useGitStore((s) => s.setSubTab);
   const initRepo = useGitStore((s) => s.initRepo);
+  const refreshStatus = useGitStore((s) => s.refreshStatus);
   const loadLog = useGitStore((s) => s.loadLog);
   const setBottomOpen = useUiStore((s) => s.setBottomOpen);
 
@@ -64,19 +65,32 @@ export function GitPanel() {
           >
             <Plus size={12} strokeWidth={1.6} />
           </button>
-          <span className="w-[18px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              const next = subTab === "changes" ? "log" : "changes";
+              setSubTab(next);
+              if (next === "log" && rootPath) void loadLog(rootPath, true);
+            }}
+            className="w-[18px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] flex items-center justify-center"
+            title="Switch Git View"
+          >
             <ChevronDown size={11} strokeWidth={1.6} />
-          </span>
+          </button>
         </div>
 
         <div className="flex items-center gap-0.5 text-[#6E6E6E]">
           <button
             type="button"
-            onClick={() => setSubTab(subTab === "changes" ? "log" : "changes")}
+            onClick={() => {
+              if (!rootPath) return;
+              void refreshStatus(rootPath);
+              if (subTab === "log") void loadLog(rootPath, true);
+            }}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-            title="Options"
+            title="Refresh Git Status"
           >
-            <IdeaSettingsIcon size={13} />
+            <IdeaRefreshIcon size={13} />
           </button>
           <button
             type="button"
@@ -94,14 +108,20 @@ export function GitPanel() {
         {!isRepo ? (
           <div className="h-full flex flex-col items-center justify-center bg-[#FFFFFF] text-[12px] text-[#787878]">
             <IdeaToolGitIcon size={26} className="mb-2" />
-            <p className="mb-3">No Git repository found in current workspace</p>
-            <button
-              type="button"
-              onClick={() => rootPath && void initRepo(rootPath)}
-              className="px-3 py-1 idea-btn-primary text-[12px]"
-            >
-              Initialize Git Repository
-            </button>
+            <p className="mb-3">
+              {rootPath
+                ? "No Git repository found in current workspace"
+                : "Open a workspace folder to use Git integration"}
+            </p>
+            {rootPath && (
+              <button
+                type="button"
+                onClick={() => void initRepo(rootPath)}
+                className="px-3 py-1 idea-btn-primary text-[12px]"
+              >
+                Initialize Git Repository
+              </button>
+            )}
           </div>
         ) : subTab === "changes" ? (
           <LocalChangesView />

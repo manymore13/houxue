@@ -18,20 +18,31 @@ export function GlobalSearchModal() {
   const [useRegex, setUseRegex] = useState(false);
   const [results, setResults] = useState<SearchMatchFile[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [selectedIdx, setSelectedIdx] = useState(0);
+
+  const flatHits = results.flatMap((file) =>
+    file.matches.map((m) => ({ path: file.path, line: m.line })),
+  );
 
   useEffect(() => {
     if (!visible || !rootPath) return;
     if (!query.trim()) {
       setResults([]);
+      setSearchError(null);
+      setSelectedIdx(0);
       return;
     }
     const timer = window.setTimeout(async () => {
       setSearching(true);
+      setSearchError(null);
       try {
         const res = await backend.searchInFiles(rootPath, query, caseSensitive, useRegex);
         setResults(res);
-      } catch {
+        setSelectedIdx(0);
+      } catch (err) {
         setResults([]);
+        setSearchError(String(err));
       } finally {
         setSearching(false);
       }
@@ -58,9 +69,22 @@ export function GlobalSearchModal() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") setVisible(false);
+              if (e.key === "Escape") {
+                setVisible(false);
+              } else if (e.key === "ArrowDown" && flatHits.length > 0) {
+                e.preventDefault();
+                setSelectedIdx((i) => Math.min(flatHits.length - 1, i + 1));
+              } else if (e.key === "ArrowUp" && flatHits.length > 0) {
+                e.preventDefault();
+                setSelectedIdx((i) => Math.max(0, i - 1));
+              } else if (e.key === "Enter" && flatHits[selectedIdx]) {
+                e.preventDefault();
+                const hit = flatHits[selectedIdx];
+                setVisible(false);
+                void openFile(hit.path, rootPath, hit.line);
+              }
             }}
-            placeholder="在工作区所有文本文件中全文搜索..."
+            placeholder="Find in workspace text files..."
             className="flex-1 bg-transparent text-[13px] text-ink focus:outline-none"
           />
 
@@ -98,58 +122,81 @@ export function GlobalSearchModal() {
           </button>
         </div>
 
-        <div className="px-3 py-1 bg-[#FAFBFD] border-b border-subtle text-[11px] text-inkMuted flex justify-between">
-          <span>
-            {searching
-              ? "正在搜索..."
-              : query.trim()
-                ? `共 ${results.length} 个文件命中 ${totalHits} 处`
-                : "输入关键词开始检索（已自动跳过 .gitignore 与 >2MB 大文件）"}
+        <div className="px-3 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11px] text-[#595959] flex justify-between">
+          <span className={searchError ? "text-[#D51010]" : ""}>
+            {!rootPath
+              ? "Open a workspace folder to search in files"
+              : searchError
+                ? `Search failed: ${searchError}`
+                : searching
+                  ? "Searching..."
+                  : query.trim()
+                    ? `${totalHits} ${totalHits === 1 ? "match" : "matches"} in ${results.length} ${results.length === 1 ? "file" : "files"}`
+                    : "Type to search across files (skips .gitignore and files > 2MB)"}
           </span>
         </div>
 
         <div className="max-h-[380px] overflow-y-auto py-1">
-          {results.map((file) => {
-            const name = file.relativePath.split("/").pop() || file.relativePath;
-            return (
-              <div key={file.path} className="mb-1">
-                <div className="h-[22px] px-3 flex items-center gap-1.5 bg-chrome/60 font-medium text-ink">
-                  <FileTypeIcon name={name} size={13} />
-                  <span className="truncate">{file.relativePath}</span>
-                  <span className="ml-auto text-[10px] text-inkMuted font-mono">
-                    {file.matches.length}
-                  </span>
+          {!searching && !searchError && query.trim() && results.length === 0 ? (
+            <div className="px-4 py-8 text-center text-[#787878] text-[12px]">
+              No matches found for &ldquo;<span className="font-mono text-[#000000]">{query}</span>&rdquo;
+            </div>
+          ) : null}
+          {(() => {
+            let flatCursor = 0;
+            return results.map((file) => {
+              const name = file.relativePath.split("/").pop() || file.relativePath;
+              return (
+                <div key={file.path} className="mb-1">
+                  <div className="h-[22px] px-3 flex items-center gap-1.5 bg-[#F2F2F2]/70 font-medium text-[#000000]">
+                    <FileTypeIcon name={name} size={13} />
+                    <span className="truncate">{file.relativePath}</span>
+                    <span className="ml-auto text-[10px] text-[#787878] font-mono">
+                      {file.matches.length}
+                    </span>
+                  </div>
+                  {file.matches.map((m, i) => {
+                    const hitIndex = flatCursor++;
+                    const isSelected = hitIndex === selectedIdx;
+                    const before = m.text.slice(0, m.matchStart);
+                    const hit = m.text.slice(m.matchStart, m.matchEnd);
+                    const after = m.text.slice(m.matchEnd);
+                    return (
+                      <button
+                        key={`${file.path}-${m.line}-${i}`}
+                        type="button"
+                        onMouseEnter={() => setSelectedIdx(hitIndex)}
+                        onClick={async () => {
+                          setVisible(false);
+                          await openFile(file.path, rootPath, m.line);
+                        }}
+                        className={`group w-full px-5 py-1 text-left flex items-center gap-2 text-[12px] ${
+                          isSelected
+                            ? "bg-[#2675BF] text-white"
+                            : "hover:bg-[#EDF5FC] text-[#000000]"
+                        }`}
+                      >
+                        <span
+                          className={`text-[11px] font-mono w-10 shrink-0 ${
+                            isSelected ? "text-white/85" : "text-[#787878]"
+                          }`}
+                        >
+                          :{m.line}
+                        </span>
+                        <span className="font-mono text-[12px] truncate">
+                          {before}
+                          <mark className="bg-[#FFE58F] text-[#000000] rounded-[2px] px-0.5">
+                            {hit}
+                          </mark>
+                          {after}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-                {file.matches.map((m, i) => {
-                  const before = m.text.slice(0, m.matchStart);
-                  const hit = m.text.slice(m.matchStart, m.matchEnd);
-                  const after = m.text.slice(m.matchEnd);
-                  return (
-                    <button
-                      key={`${file.path}-${m.line}-${i}`}
-                      type="button"
-                      onClick={async () => {
-                        setVisible(false);
-                        await openFile(file.path, rootPath, m.line);
-                      }}
-                      className="group w-full px-5 py-1 text-left flex items-center gap-2 hover:bg-[#2675BF] hover:text-white text-[12px]"
-                    >
-                      <span className="text-[11px] text-[#787878] group-hover:text-white/85 font-mono w-10 shrink-0">
-                        :{m.line}
-                      </span>
-                      <span className="font-mono text-[12px] truncate">
-                        {before}
-                        <mark className="bg-[#FFE58F] text-ink rounded-[2px] px-0.5">
-                          {hit}
-                        </mark>
-                        {after}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })}
+              );
+            });
+          })()}
         </div>
       </div>
     </div>

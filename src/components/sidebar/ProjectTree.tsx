@@ -27,7 +27,6 @@ import {
   IdeaFolderIcon,
   IdeaLocateIcon,
   IdeaRefreshIcon,
-  IdeaSettingsIcon,
 } from "../icons/IdeaIcons";
 
 interface ContextMenuState {
@@ -73,6 +72,17 @@ export function ProjectTree() {
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<FileNode | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const treeScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onEscape = () => {
+      setCtxMenu(null);
+      setInlineEdit(null);
+      setDeleteConfirm(null);
+    };
+    window.addEventListener("ider:escape", onEscape);
+    return () => window.removeEventListener("ider:escape", onEscape);
+  }, []);
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -117,7 +127,7 @@ export function ProjectTree() {
       }
       await useGitStore.getState().refreshStatus(rootPath);
     } catch (err) {
-      setStatusMessage(`文件操作失败: ${String(err)}`);
+      setStatusMessage(`File operation failed: ${String(err)}`);
     } finally {
       setInlineEdit(null);
     }
@@ -139,22 +149,132 @@ export function ProjectTree() {
     }
   };
 
-  const handleTreeKeyDown = (e: React.KeyboardEvent) => {
-    if (!selectedPath || !rootPath || inlineEdit) return;
-    if (e.key === "F2" && selectedPath !== rootPath) {
-      e.preventDefault();
-      const name = selectedPath.split(/[\\/]/).pop() || "";
-      const parentDir = selectedPath.replace(/[\\/][^\\/]+$/, "");
-      setInlineEdit({ mode: "rename", parentDir, targetPath: selectedPath, value: name });
-    } else if (e.key === "Delete" && selectedPath !== rootPath) {
-      e.preventDefault();
-      for (const list of Object.values(dirChildren)) {
-        const found = list.find((n) => n.path === selectedPath);
-        if (found) {
-          setDeleteConfirm(found);
+  const collectVisibleItems = (): Array<{
+    path: string;
+    isDir: boolean;
+    parentDir: string | null;
+    node: FileNode | null;
+  }> => {
+    if (!rootPath) return [];
+    const items: Array<{
+      path: string;
+      isDir: boolean;
+      parentDir: string | null;
+      node: FileNode | null;
+    }> = [{ path: rootPath, isDir: true, parentDir: null, node: null }];
+
+    const walk = (dirPath: string) => {
+      if (!expandedDirs[dirPath]) return;
+      const children = dirChildren[dirPath] ?? [];
+      for (const child of children) {
+        items.push({ path: child.path, isDir: child.isDir, parentDir: dirPath, node: child });
+        if (child.isDir && expandedDirs[child.path]) {
+          walk(child.path);
+        }
+      }
+    };
+    walk(rootPath);
+    return items;
+  };
+
+  const selectAndScrollTo = (path: string) => {
+    setSelectedPath(path);
+    requestAnimationFrame(() => {
+      const container = treeScrollRef.current;
+      if (!container) return;
+      const rows = container.querySelectorAll<HTMLElement>("[data-tree-path]");
+      for (const row of rows) {
+        if (row.dataset.treePath?.toLowerCase() === path.toLowerCase()) {
+          row.scrollIntoView({ block: "nearest" });
           break;
         }
       }
+    });
+  };
+
+  const handleTreeKeyDown = (e: React.KeyboardEvent) => {
+    if (deleteConfirm) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setDeleteConfirm(null);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        void confirmDelete();
+      }
+      return;
+    }
+    if (!rootPath || inlineEdit) return;
+
+    const visible = collectVisibleItems();
+    if (visible.length === 0) return;
+
+    const currentIdx = selectedPath
+      ? visible.findIndex((it) => it.path.toLowerCase() === selectedPath.toLowerCase())
+      : -1;
+    const current = currentIdx >= 0 ? visible[currentIdx] : visible[0];
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = visible[Math.min(visible.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)];
+      if (next) selectAndScrollTo(next.path);
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      const prev = visible[Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1)];
+      if (prev) selectAndScrollTo(prev.path);
+      return;
+    }
+    if (e.key === "Home") {
+      e.preventDefault();
+      selectAndScrollTo(visible[0].path);
+      return;
+    }
+    if (e.key === "End") {
+      e.preventDefault();
+      selectAndScrollTo(visible[visible.length - 1].path);
+      return;
+    }
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      if (current.isDir) {
+        if (!expandedDirs[current.path]) {
+          void expandDir(current.path);
+        } else {
+          const children = dirChildren[current.path] ?? [];
+          if (children.length > 0) selectAndScrollTo(children[0].path);
+        }
+      }
+      return;
+    }
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (current.isDir && expandedDirs[current.path]) {
+        void toggleDir(current.path);
+      } else if (current.parentDir) {
+        selectAndScrollTo(current.parentDir);
+      }
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (current.isDir) {
+        void toggleDir(current.path);
+      } else {
+        void openFile(current.path, rootPath);
+      }
+      return;
+    }
+    if (e.key === "F2" && current.path !== rootPath) {
+      e.preventDefault();
+      const name = current.path.split(/[\\/]/).pop() || "";
+      const parentDir = current.path.replace(/[\\/][^\\/]+$/, "");
+      setInlineEdit({ mode: "rename", parentDir, targetPath: current.path, value: name });
+      return;
+    }
+    if (e.key === "Delete" && current.path !== rootPath && current.node) {
+      e.preventDefault();
+      setDeleteConfirm(current.node);
     }
   };
 
@@ -201,6 +321,7 @@ export function ProjectTree() {
           return (
             <div key={node.path}>
               <div
+                data-tree-path={node.path}
                 style={{ paddingLeft: `${depth * 14 + 6}px` }}
                 onClick={() => {
                   setSelectedPath(node.path);
@@ -213,7 +334,11 @@ export function ProjectTree() {
                 onContextMenu={(e) => {
                   e.preventDefault();
                   setSelectedPath(node.path);
-                  setCtxMenu({ x: e.clientX, y: e.clientY, node });
+                  setCtxMenu({
+                    x: Math.min(e.clientX, window.innerWidth - 220),
+                    y: Math.min(e.clientY, window.innerHeight - 220),
+                    node,
+                  });
                 }}
                 className={`idea-tree-row h-[22px] flex items-center gap-1 pr-2 cursor-pointer text-[12px] ${
                   isSelected ? "selected" : "hover:bg-[#EDF5FC]"
@@ -321,7 +446,7 @@ export function ProjectTree() {
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
             title="New File"
           >
-            <IdeaSettingsIcon size={13} />
+            <FilePlus size={13} strokeWidth={1.6} />
           </button>
           <button
             type="button"
@@ -335,7 +460,10 @@ export function ProjectTree() {
       </div>
 
       {/* 纯白树内容区 */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden py-0.5 bg-[#FFFFFF]">
+      <div
+        ref={treeScrollRef}
+        className="flex-1 overflow-y-auto overflow-x-hidden py-0.5 bg-[#FFFFFF]"
+      >
         {!rootPath ? (
           <div className="p-4 text-center text-[#787878] text-[12px]">
             <p className="mb-2">No project directory opened</p>
@@ -356,6 +484,7 @@ export function ProjectTree() {
         ) : (
           <div>
             <div
+              data-tree-path={rootPath}
               onClick={() => {
                 setSelectedPath(rootPath);
                 void toggleDir(rootPath);
@@ -363,7 +492,11 @@ export function ProjectTree() {
               onContextMenu={(e) => {
                 e.preventDefault();
                 setSelectedPath(rootPath);
-                setCtxMenu({ x: e.clientX, y: e.clientY, node: null });
+                setCtxMenu({
+                  x: Math.min(e.clientX, window.innerWidth - 220),
+                  y: Math.min(e.clientY, window.innerHeight - 160),
+                  node: null,
+                });
               }}
               className={`idea-tree-row h-[22px] px-1.5 flex items-center gap-1 cursor-pointer text-[12px] ${
                 selectedPath === rootPath ? "selected" : "hover:bg-[#EDF5FC]"

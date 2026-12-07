@@ -1,34 +1,69 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const LARGE_FILE_THRESHOLD: u64 = 2 * 1024 * 1024; // 2 MB
+const MAX_OPEN_FILE_BYTES: u64 = 20 * 1024 * 1024; // 20 MB hard safety cap
+const BINARY_PROBE_BYTES: usize = 8192;
+#[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn strip_windows_verbatim(s: &str) -> String {
+    if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+pub(crate) fn normalize_path_key(path: &Path) -> String {
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| {
+        if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+            if let Ok(canon_parent) = fs::canonicalize(parent) {
+                return canon_parent.join(name);
+            }
+        }
+        path.to_path_buf()
+    });
+    let raw = strip_windows_verbatim(&resolved.to_string_lossy());
+    #[cfg(target_os = "windows")]
+    {
+        raw.replace('/', "\\").to_lowercase()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        raw
+    }
+}
 
 #[derive(Clone, Default)]
 pub struct SelfWriteGuard {
-    inner: Arc<Mutex<HashMap<PathBuf, Instant>>>,
+    inner: Arc<Mutex<HashMap<String, Instant>>>,
 }
 
 impl SelfWriteGuard {
     pub fn mark_written(&self, path: &Path) {
-        let key = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let key = normalize_path_key(path);
         if let Ok(mut map) = self.inner.lock() {
             let now = Instant::now();
-            map.retain(|_, ts| now.duration_since(*ts) < Duration::from_secs(5));
+            map.retain(|_, ts| now.saturating_duration_since(*ts) < Duration::from_secs(5));
             map.insert(key, now);
         }
     }
 
     pub fn is_recent_self_write(&self, path: &Path) -> bool {
-        let key = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let key = normalize_path_key(path);
         if let Ok(map) = self.inner.lock() {
             if let Some(ts) = map.get(&key) {
-                return Instant::now().duration_since(*ts) < Duration::from_millis(1200);
+                return Instant::now().saturating_duration_since(*ts)
+                    < Duration::from_millis(1200);
             }
         }
         false
@@ -59,10 +94,46 @@ pub struct FileContentPayload {
 }
 
 fn to_relative(full: &Path, root: &Path) -> String {
-    match full.strip_prefix(root) {
-        Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
-        Err(_) => full.to_string_lossy().replace('\\', "/"),
+    if let Ok(rel) = full.strip_prefix(root) {
+        return rel.to_string_lossy().replace('\\', "/");
     }
+    let full_norm = strip_windows_verbatim(&full.to_string_lossy()).replace('\\', "/");
+    let root_norm = strip_windows_verbatim(&root.to_string_lossy())
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_string();
+    #[cfg(target_os = "windows")]
+    {
+        let full_lower = full_norm.to_lowercase();
+        let root_lower = root_norm.to_lowercase();
+        if let Some(rest) = full_lower.strip_prefix(&root_lower) {
+            if rest.is_empty() || rest.starts_with('/') {
+                let offset = root_norm.len();
+                return full_norm[offset..].trim_start_matches('/').to_string();
+            }
+        }
+    }
+    full_norm
+}
+
+fn validate_entry_name(name: &str) -> Result<&str, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return Err("名称不能为空或为保留路径".to_string());
+    }
+    if trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+        || trimmed
+            .chars()
+            .any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+    {
+        return Err(format!("名称包含非法字符: {trimmed}"));
+    }
+    if trimmed.ends_with('.') || trimmed.ends_with(' ') {
+        return Err("名称不能以空格或点号结尾".to_string());
+    }
+    Ok(trimmed)
 }
 
 fn is_image_ext(path: &Path) -> bool {
@@ -109,9 +180,21 @@ pub fn read_dir(path: String, root: String) -> Result<Vec<FileNode>, String> {
             continue;
         }
         let full_path = entry.path();
-        let meta = match entry.metadata() {
-            Ok(m) => m,
+        let file_type = match entry.file_type() {
+            Ok(ft) => ft,
             Err(_) => continue,
+        };
+        let meta = if file_type.is_symlink() {
+            // Resolve symlink target; skip broken symlinks safely without panicking
+            match fs::metadata(&full_path) {
+                Ok(m) => m,
+                Err(_) => continue,
+            }
+        } else {
+            match entry.metadata() {
+                Ok(m) => m,
+                Err(_) => continue,
+            }
         };
         nodes.push(FileNode {
             name: file_name,
@@ -135,9 +218,18 @@ pub fn read_dir(path: String, root: String) -> Result<Vec<FileNode>, String> {
 pub fn read_file(path: String) -> Result<FileContentPayload, String> {
     let file_path = PathBuf::from(&path);
     let meta = fs::metadata(&file_path).map_err(|e| format!("读取文件信息失败: {e}"))?;
+    if meta.is_dir() {
+        return Err("不能以文件方式打开目录".to_string());
+    }
     let size = meta.len();
 
     if is_image_ext(&file_path) {
+        if size > MAX_OPEN_FILE_BYTES {
+            return Err(format!(
+                "图片文件过大（{:.1} MB），超过 20 MB 预览上限",
+                size as f64 / (1024.0 * 1024.0)
+            ));
+        }
         let bytes = fs::read(&file_path).map_err(|e| format!("读取图片失败: {e}"))?;
         let mime = mime_for_ext(&file_path);
         let b64 = STANDARD.encode(&bytes);
@@ -153,9 +245,20 @@ pub fn read_file(path: String) -> Result<FileContentPayload, String> {
         });
     }
 
-    let bytes = fs::read(&file_path).map_err(|e| format!("读取文件失败: {e}"))?;
-    let probe_len = bytes.len().min(8192);
-    if bytes[..probe_len].contains(&0) {
+    // Probe first 8 KB before loading entire file to prevent OOM on huge binary files
+    let mut file = File::open(&file_path).map_err(|e| format!("读取文件失败: {e}"))?;
+    let mut probe = vec![0u8; BINARY_PROBE_BYTES.min(size as usize)];
+    let mut probe_read = 0usize;
+    while probe_read < probe.len() {
+        match file.read(&mut probe[probe_read..]) {
+            Ok(0) => break,
+            Ok(n) => probe_read += n,
+            Err(e) => return Err(format!("读取文件失败: {e}")),
+        }
+    }
+    probe.truncate(probe_read);
+
+    if probe.contains(&0) {
         return Ok(FileContentPayload {
             path,
             content: String::new(),
@@ -167,6 +270,18 @@ pub fn read_file(path: String) -> Result<FileContentPayload, String> {
             eol: "LF".to_string(),
         });
     }
+
+    if size > MAX_OPEN_FILE_BYTES {
+        return Err(format!(
+            "文件过大（{:.1} MB），超过 20 MB 直接打开上限",
+            size as f64 / (1024.0 * 1024.0)
+        ));
+    }
+
+    let mut bytes = Vec::with_capacity(size as usize);
+    bytes.extend_from_slice(&probe);
+    file.read_to_end(&mut bytes)
+        .map_err(|e| format!("读取文件失败: {e}"))?;
 
     let text = String::from_utf8_lossy(&bytes).to_string();
     let eol = if text.contains("\r\n") { "CRLF" } else { "LF" };
@@ -210,20 +325,37 @@ pub fn save_pasted_image(
     let assets_dir = parent.join("assets");
     fs::create_dir_all(&assets_dir).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
 
-    let stem = doc
+    let raw_stem = doc
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("image")
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect::<String>();
+    let stem = if raw_stem.is_empty() {
+        "image".to_string()
+    } else {
+        raw_stem
+    };
 
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|d| d.as_millis())
         .unwrap_or(0);
-    let filename = format!("{stem}-{ts}.png");
-    let target = assets_dir.join(&filename);
+    let mut filename = format!("{stem}-{ts}.png");
+    let mut target = assets_dir.join(&filename);
+    let mut counter = 1u32;
+    while target.exists() {
+        filename = format!("{stem}-{ts}-{counter}.png");
+        target = assets_dir.join(&filename);
+        counter += 1;
+    }
 
     let b64_clean = base64_png
         .split_once(',')
@@ -235,20 +367,21 @@ pub fn save_pasted_image(
 
     guard.mark_written(&target);
     fs::write(&target, decoded).map_err(|e| format!("保存图片失败: {e}"))?;
+    guard.mark_written(&target);
     Ok(format!("assets/{filename}"))
 }
 
-#[tauri::command]
-pub fn create_entry(
-    parent_dir: String,
-    name: String,
+pub(crate) fn create_entry_inner(
+    parent_dir: &str,
+    name: &str,
     is_dir: bool,
-    guard: tauri::State<'_, SelfWriteGuard>,
+    guard: &SelfWriteGuard,
 ) -> Result<String, String> {
-    let parent = PathBuf::from(&parent_dir);
-    let target = parent.join(&name);
+    let clean_name = validate_entry_name(name)?;
+    let parent = PathBuf::from(parent_dir);
+    let target = parent.join(clean_name);
     if target.exists() {
-        return Err(format!("目标已存在: {name}"));
+        return Err(format!("目标已存在: {clean_name}"));
     }
     if is_dir {
         fs::create_dir_all(&target).map_err(|e| format!("创建文件夹失败: {e}"))?;
@@ -258,17 +391,36 @@ pub fn create_entry(
         }
         guard.mark_written(&target);
         fs::write(&target, b"").map_err(|e| format!("创建文件失败: {e}"))?;
+        guard.mark_written(&target);
     }
     Ok(target.to_string_lossy().to_string())
 }
 
 #[tauri::command]
+pub fn create_entry(
+    parent_dir: String,
+    name: String,
+    is_dir: bool,
+    guard: tauri::State<'_, SelfWriteGuard>,
+) -> Result<String, String> {
+    create_entry_inner(&parent_dir, &name, is_dir, guard.inner())
+}
+
+#[tauri::command]
 pub fn rename_entry(old_path: String, new_name: String) -> Result<String, String> {
+    let clean_name = validate_entry_name(&new_name)?;
     let old = PathBuf::from(&old_path);
     let parent = old.parent().ok_or("无效的路径")?;
-    let target = parent.join(&new_name);
-    if target.exists() {
-        return Err(format!("目标名称已存在: {new_name}"));
+    let target = parent.join(clean_name);
+
+    let same_case_insensitive = old
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(|s| s.eq_ignore_ascii_case(clean_name))
+        .unwrap_or(false);
+
+    if target.exists() && !same_case_insensitive {
+        return Err(format!("目标名称已存在: {clean_name}"));
     }
     fs::rename(&old, &target).map_err(|e| format!("重命名失败: {e}"))?;
     Ok(target.to_string_lossy().to_string())
@@ -284,8 +436,11 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
+        let clean = strip_windows_verbatim(&path)
+            .replace('/', "\\")
+            .replace('"', "");
         std::process::Command::new("explorer")
-            .arg(format!("/select,{}", path.replace('/', "\\")))
+            .raw_arg(format!("/select,\"{clean}\""))
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("无法打开资源管理器: {e}"))?;
@@ -295,4 +450,117 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
         let _ = path;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    fn make_temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ider-test-fs-{label}-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn self_write_guard_matches_across_slashes_and_creation() {
+        let dir = make_temp_dir("guard");
+        let guard = SelfWriteGuard::default();
+        let file = dir.join("中文 笔记.md");
+
+        // Mark before file exists
+        guard.mark_written(&file);
+        fs::write(&file, "hello").unwrap();
+
+        // Check with canonical/mixed slash path after file exists
+        let alt = PathBuf::from(file.to_string_lossy().replace('\\', "/"));
+        assert!(guard.is_recent_self_write(&alt));
+        assert!(guard.is_recent_self_write(&file));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_dir_handles_unicode_spaces_and_filters_heavy_dirs() {
+        let dir = make_temp_dir("readdir");
+        fs::create_dir_all(dir.join("node_modules")).unwrap();
+        fs::create_dir_all(dir.join(".git")).unwrap();
+        fs::create_dir_all(dir.join("target")).unwrap();
+        fs::create_dir_all(dir.join("文档 目录")).unwrap();
+        fs::write(dir.join("01-中文.md"), "内容").unwrap();
+
+        let nodes = read_dir(
+            dir.to_string_lossy().to_string(),
+            dir.to_string_lossy().to_string(),
+        )
+        .unwrap();
+
+        assert_eq!(nodes.len(), 2);
+        assert!(nodes[0].is_dir);
+        assert_eq!(nodes[0].name, "文档 目录");
+        assert!(!nodes[1].is_dir);
+        assert_eq!(nodes[1].name, "01-中文.md");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_file_detects_binary_large_crlf_and_rejects_dir() {
+        let dir = make_temp_dir("readfile");
+
+        // Directory should return clean error
+        assert!(read_file(dir.to_string_lossy().to_string()).is_err());
+
+        // Normal CRLF file
+        let text_path = dir.join("note.md");
+        fs::write(&text_path, "第一行\r\n第二行").unwrap();
+        let payload = read_file(text_path.to_string_lossy().to_string()).unwrap();
+        assert!(!payload.is_binary);
+        assert!(!payload.is_large);
+        assert_eq!(payload.eol, "CRLF");
+        assert_eq!(payload.content, "第一行\r\n第二行");
+
+        // Binary file with null byte in first 8KB
+        let bin_path = dir.join("app.dat");
+        fs::write(&bin_path, b"HDR\x00\x01\x02").unwrap();
+        let bin_payload = read_file(bin_path.to_string_lossy().to_string()).unwrap();
+        assert!(bin_payload.is_binary);
+        assert!(bin_payload.content.is_empty());
+
+        // Large text file > 2MB
+        let large_path = dir.join("large.txt");
+        let large_bytes = vec![b'x'; (LARGE_FILE_THRESHOLD as usize) + 128];
+        fs::write(&large_path, large_bytes).unwrap();
+        let large_payload = read_file(large_path.to_string_lossy().to_string()).unwrap();
+        assert!(!large_payload.is_binary);
+        assert!(large_payload.is_large);
+        assert_eq!(large_payload.eol, "LF");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_and_rename_validate_names_and_allow_case_only_rename() {
+        let dir = make_temp_dir("crud");
+        let guard = SelfWriteGuard::default();
+        let dir_str = dir.to_string_lossy().to_string();
+
+        assert!(create_entry_inner(&dir_str, "../escape.md", false, &guard).is_err());
+        assert!(create_entry_inner(&dir_str, "bad:name.md", false, &guard).is_err());
+        assert!(create_entry_inner(&dir_str, "   ", false, &guard).is_err());
+
+        let created = create_entry_inner(&dir_str, "draft.md", false, &guard).unwrap();
+        assert!(Path::new(&created).exists());
+
+        // Duplicate rejected
+        assert!(create_entry_inner(&dir_str, "draft.md", false, &guard).is_err());
+
+        // Case-only rename should succeed on Windows
+        let renamed = rename_entry(created, "Draft.md".to_string()).unwrap();
+        assert!(Path::new(&renamed).exists());
+        assert!(renamed.ends_with("Draft.md"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

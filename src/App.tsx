@@ -23,6 +23,7 @@ import { GitPanel } from "./components/git/GitPanel";
 import { TerminalPanel } from "./components/terminal/TerminalPanel";
 import { QuickOpenModal } from "./components/modals/QuickOpenModal";
 import { GlobalSearchModal } from "./components/modals/GlobalSearchModal";
+import { ToastContainer } from "./components/chrome/ToastContainer";
 
 export default function App() {
   useGlobalShortcuts();
@@ -57,7 +58,7 @@ export default function App() {
     }
   }, [bottomOpen, bottomTab]);
 
-  // Window focus/blur awareness & auto-save on blur
+  // Window focus/blur awareness, auto-save on blur & unsaved-changes guard on exit
   useEffect(() => {
     const onFocus = () => {
       document.body.classList.remove("window-blurred");
@@ -68,11 +69,21 @@ export default function App() {
       setWindowFocused(false);
       void useEditorStore.getState().saveAllDirty();
     };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const hasDirty = useEditorStore.getState().tabs.some((t) => t.isDirty);
+      if (hasDirty) {
+        void useEditorStore.getState().saveAllDirty();
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
     window.addEventListener("focus", onFocus);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, [setWindowFocused]);
 
@@ -181,6 +192,7 @@ export default function App() {
   const startLeftDrag = (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingLeft(true);
+    document.body.classList.add("ider-resizing-col");
     const startX = e.clientX;
     const startW = leftWidth;
     const onMove = (ev: MouseEvent) => {
@@ -188,30 +200,35 @@ export default function App() {
     };
     const onUp = () => {
       setDraggingLeft(false);
+      document.body.classList.remove("ider-resizing-col");
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", onUp);
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
   };
 
   const startBottomDrag = (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingBottom(true);
+    document.body.classList.add("ider-resizing-row");
     const startY = e.clientY;
     const startH = bottomHeight;
-    const maxH = Math.floor(window.innerHeight * 0.6);
     const onMove = (ev: MouseEvent) => {
-      const next = Math.min(maxH, Math.max(140, startH - (ev.clientY - startY)));
-      setBottomHeight(next);
+      setBottomHeight(startH - (ev.clientY - startY));
     };
     const onUp = () => {
       setDraggingBottom(false);
+      document.body.classList.remove("ider-resizing-row");
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", onUp);
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
   };
 
   return (
@@ -239,7 +256,7 @@ export default function App() {
             <div
               onMouseDown={startLeftDrag}
               onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
-              title="拖拽调整侧边栏宽度，双击还原"
+              title="Drag to resize sidebar, double-click to reset"
               className={`ider-splitter-v ${draggingLeft ? "dragging" : ""}`}
             />
           </>
@@ -254,7 +271,7 @@ export default function App() {
               <div
                 onMouseDown={startBottomDrag}
                 onDoubleClick={() => setBottomHeight(DEFAULT_BOTTOM_HEIGHT)}
-                title="拖拽调整面板高度，双击还原"
+                title="Drag to resize panel height, double-click to reset"
                 className={`ider-splitter-h ${draggingBottom ? "dragging" : ""}`}
               />
               <section
@@ -284,9 +301,10 @@ export default function App() {
       {/* 区域 7b：底部状态栏 (22px) */}
       <StatusBar />
 
-      {/* 快捷弹窗 */}
+      {/* 快捷弹窗与轻量提示 */}
       <QuickOpenModal />
       <GlobalSearchModal />
+      <ToastContainer />
     </div>
   );
 }

@@ -28,6 +28,7 @@ portable-pty = "0.8"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 dirs = "5"
+regex = "1"
 
 [profile.release]
 panic = "abort"

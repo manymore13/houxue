@@ -101,10 +101,10 @@ function XtermInstance({
           term.write(chunk);
         });
         unlistenExit = await backend.onPtyExit(ptyId, () => {
-          term.writeln("\r\n[终端进程已退出]");
+          term.writeln("\r\n[Terminal process exited]");
         });
       } catch (err) {
-        term.writeln(`\r\n[启动终端失败: ${String(err)}]`);
+        term.writeln(`\r\n[Failed to start terminal: ${String(err)}]`);
       }
     };
 
@@ -169,7 +169,24 @@ export function TerminalPanel() {
   ]);
   const [activeId, setActiveId] = useState<string>("term-1");
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const counterRef = useRef(2);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onEscape = () => setMenuOpen(false);
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("ider:escape", onEscape);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("ider:escape", onEscape);
+    };
+  }, [menuOpen]);
 
   const spawnTab = (shell: TerminalShell) => {
     setMenuOpen(false);
@@ -228,12 +245,12 @@ export function TerminalPanel() {
             );
           })}
 
-          <div className="relative ml-1 flex items-center">
+          <div ref={menuRef} className="relative ml-1 flex items-center">
             <button
               type="button"
               onClick={() => spawnTab("powershell")}
               className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-              title="新建 PowerShell 终端"
+              title="New PowerShell Session"
             >
               <Plus size={12} strokeWidth={1.6} />
             </button>
@@ -241,7 +258,7 @@ export function TerminalPanel() {
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
               className="p-0.5 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-              title="选择 Shell 类型"
+              title="Select Shell Type"
             >
               <ChevronDown size={11} strokeWidth={1.6} />
             </button>
@@ -271,7 +288,7 @@ export function TerminalPanel() {
           type="button"
           onClick={() => setBottomOpen(false)}
           className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-          title="隐藏 Terminal (Alt+F12)"
+          title="Hide Terminal (Alt+F12)"
         >
           <Minus size={12} strokeWidth={1.5} />
         </button>

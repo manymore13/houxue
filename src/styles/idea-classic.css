@@ -103,6 +103,17 @@
 .idea-tree:focus-within .idea-tree-row.selected span {
   color: #FFFFFF !important;
 }
+.idea-tree:focus-within .idea-tree-row.selected .idea-ref-badge {
+  background-color: rgba(255, 255, 255, 0.22) !important;
+  border-color: rgba(255, 255, 255, 0.55) !important;
+  color: #FFFFFF !important;
+}
+.idea-tree:focus-within .idea-tree-row.selected .idea-row-action {
+  color: #FFFFFF !important;
+}
+.idea-tree:focus-within .idea-tree-row.selected .idea-row-action:hover {
+  background-color: rgba(255, 255, 255, 0.22) !important;
+}
 body.window-blurred .idea-tree:focus-within .idea-tree-row.selected {
   background-color: var(--bg-selected-unfocused);
   color: #000000 !important;
@@ -111,7 +122,7 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   color: inherit !important;
 }
 
-/* 经典 1px 硬朗分割线，悬停拖拽高亮为 #4083C9 */
+/* 经典 1px 硬朗分割线，150ms 悬停延迟防闪烁，拖拽时立即高亮为 #4083C9 */
 .ider-splitter-v {
   width: 3px;
   cursor: col-resize;
@@ -129,12 +140,16 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   left: 1px;
   width: 1px;
   background-color: var(--border-subtle);
-  transition: background-color 100ms ease 120ms, width 100ms ease 120ms;
+  transition: background-color 100ms ease 150ms, width 100ms ease 150ms;
 }
-.ider-splitter-v:hover::after,
+.ider-splitter-v:hover::after {
+  width: 2px;
+  background-color: var(--accent-blue);
+}
 .ider-splitter-v.dragging::after {
   width: 2px;
   background-color: var(--accent-blue);
+  transition-delay: 0ms;
 }
 
 .ider-splitter-h {
@@ -154,12 +169,30 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   top: 1px;
   height: 1px;
   background-color: var(--border-subtle);
-  transition: background-color 100ms ease 120ms, height 100ms ease 120ms;
+  transition: background-color 100ms ease 150ms, height 100ms ease 150ms;
 }
-.ider-splitter-h:hover::after,
+.ider-splitter-h:hover::after {
+  height: 2px;
+  background-color: var(--accent-blue);
+}
 .ider-splitter-h.dragging::after {
   height: 2px;
   background-color: var(--accent-blue);
+  transition-delay: 0ms;
+}
+
+/* 拖拽分割条时禁止全文选区并锁定光标 */
+body.ider-resizing-col,
+body.ider-resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+body.ider-resizing-row,
+body.ider-resizing-row * {
+  cursor: row-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
 }
 
 /* 窗口失焦标题微降对比度 */
@@ -250,6 +283,11 @@ body.window-blurred .titlebar-title {
 .ider-diff-cm .cm-mergeView,
 .ider-diff-cm .cm-mergeViewEditors {
   height: 100%;
+  min-width: 0;
+}
+.ider-diff-cm .cm-mergeViewEditor {
+  min-width: 0;
+  overflow: auto;
 }
 .ider-diff-cm .cm-editor {
   font-size: 12.5px;
@@ -266,6 +304,16 @@ body.window-blurred .titlebar-title {
 .ider-diff-cm .cm-changedText {
   background-color: var(--diff-add-word) !important;
   border-radius: 1px;
+}
+/* Side-by-side left (original/old) pane uses deletion palette */
+.ider-diff-cm .cm-merge-a .cm-changedLine {
+  background-color: var(--diff-del-line) !important;
+}
+.ider-diff-cm .cm-merge-a .cm-changedText {
+  background-color: var(--diff-del-word) !important;
+}
+.ider-diff-cm .cm-merge-a .cm-changedLineGutter {
+  background-color: #E8A8A8 !important;
 }
 .ider-diff-cm .cm-deletedChunk {
   background-color: var(--diff-del-line) !important;

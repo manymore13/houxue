@@ -33,8 +33,16 @@ export function BranchDropdown({
         setCreating(false);
       }
     };
+    const onEscape = () => {
+      setOpen(false);
+      setCreating(false);
+    };
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+    window.addEventListener("ider:escape", onEscape);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("ider:escape", onEscape);
+    };
   }, [open, rootPath, refreshBranches]);
 
   const handleCreate = async () => {

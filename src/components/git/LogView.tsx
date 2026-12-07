@@ -65,7 +65,7 @@ export function LogView() {
                     <GitCommitHorizontal size={12} className="text-[#4083C9] shrink-0" />
                     <span className="font-medium truncate flex-1">{c.message}</span>
                     {c.refs && (
-                      <span className="px-1.5 py-0.2 bg-[#E3ECF7] text-[#0032A0] border border-[#B8D0EB] rounded-[2px] text-[10px] font-mono shrink-0">
+                      <span className="idea-ref-badge px-1.5 py-0.2 bg-[#E3ECF7] text-[#0032A0] border border-[#B8D0EB] rounded-[2px] text-[10px] font-mono shrink-0">
                         {c.refs}
                       </span>
                     )}
@@ -124,7 +124,11 @@ export function LogView() {
 
       {/* 右栏：历史 Diff */}
       <div className="flex-1 min-w-0 h-full overflow-hidden">
-        <DiffViewer diff={selectedDiff} />
+        <DiffViewer
+          diff={selectedDiff}
+          oldLabel={selectedCommit ? `${selectedCommit.shortHash}^ (Parent)` : "Parent"}
+          newLabel={selectedCommit ? `${selectedCommit.shortHash} (${selectedCommit.author})` : "Commit"}
+        />
       </div>
     </div>
   );

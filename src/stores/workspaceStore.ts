@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { FileNode } from "../types/models";
 import { backend } from "../services/backend";
+import { useUiStore } from "./uiStore";
 
 interface WorkspaceState {
   rootPath: string | null;
@@ -57,12 +58,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       selectedPath: cleanRoot,
     });
 
-    await backend.watchWorkspace(cleanRoot);
-    const children = await backend.readDir(cleanRoot, cleanRoot);
-    set((s) => ({
-      dirChildren: { ...s.dirChildren, [cleanRoot]: children },
-      treeVersion: s.treeVersion + 1,
-    }));
+    try {
+      await backend.watchWorkspace(cleanRoot);
+      const children = await backend.readDir(cleanRoot, cleanRoot);
+      set((s) => ({
+        dirChildren: { ...s.dirChildren, [cleanRoot]: children },
+        treeVersion: s.treeVersion + 1,
+      }));
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Failed to open folder: ${String(err)}`);
+    }
   },
 
   setRecentWorkspaces: (list) => set({ recentWorkspaces: list }),
@@ -84,8 +89,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           dirChildren: { ...s.dirChildren, [dirPath]: children },
           loadingDirs: { ...s.loadingDirs, [dirPath]: false },
         }));
-      } catch {
+      } catch (err) {
         set((s) => ({ loadingDirs: { ...s.loadingDirs, [dirPath]: false } }));
+        useUiStore
+          .getState()
+          .pushToast("warning", `Failed to read folder ${extractBaseName(dirPath)}: ${String(err)}`);
       }
     }
   },
@@ -95,10 +103,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!rootPath) return;
     set((s) => ({ expandedDirs: { ...s.expandedDirs, [dirPath]: true } }));
     if (!dirChildren[dirPath]) {
-      const children = await backend.readDir(dirPath, rootPath);
-      set((s) => ({
-        dirChildren: { ...s.dirChildren, [dirPath]: children },
-      }));
+      try {
+        const children = await backend.readDir(dirPath, rootPath);
+        set((s) => ({
+          dirChildren: { ...s.dirChildren, [dirPath]: children },
+        }));
+      } catch (err) {
+        useUiStore
+          .getState()
+          .pushToast("warning", `Failed to expand folder ${extractBaseName(dirPath)}: ${String(err)}`);
+      }
     }
   },
 

@@ -10,6 +10,31 @@ export function useGlobalShortcuts() {
     const onKeyDown = async (e: KeyboardEvent) => {
       const ctrl = e.ctrlKey || e.metaKey;
 
+      // Escape: close all modals, menus, popups, and dialogs globally
+      if (e.key === "Escape") {
+        const ui = useUiStore.getState();
+        if (ui.quickOpenVisible) ui.setQuickOpenVisible(false);
+        if (ui.globalSearchVisible) ui.setGlobalSearchVisible(false);
+        window.dispatchEvent(new CustomEvent("ider:escape"));
+        return;
+      }
+
+      // Ctrl+Tab / Ctrl+Shift+Tab & Ctrl+PageDown / Ctrl+PageUp: switch tabs
+      if (ctrl && !e.altKey && (e.key === "Tab" || e.key === "PageDown" || e.key === "PageUp")) {
+        const { tabs, activeTabPath, setActiveTab } = useEditorStore.getState();
+        if (tabs.length > 1) {
+          e.preventDefault();
+          const idx = tabs.findIndex((t) => t.path === activeTabPath);
+          const forward = e.key === "PageDown" || (e.key === "Tab" && !e.shiftKey);
+          const nextIdx =
+            idx < 0
+              ? 0
+              : (idx + (forward ? 1 : -1) + tabs.length) % tabs.length;
+          await setActiveTab(tabs[nextIdx].path);
+          return;
+        }
+      }
+
       // Alt+1: Project, Alt+2: Outline, Alt+9: Git, Alt+F12: Terminal
       if (e.altKey && !ctrl && !e.shiftKey) {
         if (e.key === "1") {
@@ -68,7 +93,7 @@ export function useGlobalShortcuts() {
         const active = useEditorStore.getState().activeTabPath;
         if (active) {
           await useEditorStore.getState().saveTab(active);
-          useUiStore.getState().setStatusMessage(`已保存 · ${new Date().toTimeString().slice(0, 8)}`);
+          useUiStore.getState().setStatusMessage(`Saved · ${new Date().toTimeString().slice(0, 8)}`);
         }
         return;
       }

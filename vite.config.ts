@@ -25,18 +25,40 @@ export default defineConfig({
     target: ["es2022", "chrome105", "safari15"],
     rollupOptions: {
       output: {
-        manualChunks: {
-          codemirror: [
-            "codemirror",
-            "@codemirror/state",
-            "@codemirror/view",
-            "@codemirror/commands",
-            "@codemirror/language",
-            "@codemirror/search",
-            "@codemirror/merge",
-          ],
-          markdown: ["markdown-it", "highlight.js"],
-          xterm: ["@xterm/xterm", "@xterm/addon-fit"],
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("katex") || id.includes("mermaid")) return undefined;
+          if (
+            id.includes("node_modules/react/") ||
+            id.includes("node_modules/react-dom/") ||
+            id.includes("node_modules/scheduler/") ||
+            id.includes("node_modules/zustand/")
+          ) {
+            return "react-vendor";
+          }
+          if (
+            id.includes("@codemirror/lang-") ||
+            (id.includes("@lezer/") &&
+              !id.includes("@lezer/common") &&
+              !id.includes("@lezer/highlight") &&
+              !id.includes("@lezer/lr"))
+          ) {
+            return "codemirror-langs";
+          }
+          if (
+            id.includes("@codemirror/") ||
+            id.includes("@lezer/") ||
+            id.includes("node_modules/codemirror/")
+          ) {
+            return "codemirror";
+          }
+          if (id.includes("markdown-it") || id.includes("highlight.js")) {
+            return "markdown";
+          }
+          if (id.includes("@xterm/")) {
+            return "xterm";
+          }
+          return undefined;
         },
       },
     },

@@ -72,6 +72,7 @@ export function EditorWorkspace() {
   const startSplitDrag = (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingSplit(true);
+    document.body.classList.add("ider-resizing-col");
     const onMove = (ev: MouseEvent) => {
       if (!splitBoxRef.current) return;
       const rect = splitBoxRef.current.getBoundingClientRect();
@@ -80,11 +81,14 @@ export function EditorWorkspace() {
     };
     const onUp = () => {
       setDraggingSplit(false);
+      document.body.classList.remove("ider-resizing-col");
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("blur", onUp);
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
+    window.addEventListener("blur", onUp);
   };
 
   const isMarkdown =
@@ -233,8 +237,20 @@ export function EditorWorkspace() {
             </div>
           </div>
         ) : activeTab.isBinary ? (
-          <div className="flex-1 flex items-center justify-center text-[12px] text-[#787878]">
-            Binary file cannot be edited as text ({activeTab.name})
+          <div className="flex-1 flex flex-col items-center justify-center bg-[#FFFFFF] text-[12px] text-[#595959] px-6 select-none">
+            <div className="px-5 py-4 bg-[#F2F2F2] border border-[#D1D1D1] rounded-[3px] text-center max-w-sm">
+              <div className="font-semibold text-[#000000] mb-1 truncate">{activeTab.name}</div>
+              <p className="text-[#787878] mb-3">
+                Binary file ({(activeTab.size / 1024).toFixed(1)} KB) cannot be displayed in the text editor.
+              </p>
+              <button
+                type="button"
+                onClick={() => void backend.revealInExplorer(activeTab.path)}
+                className="px-3 py-1 idea-btn-default text-[12px]"
+              >
+                Open in Explorer
+              </button>
+            </div>
           </div>
         ) : (
           <>

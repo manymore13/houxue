@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, ChevronDown } from "lucide-react";
+import { ChevronRight, ChevronDown, FileSearch } from "lucide-react";
 import type { FileNode } from "../../types/models";
 import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
-import { FileTypeIcon } from "../../utils/fileIcons";
+import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
 import {
   IdeaBuildHammerIcon,
   IdeaRunIcon,
@@ -18,7 +18,6 @@ import {
   IdeaHistoryIcon,
   IdeaRollbackIcon,
   IdeaSearchIcon,
-  IdeaSettingsIcon,
 } from "../icons/IdeaIcons";
 
 export function BreadcrumbToolbar() {
@@ -31,6 +30,8 @@ export function BreadcrumbToolbar() {
   const activeTab = tabs.find((t) => t.path === activeTabPath);
 
   const isRepo = useGitStore((s) => s.isRepo);
+  const staged = useGitStore((s) => s.staged);
+  const unstaged = useGitStore((s) => s.unstaged);
   const remoteOp = useGitStore((s) => s.remoteOp);
   const selectedChange = useGitStore((s) => s.selectedChange);
   const rollbackFiles = useGitStore((s) => s.rollbackFiles);
@@ -55,8 +56,13 @@ export function BreadcrumbToolbar() {
         setCrumbPopupIdx(null);
       }
     };
+    const onEscape = () => setCrumbPopupIdx(null);
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+    window.addEventListener("ider:escape", onEscape);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("ider:escape", onEscape);
+    };
   }, [crumbPopupIdx]);
 
   const relSegments = activeTab?.relativePath
@@ -77,9 +83,13 @@ export function BreadcrumbToolbar() {
         ? rootPath
         : `${rootPath}\\${targetSegments.join("\\")}`;
 
-    const children = await backend.readDir(targetDir, rootPath);
-    setCrumbSiblings(children);
-    setCrumbPopupIdx(segIdx);
+    try {
+      const children = await backend.readDir(targetDir, rootPath);
+      setCrumbSiblings(children);
+      setCrumbPopupIdx(segIdx);
+    } catch (err) {
+      useUiStore.getState().pushToast("warning", `Failed to read directory: ${String(err)}`);
+    }
   };
 
   return (
@@ -117,6 +127,12 @@ export function BreadcrumbToolbar() {
 
         {relSegments.map((seg, idx) => {
           const isLast = idx === relSegments.length - 1;
+          const activeRelNorm = activeTab?.relativePath.replace(/\\/g, "/");
+          const activeGitEntry =
+            isLast && activeRelNorm
+              ? unstaged.find((f) => f.path.replace(/\\/g, "/") === activeRelNorm) ??
+                staged.find((f) => f.path.replace(/\\/g, "/") === activeRelNorm)
+              : undefined;
           return (
             <div key={`${seg}-${idx}`} className="relative flex items-center">
               <ChevronRight size={12} strokeWidth={1.6} className="text-[#787878] mx-0.5" />
@@ -124,7 +140,11 @@ export function BreadcrumbToolbar() {
                 type="button"
                 onClick={() => void handleBreadcrumbClick(idx)}
                 className={`px-1.5 py-0.5 rounded-[3px] hover:bg-[#DFDFDF] flex items-center gap-1.5 truncate max-w-[180px] ${
-                  isLast ? "text-[#0032A0]" : "text-[#000000]"
+                  isLast
+                    ? gitStatusTextClass(activeGitEntry?.status, {
+                        untracked: activeGitEntry?.untracked,
+                      })
+                    : "text-[#000000]"
                 }`}
               >
                 {isLast ? (
@@ -190,15 +210,17 @@ export function BreadcrumbToolbar() {
         </button>
         <button
           type="button"
-          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-          title="Debug"
+          disabled
+          className="w-[22px] h-[22px] rounded-[3px] flex items-center justify-center opacity-60 cursor-default"
+          title="Debug (Not configured)"
         >
           <IdeaDebugIcon size={14} disabled />
         </button>
         <button
           type="button"
-          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-          title="Stop"
+          disabled
+          className="w-[22px] h-[22px] rounded-[3px] flex items-center justify-center opacity-60 cursor-default"
+          title="Stop (No running process)"
         >
           <IdeaStopIcon size={13} disabled />
         </button>
@@ -282,10 +304,10 @@ export function BreadcrumbToolbar() {
         <button
           type="button"
           onClick={() => setGlobalSearchVisible(true)}
-          className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+          className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center"
           title="Find in Files (Ctrl+Shift+F)"
         >
-          <IdeaSettingsIcon size={15} />
+          <FileSearch size={14} strokeWidth={1.6} />
         </button>
       </div>
     </div>

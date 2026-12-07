@@ -2,7 +2,8 @@ use crate::fs::SelfWriteGuard;
 use notify_debouncer_mini::notify::RecursiveMode;
 use notify_debouncer_mini::{new_debouncer, DebouncedEventKind, Debouncer};
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -19,22 +20,58 @@ impl Default for WatcherState {
     }
 }
 
+impl WatcherState {
+    pub fn stop(&self) {
+        if let Ok(mut lock) = self.debouncer.lock() {
+            *lock = None;
+        }
+    }
+}
+
 #[derive(Clone, Serialize)]
 struct FsChangedPayload {
     paths: Vec<String>,
 }
 
-fn should_ignore_path(path: &Path) -> bool {
-    let s = path.to_string_lossy().to_lowercase();
-    s.contains("\\node_modules\\")
-        || s.contains("/node_modules/")
-        || s.contains("\\target\\")
-        || s.contains("/target/")
-        || s.contains("\\dist\\")
-        || s.contains("/dist/")
-        || s.contains("\\.vite\\")
-        || s.contains("\\.git\\objects")
-        || s.contains("\\.git\\logs")
+pub(crate) fn should_ignore_path(path: &Path) -> bool {
+    let mut prev_was_git = false;
+    for comp in path.components() {
+        if let Component::Normal(os_str) = comp {
+            let name = os_str.to_string_lossy().to_ascii_lowercase();
+            if matches!(name.as_str(), "node_modules" | "target" | "dist" | ".vite") {
+                return true;
+            }
+            if prev_was_git && matches!(name.as_str(), "objects" | "logs" | "hooks" | "info") {
+                return true;
+            }
+            prev_was_git = name == ".git";
+        } else {
+            prev_was_git = false;
+        }
+    }
+    false
+}
+
+pub(crate) fn classify_git_internal_path(path: &Path) -> Option<bool> {
+    let comps: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(os) => Some(os.to_string_lossy().to_ascii_lowercase()),
+            _ => None,
+        })
+        .collect();
+
+    let git_idx = comps.iter().position(|c| c == ".git")?;
+    let sub = &comps[git_idx + 1..];
+    if sub.is_empty() {
+        return Some(false);
+    }
+    let first = sub[0].as_str();
+    let is_relevant = matches!(
+        first,
+        "index" | "head" | "refs" | "packed-refs" | "merge_head" | "rebase-merge" | "rebase-apply"
+    );
+    Some(is_relevant)
 }
 
 #[tauri::command]
@@ -45,7 +82,7 @@ pub fn watch_workspace(
     guard: tauri::State<'_, SelfWriteGuard>,
 ) -> Result<(), String> {
     let root_path = PathBuf::from(&root);
-    if !root_path.exists() {
+    if !root_path.is_dir() {
         return Err("工作区目录不存在".to_string());
     }
 
@@ -57,6 +94,7 @@ pub fn watch_workspace(
         move |res: Result<Vec<notify_debouncer_mini::DebouncedEvent>, notify::Error>| {
             if let Ok(events) = res {
                 let mut changed_paths = Vec::new();
+                let mut seen = HashSet::new();
                 let mut git_dirty = false;
 
                 for ev in events {
@@ -67,10 +105,8 @@ pub fn watch_workspace(
                     if should_ignore_path(p) {
                         continue;
                     }
-                    let p_str = p.to_string_lossy().to_string();
-                    let lower = p_str.to_lowercase();
-                    if lower.contains("\\.git\\") || lower.contains("/.git/") {
-                        if lower.ends_with("index") || lower.ends_with("head") {
+                    if let Some(relevant_git_change) = classify_git_internal_path(p) {
+                        if relevant_git_change {
                             git_dirty = true;
                         }
                         continue;
@@ -78,7 +114,10 @@ pub fn watch_workspace(
 
                     git_dirty = true;
                     if !self_guard.is_recent_self_write(p) {
-                        changed_paths.push(p_str);
+                        let p_str = p.to_string_lossy().to_string();
+                        if seen.insert(p_str.clone()) {
+                            changed_paths.push(p_str);
+                        }
                     }
                 }
 
@@ -103,4 +142,36 @@ pub fn watch_workspace(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_heavy_and_git_object_dirs() {
+        assert!(should_ignore_path(Path::new(r"D:\repo\node_modules\pkg\index.js")));
+        assert!(should_ignore_path(Path::new(r"D:\repo\node_modules")));
+        assert!(should_ignore_path(Path::new(r"D:\repo\src-tauri\target\debug\ider.exe")));
+        assert!(should_ignore_path(Path::new(r"D:\repo\dist\index.html")));
+        assert!(should_ignore_path(Path::new(r"D:\repo\.vite\deps\chunk.js")));
+        assert!(should_ignore_path(Path::new(r"D:\repo\.git\objects\aa\bb")));
+        assert!(should_ignore_path(Path::new(r"D:\repo\.git\logs\HEAD")));
+
+        assert!(!should_ignore_path(Path::new(r"D:\repo\notes\中文笔记.md")));
+        assert!(!should_ignore_path(Path::new(r"D:\repo\.git\HEAD")));
+        assert!(!should_ignore_path(Path::new(r"D:\repo\.git\index")));
+    }
+
+    #[test]
+    fn classifies_git_internal_paths_accurately() {
+        assert_eq!(classify_git_internal_path(Path::new(r"D:\repo\README.md")), None);
+        assert_eq!(classify_git_internal_path(Path::new(r"D:\repo\.git\HEAD")), Some(true));
+        assert_eq!(classify_git_internal_path(Path::new(r"D:\repo\.git\index")), Some(true));
+        assert_eq!(
+            classify_git_internal_path(Path::new(r"D:\repo\.git\refs\heads\main")),
+            Some(true)
+        );
+        assert_eq!(classify_git_internal_path(Path::new(r"D:\repo\.git\config")), Some(false));
+    }
 }

@@ -1,6 +1,14 @@
 import { create } from "zustand";
 import type { BottomToolTab, LeftToolTab, MarkdownViewMode } from "../types/models";
 
+export type ToastKind = "info" | "success" | "warning" | "error";
+
+export interface ToastItem {
+  id: number;
+  kind: ToastKind;
+  message: string;
+}
+
 interface UiState {
   leftWidth: number;
   bottomHeight: number;
@@ -14,6 +22,7 @@ interface UiState {
   zenSnapshot: { leftOpen: boolean; bottomOpen: boolean } | null;
   windowFocused: boolean;
   statusMessage: string;
+  toasts: ToastItem[];
   quickOpenVisible: boolean;
   globalSearchVisible: boolean;
   commitFocusTrigger: number;
@@ -30,6 +39,9 @@ interface UiState {
   toggleZenMode: () => void;
   setWindowFocused: (focused: boolean) => void;
   setStatusMessage: (msg: string) => void;
+  pushToast: (kind: ToastKind, message: string) => void;
+  dismissToast: (id: number) => void;
+  clearToasts: () => void;
   setQuickOpenVisible: (v: boolean) => void;
   setGlobalSearchVisible: (v: boolean) => void;
   applyLayoutFromSession: (patch: {
@@ -47,6 +59,8 @@ interface UiState {
 export const DEFAULT_LEFT_WIDTH = 240;
 export const DEFAULT_BOTTOM_HEIGHT = 260;
 
+let nextToastId = 1;
+
 export const useUiStore = create<UiState>((set, get) => ({
   leftWidth: DEFAULT_LEFT_WIDTH,
   bottomHeight: DEFAULT_BOTTOM_HEIGHT,
@@ -59,13 +73,20 @@ export const useUiStore = create<UiState>((set, get) => ({
   zenMode: false,
   zenSnapshot: null,
   windowFocused: true,
-  statusMessage: "就绪",
+  statusMessage: "Ready",
+  toasts: [],
   quickOpenVisible: false,
   globalSearchVisible: false,
   commitFocusTrigger: 0,
 
-  setLeftWidth: (w) => set({ leftWidth: Math.min(480, Math.max(160, w)) }),
-  setBottomHeight: (h) => set({ bottomHeight: Math.min(540, Math.max(140, h)) }),
+  setLeftWidth: (w) => {
+    const maxW = Math.min(480, Math.max(240, Math.floor(window.innerWidth * 0.45)));
+    set({ leftWidth: Math.min(maxW, Math.max(160, Math.round(w))) });
+  },
+  setBottomHeight: (h) => {
+    const maxH = Math.min(540, Math.max(220, Math.floor(window.innerHeight * 0.6)));
+    set({ bottomHeight: Math.min(maxH, Math.max(140, Math.round(h))) });
+  },
 
   toggleLeftTab: (tab) => {
     const { leftOpen, leftTab, zenMode } = get();
@@ -130,6 +151,19 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   setWindowFocused: (focused) => set({ windowFocused: focused }),
   setStatusMessage: (msg) => set({ statusMessage: msg }),
+  pushToast: (kind, message) => {
+    const id = nextToastId++;
+    set((s) => ({
+      statusMessage: message,
+      toasts: [...s.toasts.slice(-3), { id, kind, message }],
+    }));
+    window.setTimeout(() => {
+      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+    }, 4500);
+  },
+  dismissToast: (id) =>
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  clearToasts: () => set({ toasts: [] }),
   setQuickOpenVisible: (v) => set({ quickOpenVisible: v }),
   setGlobalSearchVisible: (v) => set({ globalSearchVisible: v }),
 

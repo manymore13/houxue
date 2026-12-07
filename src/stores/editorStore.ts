@@ -91,14 +91,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (existing) {
       // If buffer was evicted by LRU, reload from disk
       if (!existing.isBinary && !existing.isImage && existing.content === "" && existing.size > 0) {
-        const payload = await backend.readFile(existing.path);
-        set((s) => ({
-          tabs: s.tabs.map((t) =>
-            t.path === existing.path
-              ? { ...t, content: payload.content, savedContent: payload.content }
-              : t,
-          ),
-        }));
+        try {
+          const payload = await backend.readFile(existing.path);
+          set((s) => ({
+            tabs: s.tabs.map((t) =>
+              t.path === existing.path
+                ? { ...t, content: payload.content, savedContent: payload.content }
+                : t,
+            ),
+          }));
+        } catch (err) {
+          useUiStore.getState().pushToast("error", `Failed to read ${existing.name}: ${String(err)}`);
+          return;
+        }
       }
       const nextLru = [existing.path, ...get().lruOrder.filter((p) => p !== existing.path)];
       const nextRecent = [
@@ -116,7 +121,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return;
     }
 
-    const payload = await backend.readFile(normPath);
+    let payload;
+    try {
+      payload = await backend.readFile(normPath);
+    } catch (err) {
+      useUiStore
+        .getState()
+        .pushToast("error", `Failed to open ${getBaseName(normPath)}: ${String(err)}`);
+      return;
+    }
     const rel = toRel(normPath, rootPath);
     const tab: TabItem = {
       path: payload.path,
@@ -160,14 +173,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const target = get().tabs.find((t) => t.path === path);
     if (!target) return;
     if (!target.isBinary && !target.isImage && target.content === "" && target.size > 0) {
-      const payload = await backend.readFile(target.path);
-      set((s) => ({
-        tabs: s.tabs.map((t) =>
-          t.path === target.path
-            ? { ...t, content: payload.content, savedContent: payload.content }
-            : t,
-        ),
-      }));
+      try {
+        const payload = await backend.readFile(target.path);
+        set((s) => ({
+          tabs: s.tabs.map((t) =>
+            t.path === target.path
+              ? { ...t, content: payload.content, savedContent: payload.content }
+              : t,
+          ),
+        }));
+      } catch (err) {
+        useUiStore.getState().pushToast("error", `Failed to reload ${target.name}: ${String(err)}`);
+      }
     }
     const nextLru = [path, ...get().lruOrder.filter((p) => p !== path)];
     set({ activeTabPath: path, lruOrder: nextLru });
@@ -244,22 +261,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   saveTab: async (path) => {
     const tab = get().tabs.find((t) => t.path === path);
     if (!tab || !tab.isDirty || tab.isBinary || tab.isImage) return;
-    await backend.writeFile(tab.path, tab.content);
-    const savedAt = nowTimeStr();
-    set((s) => ({
-      tabs: s.tabs.map((t) =>
-        t.path === path
-          ? {
-              ...t,
-              savedContent: tab.content,
-              isDirty: false,
-              size: tab.content.length,
-              lastSavedAt: savedAt,
-            }
-          : t,
-      ),
-    }));
-    useUiStore.getState().setStatusMessage(`已自动保存 · ${savedAt}`);
+    try {
+      await backend.writeFile(tab.path, tab.content);
+      const savedAt = nowTimeStr();
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.path === path
+            ? {
+                ...t,
+                savedContent: tab.content,
+                isDirty: false,
+                size: tab.content.length,
+                lastSavedAt: savedAt,
+              }
+            : t,
+        ),
+      }));
+      useUiStore.getState().setStatusMessage(`Autosaved · ${savedAt}`);
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Save failed (${tab.name}): ${String(err)}`);
+    }
   },
 
   saveAllDirty: async () => {
