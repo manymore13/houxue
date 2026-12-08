@@ -22,6 +22,8 @@ export function buildSessionSnapshot(): SessionState {
     markdownMode: ui.markdownMode,
     previewCentered: ui.previewCentered,
     theme: ui.theme,
+    uiFontFamily: ui.uiFontFamily,
+    uiFontSize: ui.uiFontSize,
     editorFontFamily: ui.editorFontFamily,
     editorFontSize: ui.editorFontSize,
     editorLineHeight: ui.editorLineHeight,

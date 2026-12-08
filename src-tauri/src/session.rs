@@ -19,6 +19,8 @@ pub struct SessionState {
     pub markdown_mode: String,
     pub preview_centered: bool,
     pub theme: String,
+    pub ui_font_family: String,
+    pub ui_font_size: f64,
     pub editor_font_family: String,
     pub editor_font_size: f64,
     pub editor_line_height: f64,
@@ -49,6 +51,8 @@ impl Default for SessionState {
             markdown_mode: "split".to_string(),
             preview_centered: true,
             theme: "intellij-light".to_string(),
+            ui_font_family: "System UI".to_string(),
+            ui_font_size: 12.0,
             editor_font_family: "JetBrains Mono".to_string(),
             editor_font_size: 13.0,
             editor_line_height: 1.2,
@@ -136,6 +140,8 @@ mod tests {
             markdown_mode: "preview".to_string(),
             preview_centered: false,
             theme: "darcula".to_string(),
+            ui_font_family: "Segoe UI".to_string(),
+            ui_font_size: 14.0,
             editor_font_family: "Cascadia Mono".to_string(),
             editor_font_size: 15.0,
             editor_line_height: 1.4,
@@ -173,6 +179,8 @@ mod tests {
         assert_eq!(partial.last_workspace.as_deref(), Some(r"C:\demo"));
         assert_eq!(partial.left_width, 240.0);
         assert_eq!(partial.markdown_mode, "split");
+        assert_eq!(partial.ui_font_family, "System UI");
+        assert_eq!(partial.ui_font_size, 12.0);
 
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }

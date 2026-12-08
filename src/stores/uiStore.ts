@@ -11,6 +11,8 @@ import type {
 
 export interface IdeSettings {
   theme: ThemeId;
+  uiFontFamily: string;
+  uiFontSize: number;
   editorFontFamily: string;
   editorFontSize: number;
   editorLineHeight: number;
@@ -27,6 +29,8 @@ export interface IdeSettings {
 
 export const DEFAULT_IDE_SETTINGS: IdeSettings = {
   theme: "intellij-light",
+  uiFontFamily: "System UI",
+  uiFontSize: 12.0,
   editorFontFamily: "JetBrains Mono",
   editorFontSize: 13.0,
   editorLineHeight: 1.2,
@@ -75,6 +79,8 @@ interface UiState {
 
   // IDE Settings
   theme: ThemeId;
+  uiFontFamily: string;
+  uiFontSize: number;
   editorFontFamily: string;
   editorFontSize: number;
   editorLineHeight: number;
@@ -113,6 +119,8 @@ interface UiState {
   setAboutModalVisible: (v: boolean) => void;
   closeAllModals: () => void;
   updateSettings: (patch: Partial<IdeSettings>) => void;
+  adjustUiFontSize: (delta: number) => void;
+  resetUiFontSize: () => void;
   resetSettings: () => void;
   togglePowerSaveMode: () => void;
   applyLayoutFromSession: (patch: Partial<SessionState>) => void;
@@ -256,6 +264,14 @@ export const useUiStore = create<UiState>((set, get) => ({
   updateSettings: (patch) =>
     set((s) => ({
       theme: patch.theme ?? s.theme,
+      uiFontFamily:
+        patch.uiFontFamily !== undefined && patch.uiFontFamily.trim()
+          ? patch.uiFontFamily.trim()
+          : s.uiFontFamily,
+      uiFontSize:
+        patch.uiFontSize !== undefined && !Number.isNaN(patch.uiFontSize)
+          ? Math.min(20, Math.max(10, Math.round(patch.uiFontSize * 2) / 2))
+          : s.uiFontSize,
       editorFontFamily:
         patch.editorFontFamily !== undefined && patch.editorFontFamily.trim()
           ? patch.editorFontFamily.trim()
@@ -287,6 +303,21 @@ export const useUiStore = create<UiState>((set, get) => ({
       keybindings: patch.keybindings !== undefined ? { ...patch.keybindings } : s.keybindings,
     })),
 
+  adjustUiFontSize: (delta) =>
+    set((s) => {
+      const next = Math.min(20, Math.max(10, Math.round((s.uiFontSize + delta) * 2) / 2));
+      return {
+        uiFontSize: next,
+        statusMessage: `UI Font Size: ${next}px (${Math.round((next / 12) * 100)}%)`,
+      };
+    }),
+
+  resetUiFontSize: () =>
+    set({
+      uiFontSize: DEFAULT_IDE_SETTINGS.uiFontSize,
+      statusMessage: `UI Font Size reset to ${DEFAULT_IDE_SETTINGS.uiFontSize}px (100%)`,
+    }),
+
   resetSettings: () => set({ ...DEFAULT_IDE_SETTINGS, keybindings: {} }),
 
   togglePowerSaveMode: () => {
@@ -310,6 +341,11 @@ export const useUiStore = create<UiState>((set, get) => ({
       markdownMode: patch.markdownMode ?? s.markdownMode,
       previewCentered: patch.previewCentered ?? s.previewCentered,
       theme: patch.theme ?? s.theme,
+      uiFontFamily: patch.uiFontFamily ?? s.uiFontFamily,
+      uiFontSize:
+        patch.uiFontSize !== undefined && !Number.isNaN(patch.uiFontSize)
+          ? Math.min(20, Math.max(10, Math.round(patch.uiFontSize * 2) / 2))
+          : s.uiFontSize,
       editorFontFamily: patch.editorFontFamily ?? s.editorFontFamily,
       editorFontSize: patch.editorFontSize ?? s.editorFontSize,
       editorLineHeight: patch.editorLineHeight ?? s.editorLineHeight,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Keyboard, RotateCcw, Search, X } from "lucide-react";
+import { Keyboard, Minus, Plus, RotateCcw, Search, X } from "lucide-react";
 import { DEFAULT_IDE_SETTINGS, type IdeSettings, useUiStore } from "../../stores/uiStore";
 import { persistSessionNow } from "../../services/sessionPersistence";
 import type { MarkdownViewMode, SettingsTab, ThemeId } from "../../types/models";
@@ -9,6 +9,14 @@ import {
   KEYMAP_ACTIONS,
   type KeymapActionId,
 } from "../../utils/keymap";
+import {
+  resolveUiFontStack,
+  UI_FONT_FAMILIES,
+  UI_FONT_SIZE_DEFAULT,
+  UI_FONT_SIZE_MAX,
+  UI_FONT_SIZE_MIN,
+  UI_FONT_SIZE_PRESETS,
+} from "../../utils/uiFont";
 
 const NAV_ITEMS: Array<{ id: SettingsTab; label: string }> = [
   { id: "appearance", label: "Appearance & Behavior" },
@@ -82,6 +90,8 @@ export function SettingsModal() {
       const s = useUiStore.getState();
       setDraft({
         theme: s.theme,
+        uiFontFamily: s.uiFontFamily,
+        uiFontSize: s.uiFontSize,
         editorFontFamily: s.editorFontFamily,
         editorFontSize: s.editorFontSize,
         editorLineHeight: s.editorLineHeight,
@@ -184,6 +194,14 @@ export function SettingsModal() {
     setRecordingId(null);
   };
 
+  const previewUiFontStack = resolveUiFontStack(draft.uiFontFamily);
+  const previewUiScale = Math.min(
+    UI_FONT_SIZE_MAX,
+    Math.max(UI_FONT_SIZE_MIN, draft.uiFontSize || UI_FONT_SIZE_DEFAULT),
+  ) / UI_FONT_SIZE_DEFAULT;
+  const previewUiPercent = Math.round(previewUiScale * 100);
+  const previewIsDark = draft.theme === "darcula";
+
   const previewFontStack =
     draft.editorFontFamily === "System Monospace"
       ? `ui-monospace, "Cascadia Mono", Consolas, monospace`
@@ -199,7 +217,7 @@ export function SettingsModal() {
       }}
       className="fixed inset-0 z-50 bg-black/25 flex items-center justify-center p-4 select-none"
     >
-      <div className="w-[740px] max-w-[95vw] h-[520px] max-h-[88vh] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl flex flex-col text-[12px] text-[#000000]">
+      <div className="w-[740px] max-w-[95vw] h-[560px] max-h-[88vh] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl flex flex-col text-[12px] text-[#000000]">
         {/* Title Bar */}
         <div className="h-[30px] px-3 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
           <span className="font-semibold text-[12px]">Settings</span>
@@ -301,6 +319,168 @@ export function SettingsModal() {
                       );
                     })}
                   </div>
+                </div>
+
+                {/* IDE UI Font & Size (menus, toolbars, trees, tabs, status bar) */}
+                <div className="pt-3 border-t border-[#EEEEEE] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[12px] text-[#1D1D1D]">
+                      IDE UI Font
+                    </span>
+                    <span className="text-[11px] text-[#787878]">
+                      Scale: {previewUiPercent}% (Default 12px)
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <div className="flex items-center gap-2.5">
+                      <label className="w-[70px] text-[#333333] shrink-0">UI Font:</label>
+                      <select
+                        value={draft.uiFontFamily}
+                        onChange={(e) =>
+                          setDraft((d) => ({ ...d, uiFontFamily: e.target.value }))
+                        }
+                        className="w-48 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
+                      >
+                        {UI_FONT_FAMILIES.map((f) => (
+                          <option key={f} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <label className="text-[#333333] shrink-0">Size:</label>
+                      <div className="inline-flex items-center border border-[#C4C4C4] rounded-[2px] overflow-hidden bg-white">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft((d) => ({
+                              ...d,
+                              uiFontSize: Math.max(
+                                UI_FONT_SIZE_MIN,
+                                Math.round((d.uiFontSize - 1) * 2) / 2,
+                              ),
+                            }))
+                          }
+                          disabled={draft.uiFontSize <= UI_FONT_SIZE_MIN}
+                          className="px-1.5 py-1 hover:bg-[#EAEAEA] disabled:opacity-40 text-[#333333] border-r border-[#D9D9D9]"
+                          title="Decrease UI font size (-1px)"
+                        >
+                          <Minus size={11} />
+                        </button>
+                        <input
+                          type="number"
+                          min={UI_FONT_SIZE_MIN}
+                          max={UI_FONT_SIZE_MAX}
+                          step={0.5}
+                          value={draft.uiFontSize}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value);
+                            setDraft((d) => ({
+                              ...d,
+                              uiFontSize: Number.isNaN(val) ? UI_FONT_SIZE_DEFAULT : val,
+                            }));
+                          }}
+                          className="w-[54px] px-1.5 py-1 text-center bg-transparent border-0 focus:outline-none tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft((d) => ({
+                              ...d,
+                              uiFontSize: Math.min(
+                                UI_FONT_SIZE_MAX,
+                                Math.round((d.uiFontSize + 1) * 2) / 2,
+                              ),
+                            }))
+                          }
+                          disabled={draft.uiFontSize >= UI_FONT_SIZE_MAX}
+                          className="px-1.5 py-1 hover:bg-[#EAEAEA] disabled:opacity-40 text-[#333333] border-l border-[#D9D9D9]"
+                          title="Increase UI font size (+1px)"
+                        >
+                          <Plus size={11} />
+                        </button>
+                      </div>
+                      <span className="text-[11px] text-[#787878]">px</span>
+                    </div>
+                  </div>
+
+                  {/* Quick Size Presets */}
+                  <div className="flex flex-wrap items-center gap-1.5 pl-[80px]">
+                    {UI_FONT_SIZE_PRESETS.map((preset) => {
+                      const active = Math.abs(draft.uiFontSize - preset.size) < 0.01;
+                      return (
+                        <button
+                          key={preset.size}
+                          type="button"
+                          onClick={() =>
+                            setDraft((d) => ({ ...d, uiFontSize: preset.size }))
+                          }
+                          className={`px-2 py-0.5 rounded-[2px] border text-[11px] transition-colors ${
+                            active
+                              ? "bg-[#2675BF] text-white border-[#2675BF]"
+                              : "bg-white border-[#C4C4C4] text-[#333333] hover:bg-[#EAEAEA]"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Live IDE Chrome Preview */}
+                  <div
+                    style={{
+                      fontFamily: previewUiFontStack,
+                      backgroundColor: previewIsDark ? "#3C3F41" : "#F2F2F2",
+                      color: previewIsDark ? "#BBBBBB" : "#000000",
+                      borderColor: previewIsDark ? "#515151" : "#D1D1D1",
+                    }}
+                    className="border rounded-[2px] overflow-hidden"
+                  >
+                    <div
+                      style={{
+                        fontSize: `${draft.uiFontSize}px`,
+                        borderBottomColor: previewIsDark ? "#515151" : "#D1D1D1",
+                      }}
+                      className="px-2.5 py-1 border-b flex items-center gap-3 overflow-hidden whitespace-nowrap"
+                    >
+                      <span>File</span>
+                      <span>Edit</span>
+                      <span>View</span>
+                      <span>Navigate</span>
+                      <span>Git</span>
+                      <span
+                        style={{ color: previewIsDark ? "#9A9A9A" : "#787878" }}
+                        className="ml-auto"
+                      >
+                        IDER · 界面文字预览
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: `${draft.uiFontSize}px`,
+                        backgroundColor: previewIsDark ? "#313335" : "#FFFFFF",
+                      }}
+                      className="px-2.5 py-1.5 flex items-center justify-between gap-2 overflow-hidden whitespace-nowrap"
+                    >
+                      <span>▾ src / components / SettingsModal.tsx</span>
+                      <span
+                        style={{
+                          fontSize: `${Math.round(draft.uiFontSize * (11 / 12) * 10) / 10}px`,
+                          color: previewIsDark ? "#9A9A9A" : "#595959",
+                        }}
+                      >
+                        Ready · UTF-8 · LF
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-[#787878]">
+                    Adjusts text across menus, toolbars, Project tree, tabs, Git panel, and status bar. Editor code font is configured separately under Editor.
+                  </p>
                 </div>
 
                 <div className="pt-2 border-t border-[#EEEEEE] space-y-2.5">

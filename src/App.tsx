@@ -9,6 +9,7 @@ import {
 } from "./stores/uiStore";
 import { useWorkspaceStore } from "./stores/workspaceStore";
 import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
+import { applyUiFontToDocument } from "./utils/uiFont";
 
 import { TitleMenuBar } from "./components/chrome/TitleMenuBar";
 import { BreadcrumbToolbar } from "./components/chrome/BreadcrumbToolbar";
@@ -43,6 +44,8 @@ export default function App() {
   const markdownMode = useUiStore((s) => s.markdownMode);
   const previewCentered = useUiStore((s) => s.previewCentered);
   const theme = useUiStore((s) => s.theme);
+  const uiFontFamily = useUiStore((s) => s.uiFontFamily);
+  const uiFontSize = useUiStore((s) => s.uiFontSize);
   const editorFontFamily = useUiStore((s) => s.editorFontFamily);
   const editorFontSize = useUiStore((s) => s.editorFontSize);
   const editorLineHeight = useUiStore((s) => s.editorLineHeight);
@@ -73,6 +76,11 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  // Apply IDE UI font family and size to root CSS variables
+  useEffect(() => {
+    applyUiFontToDocument(uiFontFamily, uiFontSize);
+  }, [uiFontFamily, uiFontSize]);
 
   // Lazy-activate Terminal only when user actually opens it
   useEffect(() => {
@@ -172,6 +180,8 @@ export default function App() {
         markdownMode,
         previewCentered,
         theme,
+        uiFontFamily,
+        uiFontSize,
         editorFontFamily,
         editorFontSize,
         editorLineHeight,
@@ -201,6 +211,8 @@ export default function App() {
     markdownMode,
     previewCentered,
     theme,
+    uiFontFamily,
+    uiFontSize,
     editorFontFamily,
     editorFontSize,
     editorLineHeight,

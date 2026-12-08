@@ -52,6 +52,12 @@
   --md-code-pill-bg: #F2F2F2;
   --md-code-pill-border: #DCDCDC;
 
+  /* IDE 全局 UI 字体与缩放令牌（默认 12px，与编辑器字号解耦） */
+  --ui-font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --ui-font-size: 12px;
+  --ui-font-scale: 1;
+  --ui-row-scale: 1;
+
   /* 动态焦点感知选中色 */
   --selection-active: var(--bg-selected-unfocused);
 }

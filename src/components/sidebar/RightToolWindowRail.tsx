@@ -9,7 +9,7 @@ export function RightToolWindowRail() {
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
 
   return (
-    <aside className="w-[22px] bg-[#F2F2F2] border-l border-[#D1D1D1] flex flex-col items-center justify-between shrink-0 select-none">
+    <aside className="tool-rail-aside bg-[#F2F2F2] border-l border-[#D1D1D1] flex flex-col items-center justify-between shrink-0 select-none">
       <div className="flex flex-col items-center w-full">
         <button
           type="button"

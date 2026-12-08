@@ -47,7 +47,7 @@ interface MenuItemDef {
 function MenuDropdown({
   items,
   onClose,
-  widthClass = "w-[252px]",
+  widthClass = "idea-menu-dropdown",
 }: {
   items: MenuItemDef[];
   onClose: () => void;
@@ -155,7 +155,7 @@ function MenuDropdown({
                 <MenuDropdown
                   items={item.children}
                   onClose={onClose}
-                  widthClass="w-[244px]"
+                  widthClass="idea-menu-submenu"
                 />
               </div>
             )}
@@ -195,6 +195,9 @@ export function TitleMenuBar() {
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
   const powerSaveMode = useUiStore((s) => s.powerSaveMode);
   const togglePowerSaveMode = useUiStore((s) => s.togglePowerSaveMode);
+  const uiFontSize = useUiStore((s) => s.uiFontSize);
+  const adjustUiFontSize = useUiStore((s) => s.adjustUiFontSize);
+  const resetUiFontSize = useUiStore((s) => s.resetUiFontSize);
   const tabSize = useUiStore((s) => s.tabSize);
   const keybindings = useUiStore((s) => s.keybindings);
   const sc = (id: KeymapActionId) => getActiveShortcut(id, keybindings) || undefined;
@@ -593,6 +596,40 @@ export function TitleMenuBar() {
         onClick: () => setMarkdownMode("preview"),
       },
       { label: "", divider: true },
+      {
+        label: `Appearance: UI Font Size (${uiFontSize}px)`,
+        children: [
+          {
+            label: "Increase UI Font Size (+1px)",
+            disabled: uiFontSize >= 20,
+            onClick: () => {
+              adjustUiFontSize(1);
+              void persistSessionNow();
+            },
+          },
+          {
+            label: "Decrease UI Font Size (-1px)",
+            disabled: uiFontSize <= 10,
+            onClick: () => {
+              adjustUiFontSize(-1);
+              void persistSessionNow();
+            },
+          },
+          {
+            label: "Reset UI Font Size (12px)",
+            disabled: uiFontSize === 12,
+            onClick: () => {
+              resetUiFontSize();
+              void persistSessionNow();
+            },
+          },
+          { label: "", divider: true },
+          {
+            label: "UI Font Settings...",
+            onClick: () => setSettingsModalTab("appearance"),
+          },
+        ],
+      },
       {
         label: zenMode ? "Appearance: Exit Zen Mode" : "Appearance: Enter Zen Mode",
         shortcut: sc("toggleZenMode"),

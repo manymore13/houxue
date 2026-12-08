@@ -149,6 +149,8 @@ export interface SessionState {
   markdownMode: MarkdownViewMode;
   previewCentered: boolean;
   theme?: ThemeId;
+  uiFontFamily?: string;
+  uiFontSize?: number;
   editorFontFamily?: string;
   editorFontSize?: number;
   editorLineHeight?: number;
