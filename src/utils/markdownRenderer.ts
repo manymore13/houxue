@@ -13,6 +13,7 @@ import langSql from "highlight.js/lib/languages/sql";
 import langCss from "highlight.js/lib/languages/css";
 import langXml from "highlight.js/lib/languages/xml";
 import { backend } from "../services/backend";
+import { classifyMarkdownHref, createHeadingSlugger } from "./markdownLinks";
 
 hljs.registerLanguage("markdown", langMarkdown);
 hljs.registerLanguage("md", langMarkdown);
@@ -160,6 +161,7 @@ function createMarkdownInstance(docPath: string): MarkdownIt {
 export async function renderMarkdownDocument(
   content: string,
   docPath: string,
+  rootPath: string | null = null,
 ): Promise<{ html: string; hasMath: boolean; hasMermaid: boolean }> {
   const md = createMarkdownInstance(docPath);
   const hasMath = /\$\$[\s\S]+?\$\$|\$[^\s$][^$\n]*?\$/.test(content);
@@ -190,7 +192,7 @@ export async function renderMarkdownDocument(
   }
 
   return {
-    html: sanitizeAndResolveHtml(md.render(processed), docPath),
+    html: sanitizeAndResolveHtml(md.render(processed), docPath, rootPath),
     hasMath,
     hasMermaid,
   };
@@ -229,19 +231,33 @@ function isDangerousUrl(value: string): boolean {
   );
 }
 
-function sanitizeAndResolveHtml(rawHtml: string, docPath: string): string {
+const HEADING_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
+
+function sanitizeAndResolveHtml(
+  rawHtml: string,
+  docPath: string,
+  rootPath: string | null = null,
+): string {
   if (typeof DOMParser === "undefined") {
     return rawHtml;
   }
 
   const doc = new DOMParser().parseFromString(rawHtml, "text/html");
   const elements = Array.from(doc.body.querySelectorAll("*"));
+  const nextSlug = createHeadingSlugger();
 
   for (const el of elements) {
     const tag = el.tagName.toLowerCase();
     if (BLOCKED_TAGS.has(tag)) {
       el.remove();
       continue;
+    }
+
+    if (HEADING_TAGS.has(tag) && !el.getAttribute("id")) {
+      const headingText = el.textContent?.trim() ?? "";
+      if (headingText) {
+        el.setAttribute("id", nextSlug(headingText));
+      }
     }
 
     for (const attr of Array.from(el.attributes)) {
@@ -268,6 +284,20 @@ function sanitizeAndResolveHtml(rawHtml: string, docPath: string): string {
         const lowerStyle = attr.value.toLowerCase();
         if (lowerStyle.includes("expression(") || lowerStyle.includes("javascript:")) {
           el.removeAttribute(attr.name);
+        }
+      }
+    }
+
+    if (tag === "a") {
+      const rawHref = el.getAttribute("href");
+      if (rawHref) {
+        el.setAttribute("data-href", rawHref);
+        const resolved = classifyMarkdownHref(rawHref, docPath, rootPath);
+        if (resolved.kind === "external") {
+          el.setAttribute("rel", "noopener noreferrer");
+        }
+        if (!el.getAttribute("title") && resolved.kind !== "unsupported") {
+          el.setAttribute("title", resolved.display);
         }
       }
     }

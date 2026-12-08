@@ -31,6 +31,7 @@ export interface BackendAdapter {
   createEntry: (parentDir: string, name: string, isDir: boolean) => Promise<string>;
   renameEntry: (oldPath: string, newName: string) => Promise<string>;
   trashEntry: (path: string) => Promise<void>;
+  pathKind: (path: string) => Promise<"file" | "dir" | "missing">;
   revealInExplorer: (path: string) => Promise<void>;
   startPreviewServer: (root: string | null, filePath: string) => Promise<string | null>;
   stopPreviewServer: () => Promise<void>;

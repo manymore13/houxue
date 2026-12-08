@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { AlignCenter, Copy, FileCode, TextSelect } from "lucide-react";
-import { openContextMenu } from "../../stores/contextMenuStore";
+import { AlignCenter, Copy, ExternalLink, FileCode, Link2, TextSelect } from "lucide-react";
+import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
 import { exportMarkdownToHtml } from "../../utils/exportHtml";
+import { openMarkdownLink, slugifyHeading } from "../../utils/markdownLinks";
 import { hydrateMermaidBlocks, renderMarkdownDocument } from "../../utils/markdownRenderer";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 interface Props {
   path: string;
@@ -19,13 +21,15 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
   const [html, setHtml] = useState("");
   const previewCentered = useUiStore((s) => s.previewCentered);
   const markdownMode = useUiStore((s) => s.markdownMode);
+  const rootPath = useWorkspaceStore((s) => s.rootPath);
+  const jumpRequest = useEditorStore((s) => s.jumpRequest);
   const updateContent = useEditorStore((s) => s.updateContent);
   const saveTab = useEditorStore((s) => s.saveTab);
 
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(async () => {
-      const rendered = await renderMarkdownDocument(content, path);
+      const rendered = await renderMarkdownDocument(content, path, rootPath);
       if (cancelled) return;
       setHtml(rendered.html);
       if (rendered.hasMermaid && contentRef.current) {
@@ -41,25 +45,24 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [content, path]);
+  }, [content, path, rootPath]);
 
-  // Editor -> Preview line-mapped sync scroll
-  useEffect(() => {
-    if (syncTargetLine === null || !scrollRef.current || !contentRef.current) return;
+  const scrollToLine = (targetLine: number, smooth = false) => {
+    if (!scrollRef.current || !contentRef.current) return;
     const container = scrollRef.current;
     const nodes = Array.from(
       contentRef.current.querySelectorAll<HTMLElement>("[data-line-start]"),
     );
     if (nodes.length === 0) return;
 
-    // Binary search for closest block <= syncTargetLine
+    // Binary search for closest block <= targetLine
     let lo = 0;
     let hi = nodes.length - 1;
     let best = 0;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
       const line = Number(nodes[mid].dataset.lineStart || 1);
-      if (line <= syncTargetLine) {
+      if (line <= targetLine) {
         best = mid;
         lo = mid + 1;
       } else {
@@ -75,12 +78,60 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
     let targetTop = curTop;
     if (nextNode) {
       const nextStart = Number(nextNode.dataset.lineStart || curStart + 1);
-      const ratio = Math.max(0, Math.min(1, (syncTargetLine - curStart) / Math.max(1, nextStart - curStart)));
+      const ratio = Math.max(0, Math.min(1, (targetLine - curStart) / Math.max(1, nextStart - curStart)));
       targetTop = curTop + ratio * (nextNode.offsetTop - curTop);
     }
 
-    container.scrollTop = Math.max(0, targetTop - 16);
+    const finalTop = Math.max(0, targetTop - 16);
+    if (smooth) {
+      container.scrollTo({ top: finalTop, behavior: "smooth" });
+    } else {
+      container.scrollTop = finalTop;
+    }
+  };
+
+  // Editor -> Preview line-mapped sync scroll
+  useEffect(() => {
+    if (syncTargetLine === null) return;
+    scrollToLine(syncTargetLine, false);
   }, [syncTargetLine]);
+
+  // Handle jump-to-line requests (Outline, Search, cross-file anchor) in Preview mode
+  useEffect(() => {
+    if (!jumpRequest || jumpRequest.path !== path) return;
+    const raf = requestAnimationFrame(() => {
+      scrollToLine(jumpRequest.line, true);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [jumpRequest, path, html]);
+
+  const scrollToAnchor = (anchor: string): boolean => {
+    if (!scrollRef.current || !contentRef.current) return false;
+    const targetLower = anchor.toLowerCase();
+    const targetSlug = slugifyHeading(anchor);
+    const candidates = Array.from(
+      contentRef.current.querySelectorAll<HTMLElement>("[id], a[name]"),
+    );
+    const matched = candidates.find((el) => {
+      const id = (el.getAttribute("id") || el.getAttribute("name") || "").trim();
+      if (!id) return false;
+      const idLower = id.toLowerCase();
+      return id === anchor || idLower === targetLower || idLower === targetSlug;
+    });
+    if (!matched) return false;
+
+    const container = scrollRef.current;
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = matched.getBoundingClientRect();
+    const top = Math.max(0, container.scrollTop + (targetRect.top - containerRect.top) - 16);
+    container.scrollTo({ top, behavior: "smooth" });
+
+    const lineStart = Number(matched.dataset.lineStart || 0);
+    if (lineStart > 0 && onPreviewScroll) {
+      onPreviewScroll(lineStart);
+    }
+    return true;
+  };
 
   // Preview -> Editor sync scroll
   const handleScroll = () => {
@@ -97,9 +148,26 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
     }
   };
 
-  // Interactive checkbox click writes back to Markdown source line
+  // Intercept links and interactive checkboxes inside Markdown preview
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+
+    const anchorEl = target.closest("a") as HTMLAnchorElement | null;
+    if (anchorEl) {
+      e.preventDefault();
+      e.stopPropagation();
+      const rawHref = anchorEl.getAttribute("data-href") ?? anchorEl.getAttribute("href") ?? "";
+      if (rawHref) {
+        void openMarkdownLink(rawHref, {
+          docPath: path,
+          rootPath,
+          onSameDocAnchor: scrollToAnchor,
+        });
+      }
+      return;
+    }
+
     if (target.tagName === "INPUT" && (target as HTMLInputElement).type === "checkbox") {
       const lineStr = target.dataset.taskLine;
       if (!lineStr) return;
@@ -116,6 +184,25 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
     }
   };
 
+  // Prevent middle-click from navigating the WebView away from the app
+  const handleAuxClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    const anchorEl = target?.closest("a") as HTMLAnchorElement | null;
+    if (!anchorEl) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.button === 1) {
+      const rawHref = anchorEl.getAttribute("data-href") ?? anchorEl.getAttribute("href") ?? "";
+      if (rawHref) {
+        void openMarkdownLink(rawHref, {
+          docPath: path,
+          rootPath,
+          onSameDocAnchor: scrollToAnchor,
+        });
+      }
+    }
+  };
+
   const useCenteredMeasure = previewCentered && markdownMode === "preview";
 
   const handleContextMenu = (e: React.MouseEvent) => {
@@ -124,8 +211,42 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
     const selectedText = window.getSelection()?.toString() ?? "";
     const ui = useUiStore.getState();
     const fileName = path.replace(/\\/g, "/").split("/").pop() || "document.md";
+    const anchorEl = (e.target as HTMLElement | null)?.closest("a") as HTMLAnchorElement | null;
+    const rawHref = anchorEl
+      ? (anchorEl.getAttribute("data-href") ?? anchorEl.getAttribute("href") ?? "").trim()
+      : "";
+
+    const linkItems: ContextMenuItem[] = rawHref
+      ? [
+          {
+            label: "Open Link",
+            icon: <ExternalLink size={13} strokeWidth={1.6} />,
+            onClick: () => {
+              void openMarkdownLink(rawHref, {
+                docPath: path,
+                rootPath,
+                onSameDocAnchor: scrollToAnchor,
+              });
+            },
+          },
+          {
+            label: "Copy Link Address",
+            icon: <Link2 size={13} strokeWidth={1.6} />,
+            onClick: async () => {
+              try {
+                await navigator.clipboard?.writeText(rawHref);
+                ui.setStatusMessage(`Copied link: ${rawHref}`);
+              } catch {
+                // ignore
+              }
+            },
+          },
+          { divider: true },
+        ]
+      : [];
 
     openContextMenu(e.clientX, e.clientY, [
+      ...linkItems,
       {
         label: "Copy",
         shortcut: "Ctrl+C",
@@ -205,6 +326,7 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
       <div
         ref={contentRef}
         onClick={handleClick}
+        onAuxClick={handleAuxClick}
         className={`md-preview ${useCenteredMeasure ? "max-w-[780px] mx-auto" : "w-full"}`}
         dangerouslySetInnerHTML={{ __html: html }}
       />

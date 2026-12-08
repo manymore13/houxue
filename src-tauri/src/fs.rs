@@ -473,6 +473,21 @@ pub fn trash_entry(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn path_kind(path: String) -> String {
+    let p = PathBuf::from(&path);
+    match fs::metadata(&p) {
+        Ok(meta) => {
+            if meta.is_dir() {
+                "dir".to_string()
+            } else {
+                "file".to_string()
+            }
+        }
+        Err(_) => "missing".to_string(),
+    }
+}
+
+#[tauri::command]
 pub fn reveal_in_explorer(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -480,9 +495,14 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
         let clean = strip_windows_verbatim(&path)
             .replace('/', "\\")
             .replace('"', "");
-        std::process::Command::new("explorer")
-            .raw_arg(format!("/select,\"{clean}\""))
-            .creation_flags(CREATE_NO_WINDOW)
+        let is_dir = Path::new(&clean).is_dir();
+        let mut cmd = std::process::Command::new("explorer");
+        if is_dir {
+            cmd.raw_arg(format!("\"{clean}\""));
+        } else {
+            cmd.raw_arg(format!("/select,\"{clean}\""));
+        }
+        cmd.creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("无法打开资源管理器: {e}"))?;
     }
@@ -614,6 +634,13 @@ mod tests {
         let renamed = rename_entry(created, "Draft.md".to_string()).unwrap();
         assert!(Path::new(&renamed).exists());
         assert!(renamed.ends_with("Draft.md"));
+
+        assert_eq!(path_kind(dir_str.clone()), "dir");
+        assert_eq!(path_kind(renamed.clone()), "file");
+        assert_eq!(
+            path_kind(dir.join("missing.md").to_string_lossy().to_string()),
+            "missing"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

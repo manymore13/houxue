@@ -500,6 +500,21 @@ export const mockBackend: BackendAdapter = {
     binaryImages.delete(norm);
   },
 
+  async pathKind(targetPath) {
+    const norm = targetPath.replace(/\//g, "\\").replace(/\\+$/, "");
+    if (norm.toLowerCase() === ROOT.toLowerCase()) return "dir";
+    for (const d of dirs) {
+      if (d.toLowerCase() === norm.toLowerCase()) return "dir";
+    }
+    for (const k of files.keys()) {
+      if (k.toLowerCase() === norm.toLowerCase()) return "file";
+    }
+    for (const k of binaryImages.keys()) {
+      if (k.toLowerCase() === norm.toLowerCase()) return "file";
+    }
+    return "missing";
+  },
+
   async revealInExplorer() {
     // Browser mock no-op
   },

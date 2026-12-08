@@ -42,6 +42,7 @@ pub fn run() {
             fs::create_entry,
             fs::rename_entry,
             fs::trash_entry,
+            fs::path_kind,
             fs::reveal_in_explorer,
             large_file::large_file_open,
             large_file::large_file_info,

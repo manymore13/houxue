@@ -402,8 +402,12 @@ pub fn stop_preview_server(state: State<'_, PreviewServerState>) -> Result<(), S
 #[tauri::command]
 pub fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
-    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
-        return Err("仅支持打开 http:// 或 https:// 链接".to_string());
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:"))
+    {
+        return Err("仅支持打开 http://、https:// 或 mailto: 链接".to_string());
     }
 
     #[cfg(target_os = "windows")]

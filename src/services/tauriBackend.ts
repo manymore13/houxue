@@ -95,6 +95,10 @@ export const tauriBackend: BackendAdapter = {
     await invoke("trash_entry", { path });
   },
 
+  async pathKind(path) {
+    return invoke<"file" | "dir" | "missing">("path_kind", { path });
+  },
+
   async revealInExplorer(path) {
     await invoke("reveal_in_explorer", { path });
   },

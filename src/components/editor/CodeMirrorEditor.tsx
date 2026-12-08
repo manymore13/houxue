@@ -58,6 +58,7 @@ import { openContextMenu } from "../../stores/contextMenuStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { extractMarkdownLinkAtPosition, openMarkdownLink } from "../../utils/markdownLinks";
 import type { TabItem } from "../../types/models";
 
 // IntelliJ Light 经典高亮配色
@@ -270,6 +271,25 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
           ...historyKeymap,
           indentWithTab,
         ]),
+        EditorView.domEventHandlers({
+          mousedown(event, view) {
+            if (!(event.ctrlKey || event.metaKey) || event.button !== 0) return false;
+            const currentPath = activePathRef.current;
+            const lower = currentPath.toLowerCase();
+            if (!lower.endsWith(".md") && !lower.endsWith(".markdown")) return false;
+            const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+            if (pos === null) return false;
+            const line = view.state.doc.lineAt(pos);
+            const href = extractMarkdownLinkAtPosition(line.text, pos - line.from);
+            if (!href) return false;
+            event.preventDefault();
+            void openMarkdownLink(href, {
+              docPath: currentPath,
+              rootPath: useWorkspaceStore.getState().rootPath,
+            });
+            return true;
+          },
+        }),
         EditorView.updateListener.of((update) => {
           const path = activePathRef.current;
           if (update.docChanged) {
