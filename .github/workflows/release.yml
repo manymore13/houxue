@@ -78,6 +78,11 @@ jobs:
           $releases = gh api "repos/${{ github.repository }}/releases" | ConvertFrom-Json
           $rel = $releases | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
           if (-not $rel) { throw "Release for tag $tag not found" }
+          $existing = $rel.assets | Where-Object { $_.name -eq $zipName } | Select-Object -First 1
+          if ($existing) {
+            Write-Host "Deleting existing asset $zipName (id=$($existing.id)) before re-upload..."
+            gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$($existing.id)" | Out-Null
+          }
           $uploadUrl = ($rel.upload_url -replace '\{\?name,label\}$', '') + "?name=$zipName"
           $bytes = [System.IO.File]::ReadAllBytes($zipName)
           Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github+json" } -ContentType "application/zip" -Body $bytes | Out-Null
