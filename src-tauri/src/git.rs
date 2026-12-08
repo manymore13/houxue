@@ -387,6 +387,16 @@ pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
     Ok(parse_porcelain_v2_z(&bytes))
 }
 
+fn join_rel_path(root: &str, rel_path: &str) -> PathBuf {
+    let mut full = PathBuf::from(root);
+    for seg in rel_path.replace('\\', "/").split('/') {
+        if !seg.is_empty() {
+            full.push(seg);
+        }
+    }
+    full
+}
+
 #[tauri::command]
 pub async fn git_diff_content(
     root: String,
@@ -415,7 +425,7 @@ pub async fn git_diff_content(
         (old_b, new_b)
     } else {
         // Unstaged: index (:path) vs working tree (or empty if untracked)
-        let full_path = Path::new(&root).join(norm_rel.replace('/', "\\"));
+        let full_path = join_rel_path(&root, &norm_rel);
         if !is_image {
             if let Ok(meta) = fs::metadata(&full_path) {
                 if meta.len() as usize > MAX_DIFF_TEXT_BYTES {
@@ -572,7 +582,7 @@ pub async fn git_rollback(
         if !is_safe_relative_subpath(&u) {
             return Err(format!("拒绝越界路径还原: {u}"));
         }
-        let full: PathBuf = Path::new(&root).join(u.replace('/', "\\"));
+        let full = join_rel_path(&root, &u);
         if full.exists() {
             trash::delete(&full).map_err(|e| format!("还原未跟踪文件失败: {e}"))?;
         }
