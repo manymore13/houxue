@@ -11,18 +11,22 @@ permissions:
 
 jobs:
   publish-tauri:
-    name: Build & Release (${{ matrix.platform }})
+    name: Build & Release (${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: windows-latest
+            label: windows-x64
             args: ""
           - platform: macos-latest
+            label: macos-arm64
             args: "--target aarch64-apple-darwin"
           - platform: macos-latest
+            label: macos-x64
             args: "--target x86_64-apple-darwin"
           - platform: ubuntu-22.04
+            label: linux-x64
             args: ""
 
     runs-on: ${{ matrix.platform }}
@@ -60,3 +64,20 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+      - name: Package & upload Windows portable zip
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = "v$ver"
+          $zipName = "houxue_${ver}_x64-portable.zip"
+          Compress-Archive -Path "src-tauri/target/release/houxue.exe" -DestinationPath $zipName -Force
+          $releases = gh api "repos/${{ github.repository }}/releases" | ConvertFrom-Json
+          $rel = $releases | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
+          if (-not $rel) { throw "Release for tag $tag not found" }
+          $uploadUrl = ($rel.upload_url -replace '\{\?name,label\}$', '') + "?name=$zipName"
+          $bytes = [System.IO.File]::ReadAllBytes($zipName)
+          Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github+json" } -ContentType "application/zip" -Body $bytes | Out-Null
