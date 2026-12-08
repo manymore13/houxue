@@ -169,28 +169,39 @@ mod tests {
 
     #[test]
     fn ignores_heavy_and_git_object_dirs() {
-        assert!(should_ignore_path(Path::new(r"D:\repo\node_modules\pkg\index.js")));
-        assert!(should_ignore_path(Path::new(r"D:\repo\node_modules")));
-        assert!(should_ignore_path(Path::new(r"D:\repo\src-tauri\target\debug\houxue.exe")));
-        assert!(should_ignore_path(Path::new(r"D:\repo\dist\index.html")));
-        assert!(should_ignore_path(Path::new(r"D:\repo\.vite\deps\chunk.js")));
-        assert!(should_ignore_path(Path::new(r"D:\repo\.git\objects\aa\bb")));
-        assert!(should_ignore_path(Path::new(r"D:\repo\.git\logs\HEAD")));
+        assert!(should_ignore_path(Path::new("/repo/node_modules/pkg/index.js")));
+        assert!(should_ignore_path(Path::new("/repo/node_modules")));
+        assert!(should_ignore_path(Path::new("/repo/src-tauri/target/debug/houxue.exe")));
+        assert!(should_ignore_path(Path::new("/repo/dist/index.html")));
+        assert!(should_ignore_path(Path::new("/repo/.vite/deps/chunk.js")));
+        assert!(should_ignore_path(Path::new("/repo/.git/objects/aa/bb")));
+        assert!(should_ignore_path(Path::new("/repo/.git/logs/HEAD")));
 
-        assert!(!should_ignore_path(Path::new(r"D:\repo\notes\中文笔记.md")));
-        assert!(!should_ignore_path(Path::new(r"D:\repo\.git\HEAD")));
-        assert!(!should_ignore_path(Path::new(r"D:\repo\.git\index")));
+        assert!(!should_ignore_path(Path::new("/repo/notes/中文笔记.md")));
+        assert!(!should_ignore_path(Path::new("/repo/.git/HEAD")));
+        assert!(!should_ignore_path(Path::new("/repo/.git/index")));
+
+        #[cfg(target_os = "windows")]
+        {
+            assert!(should_ignore_path(Path::new(r"D:\repo\node_modules\pkg\index.js")));
+            assert!(!should_ignore_path(Path::new(r"D:\repo\notes\中文笔记.md")));
+        }
     }
 
     #[test]
     fn classifies_git_internal_paths_accurately() {
-        assert_eq!(classify_git_internal_path(Path::new(r"D:\repo\README.md")), None);
-        assert_eq!(classify_git_internal_path(Path::new(r"D:\repo\.git\HEAD")), Some(true));
-        assert_eq!(classify_git_internal_path(Path::new(r"D:\repo\.git\index")), Some(true));
+        assert_eq!(classify_git_internal_path(Path::new("/repo/README.md")), None);
+        assert_eq!(classify_git_internal_path(Path::new("/repo/.git/HEAD")), Some(true));
+        assert_eq!(classify_git_internal_path(Path::new("/repo/.git/index")), Some(true));
         assert_eq!(
-            classify_git_internal_path(Path::new(r"D:\repo\.git\refs\heads\main")),
+            classify_git_internal_path(Path::new("/repo/.git/refs/heads/main")),
             Some(true)
         );
-        assert_eq!(classify_git_internal_path(Path::new(r"D:\repo\.git\config")), Some(false));
+        assert_eq!(classify_git_internal_path(Path::new("/repo/.git/config")), Some(false));
+
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(classify_git_internal_path(Path::new(r"D:\repo\.git\HEAD")), Some(true));
+        }
     }
 }

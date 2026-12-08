@@ -126,12 +126,19 @@ impl PtyManager {
             })
             .map_err(|e| format!("无法打开 PTY: {e}"))?;
 
+        #[cfg(target_os = "windows")]
         let program = if shell == "cmd" {
-            "cmd.exe"
+            "cmd.exe".to_string()
         } else {
-            "powershell.exe"
+            "powershell.exe".to_string()
         };
-        let mut cmd = CommandBuilder::new(program);
+        #[cfg(not(target_os = "windows"))]
+        let program = match shell {
+            "sh" | "bash" | "zsh" => shell.to_string(),
+            _ => std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string()),
+        };
+        let mut cmd = CommandBuilder::new(&program);
+        #[cfg(target_os = "windows")]
         if program == "powershell.exe" {
             cmd.arg("-NoLogo");
         }

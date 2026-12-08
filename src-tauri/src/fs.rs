@@ -101,12 +101,12 @@ fn to_relative(full: &Path, root: &Path) -> String {
         return rel.to_string_lossy().replace('\\', "/");
     }
     let full_norm = strip_windows_verbatim(&full.to_string_lossy()).replace('\\', "/");
-    let root_norm = strip_windows_verbatim(&root.to_string_lossy())
-        .replace('\\', "/")
-        .trim_end_matches('/')
-        .to_string();
     #[cfg(target_os = "windows")]
     {
+        let root_norm = strip_windows_verbatim(&root.to_string_lossy())
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_string();
         let full_lower = full_norm.to_lowercase();
         let root_lower = root_norm.to_lowercase();
         if let Some(rest) = full_lower.strip_prefix(&root_lower) {

@@ -692,6 +692,7 @@ async fn e2e_3_git_cli_full_workflow_and_edge_cases() {
     assert_eq!(git_status(root_str).await.unwrap().branch, default_branch);
 }
 
+#[cfg(target_os = "windows")]
 #[test]
 fn e2e_4_windows_conpty_spawn_exec_and_zero_zombies() {
     let sandbox = TempSandbox::new("conpty");
@@ -817,6 +818,57 @@ fn e2e_4_windows_conpty_spawn_exec_and_zero_zombies() {
             "zombie powershell process or child remained for PID {ps_pid}"
         );
     }
+}
+
+#[cfg(not(target_os = "windows"))]
+#[test]
+fn e2e_4_unix_pty_spawn_exec_and_cleanup() {
+    let sandbox = TempSandbox::new("unix-pty");
+    let root_str = sandbox.root_str();
+    let manager = PtyManager::default();
+
+    let out = Arc::new(Mutex::new(String::new()));
+    let out_cb = out.clone();
+    let pty_id = manager
+        .spawn_with_callbacks(
+            "sh",
+            &root_str,
+            120,
+            30,
+            move |_id, chunk| {
+                if let Ok(mut buf) = out_cb.lock() {
+                    buf.push_str(&chunk);
+                }
+            },
+            |_id, _code| {},
+        )
+        .expect("failed to spawn sh PTY");
+
+    assert!(manager.pid(&pty_id).is_some(), "sh PTY must have an OS PID");
+    assert_eq!(manager.active_count(), 1);
+
+    manager.resize(&pty_id, 100, 25).expect("resize sh PTY failed");
+    manager
+        .write(&pty_id, "echo HOUXUE_UNIX_PTY_OK_2026\n")
+        .expect("write to sh PTY failed");
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut saw_marker = false;
+    while Instant::now() < deadline {
+        if out.lock().unwrap().contains("HOUXUE_UNIX_PTY_OK_2026") {
+            saw_marker = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        saw_marker,
+        "sh PTY did not produce expected marker; captured: {}",
+        out.lock().unwrap()
+    );
+
+    manager.kill_all();
+    assert_eq!(manager.active_count(), 0);
 }
 
 #[test]
