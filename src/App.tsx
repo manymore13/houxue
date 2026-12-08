@@ -23,6 +23,11 @@ import { GitPanel } from "./components/git/GitPanel";
 import { TerminalPanel } from "./components/terminal/TerminalPanel";
 import { QuickOpenModal } from "./components/modals/QuickOpenModal";
 import { GlobalSearchModal } from "./components/modals/GlobalSearchModal";
+import { SettingsModal } from "./components/modals/SettingsModal";
+import { NewEntryModal } from "./components/modals/NewEntryModal";
+import { LocalHistoryModal } from "./components/modals/LocalHistoryModal";
+import { InvalidateCachesModal } from "./components/modals/InvalidateCachesModal";
+import { AboutModal } from "./components/modals/AboutModal";
 import { ToastContainer } from "./components/chrome/ToastContainer";
 
 export default function App() {
@@ -37,6 +42,19 @@ export default function App() {
   const zenMode = useUiStore((s) => s.zenMode);
   const markdownMode = useUiStore((s) => s.markdownMode);
   const previewCentered = useUiStore((s) => s.previewCentered);
+  const theme = useUiStore((s) => s.theme);
+  const editorFontFamily = useUiStore((s) => s.editorFontFamily);
+  const editorFontSize = useUiStore((s) => s.editorFontSize);
+  const editorLineHeight = useUiStore((s) => s.editorLineHeight);
+  const tabSize = useUiStore((s) => s.tabSize);
+  const wordWrap = useUiStore((s) => s.wordWrap);
+  const showLineNumbers = useUiStore((s) => s.showLineNumbers);
+  const highlightActiveLine = useUiStore((s) => s.highlightActiveLine);
+  const autoSaveOnBlur = useUiStore((s) => s.autoSaveOnBlur);
+  const autoSaveDelayMs = useUiStore((s) => s.autoSaveDelayMs);
+  const defaultEol = useUiStore((s) => s.defaultEol);
+  const powerSaveMode = useUiStore((s) => s.powerSaveMode);
+  const keybindings = useUiStore((s) => s.keybindings);
   const setLeftWidth = useUiStore((s) => s.setLeftWidth);
   const setBottomHeight = useUiStore((s) => s.setBottomHeight);
   const setWindowFocused = useUiStore((s) => s.setWindowFocused);
@@ -50,6 +68,11 @@ export default function App() {
   const [draggingBottom, setDraggingBottom] = useState(false);
   const [terminalActivated, setTerminalActivated] = useState(false);
   const sessionReadyRef = useRef(false);
+
+  // Apply active IDE theme to root element
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   // Lazy-activate Terminal only when user actually opens it
   useEffect(() => {
@@ -67,7 +90,10 @@ export default function App() {
     const onBlur = () => {
       document.body.classList.add("window-blurred");
       setWindowFocused(false);
-      void useEditorStore.getState().saveAllDirty();
+      const ui = useUiStore.getState();
+      if (ui.autoSaveOnBlur && !ui.powerSaveMode) {
+        void useEditorStore.getState().saveAllDirty();
+      }
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const hasDirty = useEditorStore.getState().tabs.some((t) => t.isDirty);
@@ -145,6 +171,19 @@ export default function App() {
         bottomTab,
         markdownMode,
         previewCentered,
+        theme,
+        editorFontFamily,
+        editorFontSize,
+        editorLineHeight,
+        tabSize,
+        wordWrap,
+        showLineNumbers,
+        highlightActiveLine,
+        autoSaveOnBlur,
+        autoSaveDelayMs,
+        defaultEol,
+        powerSaveMode,
+        keybindings,
       });
     }, 500);
     return () => window.clearTimeout(timer);
@@ -161,6 +200,19 @@ export default function App() {
     bottomTab,
     markdownMode,
     previewCentered,
+    theme,
+    editorFontFamily,
+    editorFontSize,
+    editorLineHeight,
+    tabSize,
+    wordWrap,
+    showLineNumbers,
+    highlightActiveLine,
+    autoSaveOnBlur,
+    autoSaveDelayMs,
+    defaultEol,
+    powerSaveMode,
+    keybindings,
   ]);
 
   // Subscribe to Rust filesystem watcher & git dirty events
@@ -170,6 +222,7 @@ export default function App() {
 
     void backend
       .onFsChanged((ev) => {
+        if (useUiStore.getState().powerSaveMode) return;
         void useWorkspaceStore.getState().refreshExpandedDirs();
         void useEditorStore.getState().reloadFromDiskIfClean(ev.paths);
       })
@@ -179,6 +232,7 @@ export default function App() {
 
     void backend
       .onGitDirty(() => {
+        if (useUiStore.getState().powerSaveMode) return;
         const root = useWorkspaceStore.getState().rootPath;
         if (root) {
           void useGitStore.getState().refreshStatus(root);
@@ -244,19 +298,27 @@ export default function App() {
       <TitleMenuBar />
 
       {/* 区域 2：面包屑 + Git 微胶囊工具栏 (28px)，Zen 模式隐藏 */}
-      {!zenMode && <BreadcrumbToolbar />}
+      {!zenMode && (
+        <div className="ider-no-print">
+          <BreadcrumbToolbar />
+        </div>
+      )}
 
       {/* 中间核心工作区 */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* 区域 3：22px 竖排 Tool Window 条 */}
-        {!zenMode && <ToolWindowRail />}
+        {!zenMode && (
+          <div className="ider-no-print flex">
+            <ToolWindowRail />
+          </div>
+        )}
 
         {/* 区域 4：左侧可折叠侧边栏 */}
         {!zenMode && leftOpen && (
           <>
             <aside
               style={{ width: `${leftWidth}px` }}
-              className="h-full shrink-0 overflow-hidden"
+              className="ider-no-print h-full shrink-0 overflow-hidden"
             >
               {leftTab === "project" ? <ProjectTree /> : <OutlinePanel />}
             </aside>
@@ -264,7 +326,7 @@ export default function App() {
               onMouseDown={startLeftDrag}
               onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
               title="Drag to resize sidebar, double-click to reset"
-              className={`ider-splitter-v ${draggingLeft ? "dragging" : ""}`}
+              className={`ider-no-print ider-splitter-v ${draggingLeft ? "dragging" : ""}`}
             />
           </>
         )}
@@ -279,11 +341,11 @@ export default function App() {
                 onMouseDown={startBottomDrag}
                 onDoubleClick={() => setBottomHeight(DEFAULT_BOTTOM_HEIGHT)}
                 title="Drag to resize panel height, double-click to reset"
-                className={`ider-splitter-h ${draggingBottom ? "dragging" : ""}`}
+                className={`ider-no-print ider-splitter-h ${draggingBottom ? "dragging" : ""}`}
               />
               <section
                 style={{ height: `${bottomHeight}px` }}
-                className="w-full shrink-0 overflow-hidden border-t border-[#D1D1D1]"
+                className="ider-no-print w-full shrink-0 overflow-hidden border-t border-[#D1D1D1]"
               >
                 <div className={bottomTab === "git" ? "h-full" : "hidden"}>
                   <GitPanel />
@@ -299,11 +361,19 @@ export default function App() {
         </main>
 
         {/* 右侧 22px 竖排 Tool Window 条（IntelliJ IDEA Classic 标配） */}
-        {!zenMode && <RightToolWindowRail />}
+        {!zenMode && (
+          <div className="ider-no-print flex">
+            <RightToolWindowRail />
+          </div>
+        )}
       </div>
 
       {/* 区域 7a：底部工具窗口切换条 (22px) */}
-      {!zenMode && <BottomToolBar />}
+      {!zenMode && (
+        <div className="ider-no-print">
+          <BottomToolBar />
+        </div>
+      )}
 
       {/* 区域 7b：底部状态栏 (22px) */}
       <StatusBar />
@@ -311,6 +381,11 @@ export default function App() {
       {/* 快捷弹窗与轻量提示 */}
       <QuickOpenModal />
       <GlobalSearchModal />
+      <SettingsModal />
+      <NewEntryModal />
+      <LocalHistoryModal />
+      <InvalidateCachesModal />
+      <AboutModal />
       <ToastContainer />
     </div>
   );

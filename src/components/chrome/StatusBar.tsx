@@ -1,4 +1,4 @@
-import { Lock, Maximize2 } from "lucide-react";
+import { Lock, Unlock, Maximize2, Zap } from "lucide-react";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -9,10 +9,16 @@ export function StatusBar() {
   const statusMessage = useUiStore((s) => s.statusMessage);
   const zenMode = useUiStore((s) => s.zenMode);
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
+  const tabSize = useUiStore((s) => s.tabSize);
+  const updateSettings = useUiStore((s) => s.updateSettings);
+  const powerSaveMode = useUiStore((s) => s.powerSaveMode);
+  const togglePowerSaveMode = useUiStore((s) => s.togglePowerSaveMode);
 
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
   const activeTab = tabs.find((t) => t.path === activeTabPath);
+  const toggleReadOnly = useEditorStore((s) => s.toggleReadOnly);
+  const convertLineSeparator = useEditorStore((s) => s.convertLineSeparator);
 
   const isRepo = useGitStore((s) => s.isRepo);
   const branch = useGitStore((s) => s.branch);
@@ -21,26 +27,51 @@ export function StatusBar() {
   const busyAction = useGitStore((s) => s.busyAction);
 
   return (
-    <footer className="h-[22px] bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between px-3 text-[11px] text-[#595959] shrink-0 select-none">
+    <footer className="ider-no-print h-[22px] bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between px-3 text-[11px] text-[#595959] shrink-0 select-none">
       <div className="flex items-center gap-2 min-w-0 truncate">
         <span className="truncate text-[#1D1D1D]">{busyAction || statusMessage}</span>
       </div>
 
       <div className="flex items-center gap-3.5 shrink-0 text-[#1D1D1D]">
+        {powerSaveMode && (
+          <button
+            type="button"
+            onClick={togglePowerSaveMode}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#FEF3C7] border border-[#F59E0B]/40 text-[#92400E] hover:bg-[#FDE68A]"
+            title="Power Save Mode is ON — click to disable"
+          >
+            <Zap size={10} strokeWidth={1.8} />
+            <span>Power Save</span>
+          </button>
+        )}
+
         {activeTab && !activeTab.isBinary && !activeTab.isImage && (
           <>
             <span className="hover:bg-[#DFDFDF] px-1 rounded-[2px] cursor-default">
               {activeTab.cursorLine}:{activeTab.cursorCol}
             </span>
-            <span className="hover:bg-[#DFDFDF] px-1 rounded-[2px] cursor-default">
+            <button
+              type="button"
+              onClick={() => {
+                const nextEol = activeTab.eol === "LF" ? "CRLF" : "LF";
+                void convertLineSeparator(activeTab.path, nextEol);
+              }}
+              className="hover:bg-[#DFDFDF] px-1 rounded-[2px]"
+              title="Line Separator (click to toggle LF / CRLF)"
+            >
               {activeTab.eol}
-            </span>
+            </button>
             <span className="hover:bg-[#DFDFDF] px-1 rounded-[2px] cursor-default">
               UTF-8
             </span>
-            <span className="hover:bg-[#DFDFDF] px-1 rounded-[2px] cursor-default">
-              2 spaces
-            </span>
+            <button
+              type="button"
+              onClick={() => updateSettings({ tabSize: tabSize === 2 ? 4 : 2 })}
+              className="hover:bg-[#DFDFDF] px-1 rounded-[2px]"
+              title="Indent Size (click to toggle 2 / 4 spaces)"
+            >
+              {tabSize} spaces
+            </button>
           </>
         )}
 
@@ -80,9 +111,30 @@ export function StatusBar() {
           />
         )}
 
-        <span className="text-[#6E6E6E] flex items-center" title="Read/Write">
-          <Lock size={11} strokeWidth={1.6} />
-        </span>
+        {activeTab && !activeTab.isBinary && !activeTab.isImage ? (
+          <button
+            type="button"
+            onClick={() => toggleReadOnly(activeTab.path)}
+            className={`px-1 h-[18px] rounded-[2px] hover:bg-[#DFDFDF] flex items-center ${
+              activeTab.isReadOnly ? "text-[#C93B3B]" : "text-[#6E6E6E]"
+            }`}
+            title={
+              activeTab.isReadOnly
+                ? "Read-Only (click to make writable)"
+                : "Writable (click to make read-only)"
+            }
+          >
+            {activeTab.isReadOnly ? (
+              <Lock size={11} strokeWidth={1.8} />
+            ) : (
+              <Unlock size={11} strokeWidth={1.6} />
+            )}
+          </button>
+        ) : (
+          <span className="text-[#6E6E6E] flex items-center" title="Read/Write">
+            <Unlock size={11} strokeWidth={1.6} />
+          </span>
+        )}
       </div>
     </footer>
   );

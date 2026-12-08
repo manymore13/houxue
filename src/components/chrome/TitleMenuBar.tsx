@@ -1,17 +1,169 @@
-import { useEffect, useRef, useState } from "react";
-import { Minus, Square, Copy, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Check,
+  ChevronRight,
+  Copy,
+  FileCode,
+  FilePlus,
+  FileText,
+  FolderOpen,
+  FolderPlus,
+  History,
+  Lock,
+  Minus,
+  Printer,
+  RefreshCw,
+  Save,
+  Settings,
+  Square,
+  Tag,
+  Unlock,
+  Wrench,
+  X,
+} from "lucide-react";
 import { backend } from "../../services/backend";
+import { persistSessionNow } from "../../services/sessionPersistence";
 import { useEditorStore } from "../../stores/editorStore";
-import { useUiStore } from "../../stores/uiStore";
-import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useGitStore } from "../../stores/gitStore";
+import { useUiStore } from "../../stores/uiStore";
+import { extractBaseName, useWorkspaceStore } from "../../stores/workspaceStore";
+import { exportMarkdownToHtml } from "../../utils/exportHtml";
+import { getActiveShortcut, type KeymapActionId } from "../../utils/keymap";
 import { IdeaLogoIcon } from "../icons/IdeaIcons";
 
 interface MenuItemDef {
+  id?: string;
   label: string;
+  subtitle?: string;
   shortcut?: string;
+  icon?: ReactNode;
+  checked?: boolean;
+  disabled?: boolean;
   divider?: boolean;
+  children?: MenuItemDef[];
   onClick?: () => void;
+}
+
+function MenuDropdown({
+  items,
+  onClose,
+  widthClass = "w-[252px]",
+}: {
+  items: MenuItemDef[];
+  onClose: () => void;
+  widthClass?: string;
+}) {
+  const [hoveredSub, setHoveredSub] = useState<string | null>(null);
+
+  return (
+    <div
+      className={`${widthClass} bg-white border border-[#C4C4C4] shadow-md py-1 text-[12px] text-[#000000]`}
+    >
+      {items.map((item, idx) => {
+        if (item.divider) {
+          return <div key={`div-${idx}`} className="my-1 border-t border-[#E5E5E5]" />;
+        }
+
+        const key = item.id ?? `${item.label}-${idx}`;
+        const hasChildren = !!(item.children && item.children.length > 0);
+        const isDisabled = !!item.disabled;
+        const isSubOpen = hasChildren && !isDisabled && hoveredSub === key;
+
+        return (
+          <div
+            key={key}
+            className="relative"
+            onMouseEnter={() => {
+              setHoveredSub(hasChildren && !isDisabled ? key : null);
+            }}
+          >
+            <button
+              type="button"
+              disabled={isDisabled}
+              onClick={() => {
+                if (isDisabled || hasChildren) return;
+                onClose();
+                item.onClick?.();
+              }}
+              className={`group w-full px-2 py-[4px] text-left flex items-center justify-between gap-2 transition-colors ${
+                isDisabled
+                  ? "text-[#999999] cursor-default"
+                  : isSubOpen
+                    ? "bg-[#2675BF] text-white"
+                    : "text-[#000000] hover:bg-[#2675BF] hover:text-white"
+              }`}
+            >
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span
+                  className={`w-[16px] h-[16px] flex items-center justify-center shrink-0 ${
+                    isDisabled
+                      ? "text-[#B0B0B0]"
+                      : isSubOpen
+                        ? "text-white"
+                        : "text-[#6E6E6E] group-hover:text-white"
+                  }`}
+                >
+                  {item.checked ? <Check size={12} strokeWidth={2.2} /> : item.icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate leading-[16px]">{item.label}</div>
+                  {item.subtitle && (
+                    <div
+                      className={`truncate text-[10px] leading-[13px] ${
+                        isSubOpen
+                          ? "text-white/80"
+                          : "text-[#787878] group-hover:text-white/80"
+                      }`}
+                    >
+                      {item.subtitle}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {hasChildren ? (
+                <ChevronRight
+                  size={12}
+                  strokeWidth={1.8}
+                  className={`shrink-0 ${
+                    isDisabled
+                      ? "text-[#B0B0B0]"
+                      : isSubOpen
+                        ? "text-white"
+                        : "text-[#6E6E6E] group-hover:text-white"
+                  }`}
+                />
+              ) : (
+                item.shortcut && (
+                  <span
+                    className={`text-[11px] ml-3 shrink-0 ${
+                      isDisabled
+                        ? "text-[#B0B0B0]"
+                        : isSubOpen
+                          ? "text-white/90"
+                          : "text-[#787878] group-hover:text-white/90"
+                    }`}
+                  >
+                    {item.shortcut}
+                  </span>
+                )
+              )}
+            </button>
+
+            {isSubOpen && item.children && (
+              <div className="absolute left-full top-[-4px] z-[60] pl-[1px]">
+                <MenuDropdown
+                  items={item.children}
+                  onClose={onClose}
+                  widthClass="w-[244px]"
+                />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 export function TitleMenuBar() {
@@ -23,23 +175,41 @@ export function TitleMenuBar() {
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const recentWorkspaces = useWorkspaceStore((s) => s.recentWorkspaces);
   const openWorkspace = useWorkspaceStore((s) => s.openWorkspace);
+  const closeWorkspace = useWorkspaceStore((s) => s.closeWorkspace);
+  const clearRecentWorkspaces = useWorkspaceStore((s) => s.clearRecentWorkspaces);
+  const refreshExpandedDirs = useWorkspaceStore((s) => s.refreshExpandedDirs);
 
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
   const activeTab = tabs.find((t) => t.path === activeTabPath);
-  const saveTab = useEditorStore((s) => s.saveTab);
   const saveAllDirty = useEditorStore((s) => s.saveAllDirty);
   const closeTab = useEditorStore((s) => s.closeTab);
+  const reloadAllFromDisk = useEditorStore((s) => s.reloadAllFromDisk);
+  const toggleReadOnly = useEditorStore((s) => s.toggleReadOnly);
+  const convertLineSeparator = useEditorStore((s) => s.convertLineSeparator);
+  const reformatActiveFile = useEditorStore((s) => s.reformatActiveFile);
 
   const toggleLeftTab = useUiStore((s) => s.toggleLeftTab);
   const toggleBottomTab = useUiStore((s) => s.toggleBottomTab);
   const zenMode = useUiStore((s) => s.zenMode);
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
+  const powerSaveMode = useUiStore((s) => s.powerSaveMode);
+  const togglePowerSaveMode = useUiStore((s) => s.togglePowerSaveMode);
+  const tabSize = useUiStore((s) => s.tabSize);
+  const keybindings = useUiStore((s) => s.keybindings);
+  const sc = (id: KeymapActionId) => getActiveShortcut(id, keybindings) || undefined;
   const setQuickOpenVisible = useUiStore((s) => s.setQuickOpenVisible);
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
+  const setSettingsModalTab = useUiStore((s) => s.setSettingsModalTab);
+  const setNewEntryModalMode = useUiStore((s) => s.setNewEntryModalMode);
+  const setLocalHistoryVisible = useUiStore((s) => s.setLocalHistoryVisible);
+  const setPutLabelVisible = useUiStore((s) => s.setPutLabelVisible);
+  const setInvalidateCachesVisible = useUiStore((s) => s.setInvalidateCachesVisible);
+  const setAboutModalVisible = useUiStore((s) => s.setAboutModalVisible);
   const openGitAndFocusCommit = useUiStore((s) => s.openGitAndFocusCommit);
   const setMarkdownMode = useUiStore((s) => s.setMarkdownMode);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
+  const pushToast = useUiStore((s) => s.pushToast);
 
   const remoteOp = useGitStore((s) => s.remoteOp);
   const refreshStatus = useGitStore((s) => s.refreshStatus);
@@ -65,7 +235,6 @@ export function TitleMenuBar() {
   }, [openMenu]);
 
   const handleOpenFolder = async () => {
-    setOpenMenu(null);
     const chosen = await backend.pickFolder();
     if (chosen) {
       await useEditorStore.getState().saveAllDirty();
@@ -74,139 +243,366 @@ export function TitleMenuBar() {
     }
   };
 
+  const handleCloseProject = async () => {
+    await useEditorStore.getState().saveAllDirty();
+    useEditorStore.getState().clearTabs();
+    await closeWorkspace();
+    setStatusMessage("Project closed");
+  };
+
+  const handleReloadAll = async () => {
+    const count = await reloadAllFromDisk();
+    if (rootPath) {
+      await refreshExpandedDirs();
+      await refreshStatus(rootPath);
+    }
+    setStatusMessage(`Reloaded ${count} open file(s) from disk`);
+  };
+
+  const handleExportHtml = async () => {
+    if (!activeTab) return;
+    try {
+      const savedPath = await exportMarkdownToHtml(
+        activeTab.name,
+        activeTab.path,
+        activeTab.content,
+      );
+      if (savedPath) {
+        pushToast("success", `Exported HTML: ${savedPath}`);
+      }
+    } catch (err) {
+      pushToast("error", `Export failed: ${String(err)}`);
+    }
+  };
+
+  const dispatchEditorAction = (action: string) => {
+    window.dispatchEvent(new CustomEvent("ider:editor-action", { detail: { action } }));
+  };
+
+  const isTextTab = !!(activeTab && !activeTab.isBinary && !activeTab.isImage);
+  const isMarkdownTab = !!(
+    isTextTab &&
+    activeTab &&
+    (activeTab.name.toLowerCase().endsWith(".md") ||
+      activeTab.name.toLowerCase().endsWith(".markdown"))
+  );
+
+  const recentProjectItems: MenuItemDef[] =
+    recentWorkspaces.length > 0
+      ? [
+          ...recentWorkspaces.slice(0, 10).map((w) => ({
+            id: `recent-${w}`,
+            label: extractBaseName(w),
+            subtitle: w,
+            checked: !!rootPath && rootPath.toLowerCase() === w.toLowerCase(),
+            onClick: async () => {
+              await useEditorStore.getState().saveAllDirty();
+              useEditorStore.getState().clearTabs();
+              await openWorkspace(w);
+            },
+          })),
+          { label: "", divider: true },
+          {
+            label: "Clear List",
+            onClick: () => {
+              clearRecentWorkspaces();
+              setStatusMessage("Cleared recent projects list");
+            },
+          },
+        ]
+      : [{ label: "No Recent Projects", disabled: true }];
+
   const menus: Record<string, MenuItemDef[]> = {
     File: [
-      { label: "Open...", shortcut: "Ctrl+O", onClick: () => void handleOpenFolder() },
-      ...recentWorkspaces.slice(0, 5).map((w) => ({
-        label: `Open Recent: ${w}`,
-        onClick: async () => {
-          setOpenMenu(null);
-          await useEditorStore.getState().saveAllDirty();
-          useEditorStore.getState().clearTabs();
-          await openWorkspace(w);
-        },
-      })),
+      {
+        label: "New",
+        disabled: !rootPath,
+        children: [
+          {
+            label: "File...",
+            shortcut: sc("newFile"),
+            icon: <FilePlus size={13} strokeWidth={1.6} />,
+            disabled: !rootPath,
+            onClick: () => setNewEntryModalMode("file"),
+          },
+          {
+            label: "Markdown File...",
+            icon: <FileText size={13} strokeWidth={1.6} />,
+            disabled: !rootPath,
+            onClick: () => setNewEntryModalMode("markdown"),
+          },
+          {
+            label: "Directory...",
+            icon: <FolderPlus size={13} strokeWidth={1.6} />,
+            disabled: !rootPath,
+            onClick: () => setNewEntryModalMode("directory"),
+          },
+        ],
+      },
+      {
+        label: "Open...",
+        shortcut: sc("openFolder"),
+        icon: <FolderOpen size={13} strokeWidth={1.6} />,
+        onClick: () => void handleOpenFolder(),
+      },
+      {
+        label: "Recent Projects",
+        children: recentProjectItems,
+      },
+      {
+        label: "Close Project",
+        disabled: !rootPath,
+        onClick: () => void handleCloseProject(),
+      },
       { label: "", divider: true },
       {
-        label: "Save Document",
-        shortcut: "Ctrl+S",
-        onClick: () => {
-          setOpenMenu(null);
-          if (activeTabPath) void saveTab(activeTabPath);
-        },
+        label: "Settings...",
+        shortcut: sc("settings"),
+        icon: <Settings size={13} strokeWidth={1.6} />,
+        onClick: () => setSettingsModalTab("appearance"),
       },
+      {
+        label: "File Properties",
+        disabled: !activeTab,
+        children: [
+          {
+            label: "Line Separators",
+            disabled: !isTextTab,
+            children: [
+              {
+                label: "LF — Unix and macOS (\\n)",
+                checked: activeTab?.eol === "LF",
+                disabled: !isTextTab || activeTab?.isReadOnly,
+                onClick: () => {
+                  if (activeTab) void convertLineSeparator(activeTab.path, "LF");
+                },
+              },
+              {
+                label: "CRLF — Windows (\\r\\n)",
+                checked: activeTab?.eol === "CRLF",
+                disabled: !isTextTab || activeTab?.isReadOnly,
+                onClick: () => {
+                  if (activeTab) void convertLineSeparator(activeTab.path, "CRLF");
+                },
+              },
+            ],
+          },
+          {
+            label: "File Encoding: UTF-8",
+            disabled: !isTextTab,
+            onClick: () => setStatusMessage("File encoding is UTF-8"),
+          },
+          { label: "", divider: true },
+          {
+            label: activeTab?.isReadOnly ? "Make File Writable" : "Make File Read-Only",
+            icon: activeTab?.isReadOnly ? (
+              <Unlock size={13} strokeWidth={1.6} />
+            ) : (
+              <Lock size={13} strokeWidth={1.6} />
+            ),
+            disabled: !isTextTab,
+            onClick: () => {
+              if (activeTab) toggleReadOnly(activeTab.path);
+            },
+          },
+          {
+            label: "Reveal in Explorer",
+            icon: <FolderOpen size={13} strokeWidth={1.6} />,
+            disabled: !activeTab,
+            onClick: () => {
+              if (activeTab) void backend.revealInExplorer(activeTab.path);
+            },
+          },
+        ],
+      },
+      { label: "", divider: true },
+      {
+        label: "Local History",
+        disabled: !isTextTab,
+        children: [
+          {
+            label: "Show History...",
+            icon: <History size={13} strokeWidth={1.6} />,
+            disabled: !isTextTab,
+            onClick: () => setLocalHistoryVisible(true),
+          },
+          {
+            label: "Put Label...",
+            icon: <Tag size={13} strokeWidth={1.6} />,
+            disabled: !isTextTab,
+            onClick: () => setPutLabelVisible(true),
+          },
+        ],
+      },
+      { label: "", divider: true },
       {
         label: "Save All",
-        onClick: () => {
-          setOpenMenu(null);
-          void saveAllDirty();
+        shortcut: sc("saveAll"),
+        icon: <Save size={13} strokeWidth={1.6} />,
+        onClick: async () => {
+          await saveAllDirty();
+          setStatusMessage(`Saved all · ${new Date().toTimeString().slice(0, 8)}`);
         },
       },
       {
-        label: "Close Tab",
-        shortcut: "Ctrl+W",
+        label: "Reload All from Disk",
+        shortcut: sc("reloadAll"),
+        icon: <RefreshCw size={13} strokeWidth={1.6} />,
+        disabled: !rootPath && tabs.length === 0,
+        onClick: () => void handleReloadAll(),
+      },
+      {
+        label: "Invalidate Caches...",
+        icon: <Wrench size={13} strokeWidth={1.6} />,
+        onClick: () => setInvalidateCachesVisible(true),
+      },
+      { label: "", divider: true },
+      {
+        label: "Export",
+        disabled: !activeTab,
+        children: [
+          {
+            label: "Export Markdown to HTML...",
+            icon: <FileCode size={13} strokeWidth={1.6} />,
+            disabled: !isMarkdownTab,
+            onClick: () => void handleExportHtml(),
+          },
+          { label: "", divider: true },
+          {
+            label: "Copy Absolute Path",
+            disabled: !activeTab,
+            onClick: () => {
+              if (activeTab) {
+                void navigator.clipboard.writeText(activeTab.path);
+                setStatusMessage(`Copied path: ${activeTab.path}`);
+              }
+            },
+          },
+          {
+            label: "Copy Relative Path",
+            disabled: !activeTab,
+            onClick: () => {
+              if (activeTab) {
+                void navigator.clipboard.writeText(activeTab.relativePath);
+                setStatusMessage(`Copied relative path: ${activeTab.relativePath}`);
+              }
+            },
+          },
+        ],
+      },
+      {
+        label: "Print...",
+        icon: <Printer size={13} strokeWidth={1.6} />,
+        disabled: !activeTab,
+        onClick: () => window.print(),
+      },
+      { label: "", divider: true },
+      {
+        label: "Close Active Tab",
+        shortcut: sc("closeTab"),
+        disabled: !activeTabPath,
         onClick: () => {
-          setOpenMenu(null);
           if (activeTabPath) void closeTab(activeTabPath);
         },
+      },
+      {
+        label: "Power Save Mode",
+        checked: powerSaveMode,
+        onClick: () => togglePowerSaveMode(),
       },
     ],
     Edit: [
       {
+        label: "Undo",
+        shortcut: "Ctrl+Z",
+        disabled: !isTextTab,
+        onClick: () => dispatchEditorAction("undo"),
+      },
+      {
+        label: "Redo",
+        shortcut: "Ctrl+Shift+Z",
+        disabled: !isTextTab,
+        onClick: () => dispatchEditorAction("redo"),
+      },
+      { label: "", divider: true },
+      {
+        label: "Select All",
+        shortcut: "Ctrl+A",
+        disabled: !isTextTab,
+        onClick: () => dispatchEditorAction("selectAll"),
+      },
+      { label: "", divider: true },
+      {
+        label: "Find...",
+        shortcut: "Ctrl+F",
+        disabled: !isTextTab,
+        onClick: () => dispatchEditorAction("find"),
+      },
+      {
         label: "Find in Files...",
-        shortcut: "Ctrl+Shift+F",
-        onClick: () => {
-          setOpenMenu(null);
-          setGlobalSearchVisible(true);
-        },
+        shortcut: sc("globalSearch"),
+        disabled: !rootPath,
+        onClick: () => setGlobalSearchVisible(true),
       },
       {
         label: "Search Everywhere...",
-        shortcut: "Ctrl+P",
-        onClick: () => {
-          setOpenMenu(null);
-          setQuickOpenVisible(true);
-        },
+        shortcut: sc("quickOpen"),
+        disabled: !rootPath,
+        onClick: () => setQuickOpenVisible(true),
       },
     ],
     View: [
       {
         label: "Tool Windows: Project",
-        shortcut: "Alt+1",
-        onClick: () => {
-          setOpenMenu(null);
-          toggleLeftTab("project");
-        },
+        shortcut: sc("toggleProject"),
+        onClick: () => toggleLeftTab("project"),
       },
       {
         label: "Tool Windows: Structure",
-        shortcut: "Alt+2",
-        onClick: () => {
-          setOpenMenu(null);
-          toggleLeftTab("outline");
-        },
+        shortcut: sc("toggleOutline"),
+        onClick: () => toggleLeftTab("outline"),
       },
       {
         label: "Tool Windows: Git",
-        shortcut: "Alt+9",
-        onClick: () => {
-          setOpenMenu(null);
-          toggleBottomTab("git");
-        },
+        shortcut: sc("toggleGit"),
+        onClick: () => toggleBottomTab("git"),
       },
       {
         label: "Tool Windows: Terminal",
-        shortcut: "Alt+F12",
-        onClick: () => {
-          setOpenMenu(null);
-          toggleBottomTab("terminal");
-        },
+        shortcut: sc("toggleTerminal"),
+        onClick: () => toggleBottomTab("terminal"),
       },
       { label: "", divider: true },
       {
         label: "Markdown: Editor Only",
-        onClick: () => {
-          setOpenMenu(null);
-          setMarkdownMode("edit");
-        },
+        onClick: () => setMarkdownMode("edit"),
       },
       {
         label: "Markdown: Editor and Preview",
-        onClick: () => {
-          setOpenMenu(null);
-          setMarkdownMode("split");
-        },
+        onClick: () => setMarkdownMode("split"),
       },
       {
         label: "Markdown: Preview Only",
-        onClick: () => {
-          setOpenMenu(null);
-          setMarkdownMode("preview");
-        },
+        onClick: () => setMarkdownMode("preview"),
       },
       { label: "", divider: true },
       {
         label: zenMode ? "Appearance: Exit Zen Mode" : "Appearance: Enter Zen Mode",
-        shortcut: "Ctrl+Shift+Enter",
-        onClick: () => {
-          setOpenMenu(null);
-          toggleZenMode();
-        },
+        shortcut: sc("toggleZenMode"),
+        onClick: () => toggleZenMode(),
       },
     ],
     Navigate: [
       {
         label: "File...",
-        shortcut: "Ctrl+P",
-        onClick: () => {
-          setOpenMenu(null);
-          setQuickOpenVisible(true);
-        },
+        shortcut: sc("quickOpen"),
+        disabled: !rootPath,
+        onClick: () => setQuickOpenVisible(true),
       },
       {
         label: "Select Opened File in Project",
+        disabled: !activeTabPath || !rootPath,
         onClick: () => {
-          setOpenMenu(null);
           if (activeTabPath) {
             useUiStore.getState().setLeftOpen(true);
             void useWorkspaceStore.getState().revealPathInTree(activeTabPath);
@@ -217,87 +613,72 @@ export function TitleMenuBar() {
     Code: [
       {
         label: "Reformat File",
-        onClick: () => {
-          setOpenMenu(null);
-          setStatusMessage("Code style formatted");
-        },
+        disabled: !isTextTab || activeTab?.isReadOnly,
+        onClick: () => void reformatActiveFile(tabSize),
       },
     ],
     Refactor: [
       {
         label: "Rename...",
         shortcut: "F2",
-        onClick: () => {
-          setOpenMenu(null);
-          setStatusMessage("Select a file in Project tree and press F2 to rename");
-        },
+        onClick: () =>
+          setStatusMessage("Select a file in Project tree and press F2 to rename"),
       },
     ],
     Build: [
       {
         label: "Build Project",
         shortcut: "Ctrl+F9",
-        onClick: () => {
-          setOpenMenu(null);
-          setStatusMessage("Build completed cleanly");
-        },
+        onClick: () => setStatusMessage("Build completed cleanly"),
       },
     ],
     Run: [
       {
         label: "Open Terminal",
         shortcut: "Alt+F12",
-        onClick: () => {
-          setOpenMenu(null);
-          toggleBottomTab("terminal");
-        },
+        onClick: () => toggleBottomTab("terminal"),
       },
     ],
     Tools: [
       {
         label: "Open Terminal...",
         shortcut: "Alt+F12",
-        onClick: () => {
-          setOpenMenu(null);
-          toggleBottomTab("terminal");
-        },
+        onClick: () => toggleBottomTab("terminal"),
       },
     ],
     Git: [
       {
         label: "Commit...",
-        shortcut: "Ctrl+K",
-        onClick: () => {
-          setOpenMenu(null);
-          openGitAndFocusCommit();
-        },
+        shortcut: sc("commit"),
+        disabled: !rootPath,
+        onClick: () => openGitAndFocusCommit(),
       },
       {
         label: "Fetch",
+        disabled: !rootPath,
         onClick: () => {
-          setOpenMenu(null);
           if (rootPath) void remoteOp(rootPath, "fetch");
         },
       },
       {
         label: "Pull...",
+        disabled: !rootPath,
         onClick: () => {
-          setOpenMenu(null);
           if (rootPath) void remoteOp(rootPath, "pull");
         },
       },
       {
         label: "Push...",
+        disabled: !rootPath,
         onClick: () => {
-          setOpenMenu(null);
           if (rootPath) void remoteOp(rootPath, "push");
         },
       },
       { label: "", divider: true },
       {
         label: "Refresh File Status",
+        disabled: !rootPath,
         onClick: () => {
-          setOpenMenu(null);
           if (rootPath) void refreshStatus(rootPath);
         },
       },
@@ -306,35 +687,31 @@ export function TitleMenuBar() {
       {
         label: "Zen Mode",
         shortcut: "Ctrl+Shift+Enter",
-        onClick: () => {
-          setOpenMenu(null);
-          toggleZenMode();
-        },
+        checked: zenMode,
+        onClick: () => toggleZenMode(),
       },
     ],
     Help: [
       {
         label: "Keymap Reference",
-        onClick: () => {
-          setOpenMenu(null);
-          setStatusMessage("Shortcuts: Ctrl+P File · Ctrl+Shift+F Find in Files · Ctrl+K Commit · Alt+1 Project · Alt+9 Git");
-        },
+        onClick: () => setSettingsModalTab("keymap"),
       },
+      { label: "", divider: true },
       {
-        label: "About IntelliJ IDEA 2024.3.1.1 (IDER)",
-        onClick: () => {
-          setOpenMenu(null);
-          setStatusMessage("IDER · IntelliJ IDEA 2024.3.1.1 (Community Edition) Classic Light UI");
-        },
+        label: "About IDER",
+        onClick: () => setAboutModalVisible(true),
       },
     ],
   };
 
   return (
-    <header className="h-[28px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between text-[12px] shrink-0 select-none">
+    <header className="ider-no-print h-[28px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between text-[12px] shrink-0 select-none">
       {/* 左侧 IntelliJ IDEA 2024.3 Classic Logo + 完整菜单栏 */}
       <div ref={menuRef} className="flex items-center pl-2 gap-0 h-full">
-        <div className="mr-1.5 flex items-center shrink-0" title="IDER · IntelliJ IDEA 2024.3.1.1 Classic">
+        <div
+          className="mr-1.5 flex items-center shrink-0"
+          title="IDER · IntelliJ IDEA 2024.3.1.1 Classic"
+        >
           <IdeaLogoIcon size={16} />
         </div>
         {Object.keys(menus).map((name) => (
@@ -354,26 +731,11 @@ export function TitleMenuBar() {
               {name}
             </button>
             {openMenu === name && (
-              <div className="absolute left-0 top-full w-64 bg-white border border-[#C4C4C4] shadow-md py-1 z-50">
-                {menus[name].map((item, idx) =>
-                  item.divider ? (
-                    <div key={idx} className="my-1 border-t border-[#E5E5E5]" />
-                  ) : (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onClick={item.onClick}
-                      className="group w-full px-3 py-1 text-left flex items-center justify-between hover:bg-[#2675BF] hover:text-white text-[#000000] text-[12px]"
-                    >
-                      <span className="truncate">{item.label}</span>
-                      {item.shortcut && (
-                        <span className="text-[11px] text-[#787878] group-hover:text-white/90 ml-4 shrink-0">
-                          {item.shortcut}
-                        </span>
-                      )}
-                    </button>
-                  ),
-                )}
+              <div className="absolute left-0 top-full z-50">
+                <MenuDropdown
+                  items={menus[name]}
+                  onClose={() => setOpenMenu(null)}
+                />
               </div>
             )}
           </div>
@@ -417,12 +779,17 @@ export function TitleMenuBar() {
           className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#DFDFDF]"
           title={maximized ? "Restore Down" : "Maximize"}
         >
-          {maximized ? <Copy size={10} strokeWidth={1.5} /> : <Square size={10} strokeWidth={1.5} />}
+          {maximized ? (
+            <Copy size={10} strokeWidth={1.5} />
+          ) : (
+            <Square size={10} strokeWidth={1.5} />
+          )}
         </button>
         <button
           type="button"
           onClick={async () => {
             await useEditorStore.getState().saveAllDirty();
+            await persistSessionNow();
             await backend.windowClose();
           }}
           className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#E81123] hover:text-white"
