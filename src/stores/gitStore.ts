@@ -6,6 +6,7 @@ import type {
   DiffViewMode,
   GitDiffPayload,
   GitFileEntry,
+  GitPushTagMode,
   GitSubTab,
 } from "../types/models";
 import { backend } from "../services/backend";
@@ -57,6 +58,16 @@ interface GitState {
   checkoutBranch: (root: string, branch: string) => Promise<void>;
   createBranch: (root: string, name: string) => Promise<void>;
   remoteOp: (root: string, op: "fetch" | "pull" | "push") => Promise<void>;
+  createTag: (
+    root: string,
+    name: string,
+    target?: string,
+    message?: string,
+    force?: boolean,
+  ) => Promise<boolean>;
+  deleteTag: (root: string, name: string, deleteRemote?: boolean) => Promise<boolean>;
+  pushTag: (root: string, name: string) => Promise<boolean>;
+  pushWithOptions: (root: string, pushTags: GitPushTagMode, force: boolean) => Promise<boolean>;
   initRepo: (root: string) => Promise<void>;
 
   getPathStatus: (relPath: string) => GitFileEntry | undefined;
@@ -273,15 +284,11 @@ export const useGitStore = create<GitState>((set, get) => ({
       const hash = await backend.gitCommit(root, trimmed, amend);
       await get().refreshStatus(root);
       await get().loadLog(root, true);
-      if (pushAfter) {
-        set({ busyAction: "Pushing..." });
-        await backend.gitRemoteOp(root, "push");
-        await get().refreshStatus(root);
-        useUiStore.getState().setStatusMessage(`Committed & pushed · ${hash.slice(0, 7)}`);
-      } else {
-        useUiStore.getState().setStatusMessage(`Committed · ${hash.slice(0, 7)}`);
-      }
       set({ busyAction: null });
+      useUiStore.getState().setStatusMessage(`Committed · ${hash.slice(0, 7)}`);
+      if (pushAfter) {
+        useUiStore.getState().setGitPushModalOpen(true);
+      }
       return true;
     } catch (err) {
       set({ busyAction: null });
@@ -393,6 +400,91 @@ export const useGitStore = create<GitState>((set, get) => ({
       useUiStore.getState().pushToast("success", `Git ${label} completed`);
     } catch (err) {
       useUiStore.getState().pushToast("error", `Git ${label} failed: ${String(err)}`);
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  createTag: async (root, name, target, message, force = false) => {
+    const clean = name.trim();
+    if (!clean) return false;
+    set({ busyAction: `Creating tag ${clean}...` });
+    try {
+      await backend.gitCreateTag(root, clean, target, message, force);
+      await get().refreshTags(root);
+      await get().loadLog(root, true);
+      useUiStore.getState().pushToast("success", `Created tag '${clean}'`);
+      return true;
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Create tag failed: ${String(err)}`);
+      return false;
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  deleteTag: async (root, name, deleteRemote = false) => {
+    const clean = name.trim();
+    if (!clean) return false;
+    set({ busyAction: `Deleting tag ${clean}...` });
+    try {
+      await backend.gitDeleteTag(root, clean, deleteRemote);
+      if (get().logBranch === clean) {
+        set({ logBranch: null });
+      }
+      await get().refreshTags(root);
+      await get().loadLog(root, true);
+      useUiStore
+        .getState()
+        .pushToast(
+          "success",
+          deleteRemote ? `Deleted tag '${clean}' (local & remote)` : `Deleted local tag '${clean}'`,
+        );
+      return true;
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Delete tag failed: ${String(err)}`);
+      return false;
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  pushTag: async (root, name) => {
+    const clean = name.trim();
+    if (!clean) return false;
+    set({ busyAction: `Pushing tag ${clean}...` });
+    try {
+      await backend.gitPushTag(root, clean);
+      useUiStore.getState().pushToast("success", `Pushed tag '${clean}'`);
+      return true;
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Push tag failed: ${String(err)}`);
+      return false;
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  pushWithOptions: async (root, pushTags, force) => {
+    const label = force ? "Force Push" : "Push";
+    set({ busyAction: `Running Git ${label}...` });
+    try {
+      await backend.gitPush(root, pushTags, force);
+      await get().refreshStatus(root);
+      await get().refreshBranches(root);
+      await get().refreshTags(root);
+      await get().loadLog(root, true);
+      const tagSuffix =
+        pushTags === "all"
+          ? " (with all tags)"
+          : pushTags === "current"
+            ? " (with current branch tags)"
+            : "";
+      useUiStore.getState().pushToast("success", `Git ${label}${tagSuffix} completed`);
+      return true;
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Git ${label} failed: ${String(err)}`);
+      return false;
     } finally {
       set({ busyAction: null });
     }

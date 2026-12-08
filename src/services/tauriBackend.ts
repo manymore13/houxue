@@ -11,6 +11,7 @@ import type {
   FileNode,
   FsChangedEvent,
   GitDiffPayload,
+  GitPushPreview,
   GitStatusPayload,
   LargeFileInfo,
   LargeFileLinesPayload,
@@ -257,6 +258,41 @@ export const tauriBackend: BackendAdapter = {
 
   async gitRemoteOp(root, op) {
     return invoke<string>("git_remote_op", { root, op });
+  },
+
+  async gitCreateTag(root, name, target, message, force = false) {
+    await invoke("git_create_tag", {
+      root,
+      name,
+      target: target ?? null,
+      message: message ?? null,
+      force,
+    });
+  },
+
+  async gitDeleteTag(root, name, deleteRemote = false, remote) {
+    await invoke("git_delete_tag", {
+      root,
+      name,
+      deleteRemote,
+      remote: remote ?? null,
+    });
+  },
+
+  async gitPushTag(root, name, remote) {
+    return invoke<string>("git_push_tag", {
+      root,
+      name,
+      remote: remote ?? null,
+    });
+  },
+
+  async gitPushPreview(root) {
+    return invoke<GitPushPreview>("git_push_preview", { root });
+  },
+
+  async gitPush(root, pushTags, force) {
+    return invoke<string>("git_push", { root, pushTags, force });
   },
 
   async ptySpawn(shell, cwd, cols, rows) {

@@ -894,6 +894,80 @@ export const mockBackend: BackendAdapter = {
     return `git ${op} completed cleanly (mock)`;
   },
 
+  async gitCreateTag(_root, name, target, _message, force = false) {
+    const clean = name.trim();
+    if (!clean || /\s/.test(clean) || clean.startsWith("-")) {
+      throw new Error(`Tag 名称格式不合法: ${clean}`);
+    }
+    if (!force && tags.includes(clean)) {
+      throw new Error(`fatal: tag '${clean}' already exists`);
+    }
+    const existingIdx = tags.indexOf(clean);
+    if (existingIdx >= 0) tags.splice(existingIdx, 1);
+    tags.unshift(clean);
+
+    const tagBadge = `tag: ${clean}`;
+    commitLog = commitLog.map((c) => {
+      if (!c.refs) return c;
+      const parts = c.refs
+        .split(",")
+        .map((p) => p.trim())
+        .filter((p) => p && p !== tagBadge);
+      return { ...c, refs: parts.length > 0 ? parts.join(", ") : undefined };
+    });
+
+    const targetIdx = target
+      ? commitLog.findIndex((c) => c.hash === target || c.shortHash === target)
+      : 0;
+    const idx = targetIdx >= 0 ? targetIdx : 0;
+    if (commitLog[idx]) {
+      const cur = commitLog[idx].refs;
+      commitLog[idx] = {
+        ...commitLog[idx],
+        refs: cur ? `${cur}, ${tagBadge}` : tagBadge,
+      };
+    }
+  },
+
+  async gitDeleteTag(_root, name) {
+    const clean = name.trim();
+    const idx = tags.indexOf(clean);
+    if (idx < 0) {
+      throw new Error(`error: tag '${clean}' not found.`);
+    }
+    tags.splice(idx, 1);
+    const tagBadge = `tag: ${clean}`;
+    commitLog = commitLog.map((c) => {
+      if (!c.refs) return c;
+      const parts = c.refs
+        .split(",")
+        .map((p) => p.trim())
+        .filter((p) => p && p !== tagBadge);
+      return { ...c, refs: parts.length > 0 ? parts.join(", ") : undefined };
+    });
+  },
+
+  async gitPushTag(_root, name) {
+    return `Pushed tag ${name} (mock)`;
+  },
+
+  async gitPushPreview() {
+    return {
+      branch: currentBranch,
+      remote: "origin",
+      remoteBranch: currentBranch,
+      hasUpstream: true,
+      hasRemote: true,
+      commits: commitLog.slice(0, 2),
+      allTags: [...tags],
+      currentBranchTags: [...tags],
+    };
+  },
+
+  async gitPush(_root, pushTags, force) {
+    return `git push${force ? " --force-with-lease" : ""} (tags: ${pushTags}) completed cleanly (mock)`;
+  },
+
   async ptySpawn(shell, cwd) {
     const id = `mock-pty-${ptyCounter++}`;
     const banner =

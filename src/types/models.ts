@@ -164,6 +164,19 @@ export interface BranchInfo {
   behind?: number;
 }
 
+export type GitPushTagMode = "none" | "all" | "current";
+
+export interface GitPushPreview {
+  branch: string;
+  remote: string;
+  remoteBranch: string;
+  hasUpstream: boolean;
+  hasRemote: boolean;
+  commits: CommitEntry[];
+  allTags: string[];
+  currentBranchTags: string[];
+}
+
 export interface SearchMatchLine {
   line: number;
   column: number;

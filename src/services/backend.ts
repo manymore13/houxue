@@ -6,6 +6,8 @@ import type {
   FileNode,
   FsChangedEvent,
   GitDiffPayload,
+  GitPushPreview,
+  GitPushTagMode,
   GitStatusPayload,
   LargeFileInfo,
   LargeFileLinesPayload,
@@ -102,6 +104,22 @@ export interface BackendAdapter {
   gitCheckout: (root: string, branch: string) => Promise<void>;
   gitCreateBranch: (root: string, name: string) => Promise<void>;
   gitRemoteOp: (root: string, op: "fetch" | "pull" | "push") => Promise<string>;
+  gitCreateTag: (
+    root: string,
+    name: string,
+    target?: string,
+    message?: string,
+    force?: boolean,
+  ) => Promise<void>;
+  gitDeleteTag: (
+    root: string,
+    name: string,
+    deleteRemote?: boolean,
+    remote?: string,
+  ) => Promise<void>;
+  gitPushTag: (root: string, name: string, remote?: string) => Promise<string>;
+  gitPushPreview: (root: string) => Promise<GitPushPreview>;
+  gitPush: (root: string, pushTags: GitPushTagMode, force: boolean) => Promise<string>;
 
   ptySpawn: (shell: TerminalShell, cwd: string, cols: number, rows: number) => Promise<string>;
   ptyWrite: (ptyId: string, data: string) => Promise<void>;

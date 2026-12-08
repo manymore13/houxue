@@ -53,6 +53,12 @@ export interface ToastItem {
   message: string;
 }
 
+export interface GitNewTagTarget {
+  hash?: string;
+  shortHash?: string;
+  message?: string;
+}
+
 interface UiState {
   leftWidth: number;
   bottomHeight: number;
@@ -77,6 +83,9 @@ interface UiState {
   putLabelVisible: boolean;
   invalidateCachesVisible: boolean;
   aboutModalVisible: boolean;
+  gitPushModalOpen: boolean;
+  gitNewTagTarget: GitNewTagTarget | null;
+  gitDeleteTagName: string | null;
   commitFocusTrigger: number;
 
   // IDE Settings
@@ -121,6 +130,9 @@ interface UiState {
   setPutLabelVisible: (v: boolean) => void;
   setInvalidateCachesVisible: (v: boolean) => void;
   setAboutModalVisible: (v: boolean) => void;
+  setGitPushModalOpen: (v: boolean) => void;
+  setGitNewTagTarget: (target: GitNewTagTarget | null) => void;
+  setGitDeleteTagName: (name: string | null) => void;
   closeAllModals: () => void;
   updateSettings: (patch: Partial<IdeSettings>) => void;
   adjustUiFontSize: (delta: number) => void;
@@ -159,6 +171,9 @@ export const useUiStore = create<UiState>((set, get) => ({
   putLabelVisible: false,
   invalidateCachesVisible: false,
   aboutModalVisible: false,
+  gitPushModalOpen: false,
+  gitNewTagTarget: null,
+  gitDeleteTagName: null,
   commitFocusTrigger: 0,
   ...DEFAULT_IDE_SETTINGS,
 
@@ -258,6 +273,9 @@ export const useUiStore = create<UiState>((set, get) => ({
   setPutLabelVisible: (v) => set({ putLabelVisible: v }),
   setInvalidateCachesVisible: (v) => set({ invalidateCachesVisible: v }),
   setAboutModalVisible: (v) => set({ aboutModalVisible: v }),
+  setGitPushModalOpen: (v) => set({ gitPushModalOpen: v }),
+  setGitNewTagTarget: (target) => set({ gitNewTagTarget: target }),
+  setGitDeleteTagName: (name) => set({ gitDeleteTagName: name }),
   closeAllModals: () =>
     set({
       quickOpenVisible: false,
@@ -268,6 +286,9 @@ export const useUiStore = create<UiState>((set, get) => ({
       putLabelVisible: false,
       invalidateCachesVisible: false,
       aboutModalVisible: false,
+      gitPushModalOpen: false,
+      gitNewTagTarget: null,
+      gitDeleteTagName: null,
     }),
 
   updateSettings: (patch) =>

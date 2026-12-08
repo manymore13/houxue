@@ -81,6 +81,19 @@ pub struct BranchInfo {
     pub behind: u32,
 }
 
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPushPreview {
+    pub branch: String,
+    pub remote: String,
+    pub remote_branch: String,
+    pub has_upstream: bool,
+    pub has_remote: bool,
+    pub commits: Vec<CommitEntry>,
+    pub all_tags: Vec<String>,
+    pub current_branch_tags: Vec<String>,
+}
+
 async fn run_git(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new("git");
     cmd.env("GIT_OPTIONAL_LOCKS", "0")
@@ -868,6 +881,277 @@ pub async fn git_remote_op(root: String, op: String) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
 
+async fn resolve_default_remote(root: &str) -> Option<String> {
+    if let Ok(up) = run_git(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).await {
+        let up_str = String::from_utf8_lossy(&up).trim().to_string();
+        if let Some((remote, _)) = up_str.split_once('/') {
+            if !remote.is_empty() {
+                return Some(remote.to_string());
+            }
+        }
+    }
+    let bytes = run_git(root, &["remote"]).await.unwrap_or_default();
+    let raw = String::from_utf8_lossy(&bytes);
+    let remotes: Vec<&str> = raw.lines().map(str::trim).filter(|s| !s.is_empty()).collect();
+    if remotes.contains(&"origin") {
+        Some("origin".to_string())
+    } else {
+        remotes.first().map(|s| (*s).to_string())
+    }
+}
+
+async fn resolve_push_target(root: &str) -> (String, String, String, bool, bool) {
+    let branch = match run_git(root, &["symbolic-ref", "--short", "HEAD"]).await {
+        Ok(b) => String::from_utf8_lossy(&b).trim().to_string(),
+        Err(_) => String::new(),
+    };
+
+    if let Ok(up) = run_git(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).await {
+        let up_str = String::from_utf8_lossy(&up).trim().to_string();
+        if let Some((remote, remote_branch)) = up_str.split_once('/') {
+            if !remote.is_empty() && !remote_branch.is_empty() {
+                return (
+                    branch,
+                    remote.to_string(),
+                    remote_branch.to_string(),
+                    true,
+                    true,
+                );
+            }
+        }
+    }
+
+    let remote = resolve_default_remote(root).await.unwrap_or_default();
+    let has_remote = !remote.is_empty();
+    let remote_branch = branch.clone();
+    (branch, remote, remote_branch, false, has_remote)
+}
+
+#[tauri::command]
+pub async fn git_create_tag(
+    root: String,
+    name: String,
+    target: Option<String>,
+    message: Option<String>,
+    force: bool,
+) -> Result<(), String> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() || clean_name.starts_with('-') {
+        return Err("无效的 Tag 名称".to_string());
+    }
+    let ref_check = format!("refs/tags/{clean_name}");
+    run_git(&root, &["check-ref-format", ref_check.as_str()])
+        .await
+        .map_err(|_| format!("Tag 名称格式不合法: {clean_name}"))?;
+
+    let clean_target = target
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(t) = clean_target {
+        if t.starts_with('-') {
+            return Err("无效的目标提交".to_string());
+        }
+    }
+
+    let clean_msg = message
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let mut args: Vec<&str> = vec!["tag"];
+    if force {
+        args.push("-f");
+    }
+    if let Some(m) = clean_msg {
+        args.push("-a");
+        args.push("-m");
+        args.push(m);
+    }
+    args.push(clean_name);
+    if let Some(t) = clean_target {
+        args.push(t);
+    }
+
+    run_git(&root, &args).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn git_delete_tag(
+    root: String,
+    name: String,
+    delete_remote: bool,
+    remote: Option<String>,
+) -> Result<(), String> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() || clean_name.starts_with('-') {
+        return Err("无效的 Tag 名称".to_string());
+    }
+    run_git(&root, &["tag", "-d", clean_name]).await?;
+
+    if delete_remote {
+        let target_remote = match remote
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.starts_with('-'))
+        {
+            Some(r) => r.to_string(),
+            None => resolve_default_remote(&root)
+                .await
+                .ok_or_else(|| "当前仓库未配置远程仓库，无法删除远端 Tag".to_string())?,
+        };
+        let refspec = format!(":refs/tags/{clean_name}");
+        run_git(&root, &["push", target_remote.as_str(), refspec.as_str()]).await?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn git_push_tag(
+    root: String,
+    name: String,
+    remote: Option<String>,
+) -> Result<String, String> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() || clean_name.starts_with('-') {
+        return Err("无效的 Tag 名称".to_string());
+    }
+    let target_remote = match remote
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.starts_with('-'))
+    {
+        Some(r) => r.to_string(),
+        None => resolve_default_remote(&root)
+            .await
+            .ok_or_else(|| "当前仓库未配置远程仓库，无法推送 Tag".to_string())?,
+    };
+    let refspec = format!("refs/tags/{clean_name}");
+    let out = run_git(&root, &["push", target_remote.as_str(), refspec.as_str()]).await?;
+    Ok(String::from_utf8_lossy(&out).trim().to_string())
+}
+
+#[tauri::command]
+pub async fn git_push_preview(root: String) -> Result<GitPushPreview, String> {
+    let (branch, remote, remote_branch, has_upstream, has_remote) = resolve_push_target(&root).await;
+
+    let log_format = "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%D%x1f%ae%x1f%at%x1f%b%x1e";
+    let commits = if has_upstream {
+        match run_git(&root, &["log", "@{u}..HEAD", "--max-count=200", log_format]).await {
+            Ok(bytes) => parse_git_log_records(&String::from_utf8_lossy(&bytes)),
+            Err(_) => vec![],
+        }
+    } else if has_remote && !branch.is_empty() {
+        let remote_ref = format!("refs/remotes/{remote}/{branch}");
+        let range = if run_git(&root, &["rev-parse", "--verify", remote_ref.as_str()])
+            .await
+            .is_ok()
+        {
+            format!("{remote}/{branch}..HEAD")
+        } else {
+            "HEAD".to_string()
+        };
+        match run_git(&root, &["log", range.as_str(), "--max-count=200", log_format]).await {
+            Ok(bytes) => parse_git_log_records(&String::from_utf8_lossy(&bytes)),
+            Err(_) => vec![],
+        }
+    } else {
+        vec![]
+    };
+
+    let all_tags = git_tags(root.clone()).await.unwrap_or_default();
+    let current_branch_tags = match run_git(&root, &["tag", "--merged", "HEAD", "--sort=-creatordate"]).await {
+        Ok(bytes) => String::from_utf8_lossy(&bytes)
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect(),
+        Err(_) => vec![],
+    };
+
+    let display_branch = if branch.is_empty() {
+        "HEAD".to_string()
+    } else {
+        branch
+    };
+
+    Ok(GitPushPreview {
+        branch: display_branch,
+        remote,
+        remote_branch,
+        has_upstream,
+        has_remote,
+        commits,
+        all_tags,
+        current_branch_tags,
+    })
+}
+
+#[tauri::command]
+pub async fn git_push(root: String, push_tags: String, force: bool) -> Result<String, String> {
+    let (branch, remote, _remote_branch, has_upstream, has_remote) = resolve_push_target(&root).await;
+    if !has_remote {
+        return Err("当前仓库尚未配置远程仓库 (remote)".to_string());
+    }
+
+    let mut outputs: Vec<String> = Vec::new();
+
+    if !branch.is_empty() {
+        let mut branch_args: Vec<&str> = vec!["push"];
+        if force {
+            branch_args.push("--force-with-lease");
+        }
+        if !has_upstream {
+            branch_args.push("-u");
+            branch_args.push(remote.as_str());
+            branch_args.push(branch.as_str());
+        }
+        let out = run_git(&root, &branch_args).await?;
+        let text = String::from_utf8_lossy(&out).trim().to_string();
+        if !text.is_empty() {
+            outputs.push(text);
+        }
+    } else if push_tags == "none" {
+        return Err("当前处于游离 HEAD 状态，无法直接推送分支".to_string());
+    }
+
+    match push_tags.as_str() {
+        "all" => {
+            let out = run_git(&root, &["push", remote.as_str(), "--tags"]).await?;
+            let text = String::from_utf8_lossy(&out).trim().to_string();
+            if !text.is_empty() {
+                outputs.push(text);
+            }
+        }
+        "current" => {
+            let bytes = run_git(&root, &["tag", "--merged", "HEAD"]).await.unwrap_or_default();
+            let tag_refs: Vec<String> = String::from_utf8_lossy(&bytes)
+                .lines()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|t| format!("refs/tags/{t}"))
+                .collect();
+            if !tag_refs.is_empty() {
+                let mut tag_args: Vec<&str> = vec!["push", remote.as_str()];
+                for r in &tag_refs {
+                    tag_args.push(r.as_str());
+                }
+                let out = run_git(&root, &tag_args).await?;
+                let text = String::from_utf8_lossy(&out).trim().to_string();
+                if !text.is_empty() {
+                    outputs.push(text);
+                }
+            }
+        }
+        "none" => {}
+        other => return Err(format!("不支持的 push_tags 模式: {other}")),
+    }
+
+    Ok(outputs.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1040,5 +1324,140 @@ mod tests {
         assert!(bin_diff.new_text.is_empty());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn tag_crud_and_push_with_tags_against_bare_remote() {
+        let local_dir = make_temp_dir("tag-local");
+        let remote_dir = make_temp_dir("tag-remote");
+        let local = local_dir.to_string_lossy().to_string();
+        let remote = remote_dir.to_string_lossy().to_string();
+
+        // Init bare remote & local repo
+        run_git(&remote, &["init", "--bare"]).await.unwrap();
+        git_init(local.clone()).await.unwrap();
+        run_git(&local, &["config", "user.name", "Houxue Test"]).await.unwrap();
+        run_git(&local, &["config", "user.email", "test@houxue.dev"]).await.unwrap();
+        run_git(&local, &["remote", "add", "origin", remote.as_str()]).await.unwrap();
+
+        // Commit 1 on default branch
+        fs::write(local_dir.join("a.txt"), "hello\n").unwrap();
+        git_stage(local.clone(), vec!["a.txt".to_string()]).await.unwrap();
+        git_commit(local.clone(), "feat: initial".to_string(), false).await.unwrap();
+        let log1 = git_log(local.clone(), 0, 10, None, None).await.unwrap();
+        let c1_hash = log1[0].hash.clone();
+
+        let default_branch = String::from_utf8_lossy(
+            &run_git(&local, &["symbolic-ref", "--short", "HEAD"]).await.unwrap(),
+        )
+        .trim()
+        .to_string();
+
+        // Create a side branch with its own commit & tag (not merged into default branch)
+        git_create_branch(local.clone(), "feature/side".to_string()).await.unwrap();
+        fs::write(local_dir.join("side.txt"), "side\n").unwrap();
+        git_stage(local.clone(), vec!["side.txt".to_string()]).await.unwrap();
+        git_commit(local.clone(), "feat: side".to_string(), false).await.unwrap();
+        git_create_tag(
+            local.clone(),
+            "v-side".to_string(),
+            None,
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+
+        // Switch back to default branch & add commit 2
+        git_checkout(local.clone(), default_branch.clone()).await.unwrap();
+        fs::write(local_dir.join("b.txt"), "world\n").unwrap();
+        git_stage(local.clone(), vec!["b.txt".to_string()]).await.unwrap();
+        git_commit(local.clone(), "feat: second".to_string(), false).await.unwrap();
+
+        // Create lightweight tag on c1 and annotated tag on HEAD
+        git_create_tag(
+            local.clone(),
+            "v1.0.0-light".to_string(),
+            Some(c1_hash.clone()),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+        git_create_tag(
+            local.clone(),
+            "v1.0.0-ann".to_string(),
+            None,
+            Some("Release 1.0.0".to_string()),
+            false,
+        )
+        .await
+        .unwrap();
+
+        // Duplicate tag without force must fail; with force must succeed
+        assert!(
+            git_create_tag(local.clone(), "v1.0.0-light".to_string(), None, None, false)
+                .await
+                .is_err()
+        );
+        git_create_tag(local.clone(), "v1.0.0-light".to_string(), None, None, true)
+            .await
+            .unwrap();
+
+        // Invalid tag name must fail
+        assert!(
+            git_create_tag(local.clone(), "bad tag name".to_string(), None, None, false)
+                .await
+                .is_err()
+        );
+
+        // Push preview checks
+        let preview = git_push_preview(local.clone()).await.unwrap();
+        assert_eq!(preview.branch, default_branch);
+        assert_eq!(preview.remote, "origin");
+        assert!(preview.has_remote);
+        assert!(!preview.has_upstream);
+        assert_eq!(preview.commits.len(), 2);
+        assert!(preview.all_tags.contains(&"v-side".to_string()));
+        assert!(preview.all_tags.contains(&"v1.0.0-light".to_string()));
+        assert!(preview.all_tags.contains(&"v1.0.0-ann".to_string()));
+        assert!(preview.current_branch_tags.contains(&"v1.0.0-light".to_string()));
+        assert!(preview.current_branch_tags.contains(&"v1.0.0-ann".to_string()));
+        assert!(!preview.current_branch_tags.contains(&"v-side".to_string()));
+
+        // Push with push_tags = "current": should push branch + both lightweight & annotated tags on current branch, NOT v-side
+        git_push(local.clone(), "current".to_string(), false).await.unwrap();
+        let remote_tags_1 = git_tags(remote.clone()).await.unwrap();
+        assert!(remote_tags_1.contains(&"v1.0.0-light".to_string()));
+        assert!(remote_tags_1.contains(&"v1.0.0-ann".to_string()));
+        assert!(!remote_tags_1.contains(&"v-side".to_string()));
+
+        // Now push with push_tags = "all" (0 outgoing commits, should still push v-side!)
+        let preview_after = git_push_preview(local.clone()).await.unwrap();
+        assert!(preview_after.has_upstream);
+        assert_eq!(preview_after.commits.len(), 0);
+        git_push(local.clone(), "all".to_string(), false).await.unwrap();
+        let remote_tags_2 = git_tags(remote.clone()).await.unwrap();
+        assert!(remote_tags_2.contains(&"v-side".to_string()));
+
+        // Single tag push
+        git_create_tag(local.clone(), "v1.0.1".to_string(), None, None, false)
+            .await
+            .unwrap();
+        git_push_tag(local.clone(), "v1.0.1".to_string(), None)
+            .await
+            .unwrap();
+        let remote_tags_3 = git_tags(remote.clone()).await.unwrap();
+        assert!(remote_tags_3.contains(&"v1.0.1".to_string()));
+
+        // Delete local + remote tag
+        git_delete_tag(local.clone(), "v1.0.1".to_string(), true, None)
+            .await
+            .unwrap();
+        assert!(!git_tags(local.clone()).await.unwrap().contains(&"v1.0.1".to_string()));
+        assert!(!git_tags(remote.clone()).await.unwrap().contains(&"v1.0.1".to_string()));
+
+        let _ = fs::remove_dir_all(&local_dir);
+        let _ = fs::remove_dir_all(&remote_dir);
     }
 }
