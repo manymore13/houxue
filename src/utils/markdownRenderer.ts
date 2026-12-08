@@ -46,7 +46,7 @@ function escapeHtml(str: string): string {
 
 function createMarkdownInstance(docPath: string): MarkdownIt {
   const md: MarkdownIt = new MarkdownIt({
-    html: false,
+    html: true,
     linkify: true,
     typographer: true,
     breaks: false,
@@ -190,10 +190,90 @@ export async function renderMarkdownDocument(
   }
 
   return {
-    html: md.render(processed),
+    html: sanitizeAndResolveHtml(md.render(processed), docPath),
     hasMath,
     hasMermaid,
   };
+}
+
+const BLOCKED_TAGS = new Set([
+  "script",
+  "iframe",
+  "object",
+  "embed",
+  "applet",
+  "base",
+  "meta",
+  "link",
+  "form",
+  "style",
+]);
+
+const URL_ATTRS = new Set([
+  "href",
+  "src",
+  "xlink:href",
+  "action",
+  "formaction",
+  "poster",
+]);
+
+const MEDIA_SRC_TAGS = new Set(["img", "video", "audio", "source"]);
+
+function isDangerousUrl(value: string): boolean {
+  const normalized = value.replace(/[\u0000-\u0020]+/g, "").toLowerCase();
+  return (
+    normalized.startsWith("javascript:") ||
+    normalized.startsWith("vbscript:") ||
+    normalized.startsWith("data:text/html")
+  );
+}
+
+function sanitizeAndResolveHtml(rawHtml: string, docPath: string): string {
+  if (typeof DOMParser === "undefined") {
+    return rawHtml;
+  }
+
+  const doc = new DOMParser().parseFromString(rawHtml, "text/html");
+  const elements = Array.from(doc.body.querySelectorAll("*"));
+
+  for (const el of elements) {
+    const tag = el.tagName.toLowerCase();
+    if (BLOCKED_TAGS.has(tag)) {
+      el.remove();
+      continue;
+    }
+
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith("on")) {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+
+      if (URL_ATTRS.has(name)) {
+        if (isDangerousUrl(attr.value)) {
+          el.removeAttribute(attr.name);
+          continue;
+        }
+        if (
+          name === "src" &&
+          MEDIA_SRC_TAGS.has(tag) &&
+          attr.value &&
+          !/^(https?:|data:|asset:|blob:|#|mailto:)/i.test(attr.value)
+        ) {
+          el.setAttribute("src", backend.resolveAssetUrl(docPath, attr.value));
+        }
+      } else if (name === "style") {
+        const lowerStyle = attr.value.toLowerCase();
+        if (lowerStyle.includes("expression(") || lowerStyle.includes("javascript:")) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    }
+  }
+
+  return doc.body.innerHTML;
 }
 
 export async function hydrateMermaidBlocks(container: HTMLElement): Promise<void> {

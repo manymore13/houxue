@@ -496,10 +496,10 @@ body.window-blurred .titlebar-title {
   margin: 1.4em 0;
 }
 .md-preview img {
+  display: inline-block;
   max-width: 100%;
-  border-radius: 2px;
-  border: 1px solid #E0E0E0;
-  margin: 0.6em 0;
+  height: auto;
+  vertical-align: middle;
 }
 .md-preview .mermaid-block {
   margin: 1em 0;
@@ -843,9 +843,6 @@ html[data-theme="darcula"] .md-preview td {
 }
 html[data-theme="darcula"] .md-preview hr {
   border-top-color: #4B4D4F;
-}
-html[data-theme="darcula"] .md-preview img {
-  border-color: #4B4D4F;
 }
 html[data-theme="darcula"] .md-preview .mermaid-block {
   background-color: #313335;
