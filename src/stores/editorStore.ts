@@ -95,8 +95,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
 
     if (existing) {
-      // If buffer was evicted by LRU, reload from disk
-      if (!existing.isBinary && !existing.isImage && existing.content === "" && existing.size > 0) {
+      // If buffer was evicted by LRU, reload from disk (skip virtual streaming tabs)
+      if (
+        !existing.isVirtual &&
+        !existing.isBinary &&
+        !existing.isImage &&
+        existing.content === "" &&
+        existing.size > 0
+      ) {
         try {
           const payload = await backend.readFile(existing.path);
           set((s) => ({
@@ -145,17 +151,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       savedContent: payload.content,
       isDirty: false,
       isLarge: payload.isLarge,
+      isVirtual: !!payload.isVirtual,
       isBinary: payload.isBinary,
       isImage: payload.isImage,
       imageDataUrl: payload.imageDataUrl,
       size: payload.size,
       eol: payload.eol,
-      isReadOnly: false,
+      isReadOnly: !!payload.isVirtual,
       cursorLine: jumpLine ?? 1,
       cursorCol: 1,
     };
 
-    if (!tab.isBinary && !tab.isImage) {
+    // Never store >2MB or virtual files in in-memory Local History snapshots
+    if (!tab.isBinary && !tab.isImage && !tab.isLarge && !tab.isVirtual) {
       useLocalHistoryStore.getState().recordSnapshot(tab.path, tab.content, "open");
     }
 
@@ -183,7 +191,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }
     const target = get().tabs.find((t) => t.path === path);
     if (!target) return;
-    if (!target.isBinary && !target.isImage && target.content === "" && target.size > 0) {
+    if (
+      !target.isVirtual &&
+      !target.isBinary &&
+      !target.isImage &&
+      target.content === "" &&
+      target.size > 0
+    ) {
       try {
         const payload = await backend.readFile(target.path);
         set((s) => ({
@@ -206,6 +220,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const { tabs, activeTabPath } = get();
     const idx = tabs.findIndex((t) => t.path === path);
     if (idx < 0) return;
+    if (tabs[idx].isVirtual) {
+      void backend.largeFileClose(path);
+    }
     const nextTabs = tabs.filter((t) => t.path !== path);
     let nextActive = activeTabPath;
     if (activeTabPath === path) {
@@ -220,8 +237,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   closeOtherTabs: async (keepPath) => {
     await get().saveAllDirty();
-    const keep = get().tabs.find((t) => t.path === keepPath);
+    const all = get().tabs;
+    const keep = all.find((t) => t.path === keepPath);
     if (!keep) return;
+    for (const t of all) {
+      if (t.path !== keepPath && t.isVirtual) {
+        void backend.largeFileClose(t.path);
+      }
+    }
     set({ tabs: [keep], activeTabPath: keep.path, lruOrder: [keep.path] });
   },
 
@@ -230,6 +253,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const { tabs, activeTabPath } = get();
     const idx = tabs.findIndex((t) => t.path === path);
     if (idx < 0) return;
+    for (let i = idx + 1; i < tabs.length; i++) {
+      if (tabs[i].isVirtual) void backend.largeFileClose(tabs[i].path);
+    }
     const nextTabs = tabs.slice(0, idx + 1);
     const activeStill = nextTabs.some((t) => t.path === activeTabPath);
     set({
@@ -240,6 +266,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   closeAllTabs: async () => {
     await get().saveAllDirty();
+    for (const t of get().tabs) {
+      if (t.isVirtual) void backend.largeFileClose(t.path);
+    }
     set({ tabs: [], activeTabPath: null, lruOrder: [] });
   },
 
@@ -271,11 +300,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   saveTab: async (path) => {
     const tab = get().tabs.find((t) => t.path === path);
-    if (!tab || !tab.isDirty || tab.isBinary || tab.isImage || tab.isReadOnly) return;
+    if (!tab || !tab.isDirty || tab.isBinary || tab.isImage || tab.isVirtual || tab.isReadOnly) return;
     try {
       await backend.writeFile(tab.path, tab.content);
       const savedAt = nowTimeStr();
-      useLocalHistoryStore.getState().recordSnapshot(tab.path, tab.content, "save");
+      if (!tab.isLarge) {
+        useLocalHistoryStore.getState().recordSnapshot(tab.path, tab.content, "save");
+      }
       set((s) => ({
         tabs: s.tabs.map((t) =>
           t.path === path
@@ -310,7 +341,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const lowerSet = new Set(changedPaths.map((p) => p.replace(/\//g, "\\").toLowerCase()));
     const tabs = get().tabs;
     for (const t of tabs) {
-      if (lowerSet.has(t.path.toLowerCase()) && !t.isDirty) {
+      if (lowerSet.has(t.path.toLowerCase()) && !t.isDirty && !t.isVirtual) {
         try {
           const payload = await backend.readFile(t.path);
           set((s) => ({
@@ -366,7 +397,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   toggleReadOnly: (path) => {
     const tab = get().tabs.find((t) => t.path === path);
-    if (!tab || tab.isBinary || tab.isImage) return;
+    if (!tab || tab.isBinary || tab.isImage || tab.isVirtual) return;
     const nextRo = !tab.isReadOnly;
     set((s) => ({
       tabs: s.tabs.map((t) => (t.path === path ? { ...t, isReadOnly: nextRo } : t)),
@@ -515,7 +546,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({ jumpRequest: { path, line, token: Date.now() } });
   },
 
-  clearTabs: () => set({ tabs: [], activeTabPath: null, lruOrder: [] }),
+  clearTabs: () => {
+    for (const t of get().tabs) {
+      if (t.isVirtual) void backend.largeFileClose(t.path);
+    }
+    set({ tabs: [], activeTabPath: null, lruOrder: [] });
+  },
 }));
 
 if (import.meta.hot) {

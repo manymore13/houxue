@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
   ChevronDown,
@@ -12,6 +12,8 @@ import {
   Copy,
   FolderOpen,
   RefreshCw,
+  Search,
+  X,
 } from "lucide-react";
 import type { FileNode, GitFileStatusKind } from "../../types/models";
 import { backend } from "../../services/backend";
@@ -36,6 +38,49 @@ interface InlineEditState {
   parentDir: string;
   targetPath?: string;
   value: string;
+}
+
+type FlatTreeRow =
+  | {
+      kind: "root";
+      path: string;
+      depth: number;
+      isDir: true;
+      parentDir: null;
+      node: null;
+    }
+  | {
+      kind: "node";
+      path: string;
+      depth: number;
+      isDir: boolean;
+      parentDir: string;
+      node: FileNode;
+    }
+  | {
+      kind: "inline-new";
+      path: string;
+      depth: number;
+      parentDir: string;
+      mode: "new-file" | "new-dir";
+    };
+
+const ROW_HEIGHT = 22;
+const OVERSCAN_ROWS = 16;
+
+function renderHighlightedName(name: string, query: string): React.ReactNode {
+  if (!query) return name;
+  const idx = name.toLowerCase().indexOf(query.toLowerCase());
+  if (idx < 0) return name;
+  return (
+    <>
+      {name.slice(0, idx)}
+      <mark className="bg-[#FFE58F] text-[#000000] rounded-[1px]">
+        {name.slice(idx, idx + query.length)}
+      </mark>
+      {name.slice(idx + query.length)}
+    </>
+  );
 }
 
 export function ProjectTree() {
@@ -66,16 +111,132 @@ export function ProjectTree() {
 
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<FileNode | null>(null);
+  const [speedSearch, setSpeedSearch] = useState("");
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(500);
+
   const treeScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onEscape = () => {
       setInlineEdit(null);
       setDeleteConfirm(null);
+      setSpeedSearch("");
     };
     window.addEventListener("ider:escape", onEscape);
     return () => window.removeEventListener("ider:escape", onEscape);
   }, []);
+
+  // Measure scroll viewport height for virtualization
+  useEffect(() => {
+    const el = treeScrollRef.current;
+    if (!el) return;
+    const update = () => setViewportHeight(el.clientHeight || 500);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const statusByRel = useMemo(() => {
+    const map = new Map<string, { status: GitFileStatusKind; untracked?: boolean }>();
+    for (const f of staged) {
+      map.set(f.path.replace(/\\/g, "/"), { status: f.status, untracked: false });
+    }
+    for (const f of unstaged) {
+      map.set(f.path.replace(/\\/g, "/"), { status: f.status, untracked: f.untracked });
+    }
+    return map;
+  }, [staged, unstaged]);
+
+  // Flatten visible tree rows for O(1) virtualized rendering & keyboard navigation
+  const flatRows = useMemo<FlatTreeRow[]>(() => {
+    if (!rootPath) return [];
+    const rows: FlatTreeRow[] = [
+      { kind: "root", path: rootPath, depth: 0, isDir: true, parentDir: null, node: null },
+    ];
+
+    const walk = (dirPath: string, depth: number) => {
+      if (!expandedDirs[dirPath]) return;
+      if (
+        inlineEdit &&
+        (inlineEdit.mode === "new-file" || inlineEdit.mode === "new-dir") &&
+        inlineEdit.parentDir.toLowerCase() === dirPath.toLowerCase()
+      ) {
+        rows.push({
+          kind: "inline-new",
+          path: `__inline_new__:${dirPath}`,
+          depth,
+          parentDir: dirPath,
+          mode: inlineEdit.mode,
+        });
+      }
+      const children = dirChildren[dirPath] ?? [];
+      for (const child of children) {
+        rows.push({
+          kind: "node",
+          path: child.path,
+          depth,
+          isDir: child.isDir,
+          parentDir: dirPath,
+          node: child,
+        });
+        if (child.isDir && expandedDirs[child.path]) {
+          walk(child.path, depth + 1);
+        }
+      }
+    };
+
+    walk(rootPath, 1);
+    return rows;
+  }, [rootPath, expandedDirs, dirChildren, inlineEdit]);
+
+  // Speed search matching row indices
+  const speedMatches = useMemo(() => {
+    const q = speedSearch.trim().toLowerCase();
+    if (!q) return [];
+    const matched: number[] = [];
+    flatRows.forEach((row, idx) => {
+      if (row.kind === "node" && row.node.name.toLowerCase().includes(q)) {
+        matched.push(idx);
+      } else if (row.kind === "root" && projectName.toLowerCase().includes(q)) {
+        matched.push(idx);
+      }
+    });
+    return matched;
+  }, [flatRows, speedSearch, projectName]);
+
+  const scrollToRowIndex = (idx: number) => {
+    const el = treeScrollRef.current;
+    if (!el || idx < 0) return;
+    const rowTop = idx * ROW_HEIGHT;
+    const rowBottom = rowTop + ROW_HEIGHT;
+    if (rowTop < el.scrollTop) {
+      el.scrollTop = rowTop;
+      setScrollTop(rowTop);
+    } else if (rowBottom > el.scrollTop + el.clientHeight) {
+      const next = Math.max(0, rowBottom - el.clientHeight);
+      el.scrollTop = next;
+      setScrollTop(next);
+    }
+  };
+
+  const selectAndScrollTo = (path: string) => {
+    setSelectedPath(path);
+    const idx = flatRows.findIndex(
+      (r) => r.kind !== "inline-new" && r.path.toLowerCase() === path.toLowerCase(),
+    );
+    if (idx >= 0) scrollToRowIndex(idx);
+  };
+
+  // Scroll selected path into view when revealPathInTree updates selectedPath
+  useEffect(() => {
+    if (!selectedPath) return;
+    const idx = flatRows.findIndex(
+      (r) => r.kind !== "inline-new" && r.path.toLowerCase() === selectedPath.toLowerCase(),
+    );
+    if (idx >= 0) scrollToRowIndex(idx);
+  }, [selectedPath, flatRows]);
 
   const showTreeContextMenu = (x: number, y: number, node: FileNode | null) => {
     if (!rootPath) return;
@@ -192,14 +353,6 @@ export function ProjectTree() {
     openContextMenu(x, y, items);
   };
 
-  const statusByRel = new Map<string, { status: GitFileStatusKind; untracked?: boolean }>();
-  for (const f of staged) {
-    statusByRel.set(f.path.replace(/\\/g, "/"), { status: f.status, untracked: false });
-  }
-  for (const f of unstaged) {
-    statusByRel.set(f.path.replace(/\\/g, "/"), { status: f.status, untracked: f.untracked });
-  }
-
   const submitInlineEdit = async () => {
     if (!inlineEdit || !rootPath) return;
     const trimmed = inlineEdit.value.trim();
@@ -246,47 +399,21 @@ export function ProjectTree() {
     }
   };
 
-  const collectVisibleItems = (): Array<{
-    path: string;
-    isDir: boolean;
-    parentDir: string | null;
-    node: FileNode | null;
-  }> => {
-    if (!rootPath) return [];
-    const items: Array<{
-      path: string;
-      isDir: boolean;
-      parentDir: string | null;
-      node: FileNode | null;
-    }> = [{ path: rootPath, isDir: true, parentDir: null, node: null }];
-
-    const walk = (dirPath: string) => {
-      if (!expandedDirs[dirPath]) return;
-      const children = dirChildren[dirPath] ?? [];
-      for (const child of children) {
-        items.push({ path: child.path, isDir: child.isDir, parentDir: dirPath, node: child });
-        if (child.isDir && expandedDirs[child.path]) {
-          walk(child.path);
-        }
+  const jumpToSpeedMatch = (nextQuery: string) => {
+    const q = nextQuery.trim().toLowerCase();
+    if (!q) return;
+    const foundIdx = flatRows.findIndex(
+      (r) =>
+        (r.kind === "node" && r.node.name.toLowerCase().includes(q)) ||
+        (r.kind === "root" && projectName.toLowerCase().includes(q)),
+    );
+    if (foundIdx >= 0) {
+      const row = flatRows[foundIdx];
+      if (row.kind !== "inline-new") {
+        setSelectedPath(row.path);
+        scrollToRowIndex(foundIdx);
       }
-    };
-    walk(rootPath);
-    return items;
-  };
-
-  const selectAndScrollTo = (path: string) => {
-    setSelectedPath(path);
-    requestAnimationFrame(() => {
-      const container = treeScrollRef.current;
-      if (!container) return;
-      const rows = container.querySelectorAll<HTMLElement>("[data-tree-path]");
-      for (const row of rows) {
-        if (row.dataset.treePath?.toLowerCase() === path.toLowerCase()) {
-          row.scrollIntoView({ block: "nearest" });
-          break;
-        }
-      }
-    });
+    }
   };
 
   const handleTreeKeyDown = (e: React.KeyboardEvent) => {
@@ -302,34 +429,82 @@ export function ProjectTree() {
     }
     if (!rootPath || inlineEdit) return;
 
-    const visible = collectVisibleItems();
-    if (visible.length === 0) return;
+    // Speed Search typing (IntelliJ style: focus tree and type to locate)
+    if (speedSearch && e.key === "Escape") {
+      e.preventDefault();
+      setSpeedSearch("");
+      return;
+    }
+    if (speedSearch && e.key === "Backspace") {
+      e.preventDefault();
+      const next = speedSearch.slice(0, -1);
+      setSpeedSearch(next);
+      jumpToSpeedMatch(next);
+      return;
+    }
+    if (
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      e.key.length === 1 &&
+      /[a-zA-Z0-9._\-\u4e00-\u9fa5]/.test(e.key)
+    ) {
+      e.preventDefault();
+      const next = speedSearch + e.key;
+      setSpeedSearch(next);
+      jumpToSpeedMatch(next);
+      return;
+    }
+
+    const navigable = flatRows.filter(
+      (r): r is Exclude<FlatTreeRow, { kind: "inline-new" }> => r.kind !== "inline-new",
+    );
+    if (navigable.length === 0) return;
 
     const currentIdx = selectedPath
-      ? visible.findIndex((it) => it.path.toLowerCase() === selectedPath.toLowerCase())
+      ? navigable.findIndex((it) => it.path.toLowerCase() === selectedPath.toLowerCase())
       : -1;
-    const current = currentIdx >= 0 ? visible[currentIdx] : visible[0];
+    const current = currentIdx >= 0 ? navigable[currentIdx] : navigable[0];
+
+    // If speed search is active, Up/Down cycles through matching nodes
+    if (speedSearch && speedMatches.length > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      const curFlatIdx = flatRows.findIndex(
+        (r) => r.kind !== "inline-new" && r.path.toLowerCase() === (selectedPath ?? "").toLowerCase(),
+      );
+      const posInMatches = speedMatches.indexOf(curFlatIdx);
+      const nextPos =
+        e.key === "ArrowDown"
+          ? (posInMatches + 1) % speedMatches.length
+          : (posInMatches - 1 + speedMatches.length) % speedMatches.length;
+      const targetRow = flatRows[speedMatches[nextPos]];
+      if (targetRow && targetRow.kind !== "inline-new") {
+        setSelectedPath(targetRow.path);
+        scrollToRowIndex(speedMatches[nextPos]);
+      }
+      return;
+    }
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      const next = visible[Math.min(visible.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)];
+      const next = navigable[Math.min(navigable.length - 1, currentIdx < 0 ? 0 : currentIdx + 1)];
       if (next) selectAndScrollTo(next.path);
       return;
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      const prev = visible[Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1)];
+      const prev = navigable[Math.max(0, currentIdx <= 0 ? 0 : currentIdx - 1)];
       if (prev) selectAndScrollTo(prev.path);
       return;
     }
     if (e.key === "Home") {
       e.preventDefault();
-      selectAndScrollTo(visible[0].path);
+      selectAndScrollTo(navigable[0].path);
       return;
     }
     if (e.key === "End") {
       e.preventDefault();
-      selectAndScrollTo(visible[visible.length - 1].path);
+      selectAndScrollTo(navigable[navigable.length - 1].path);
       return;
     }
     if (e.key === "ArrowRight") {
@@ -355,6 +530,7 @@ export function ProjectTree() {
     }
     if (e.key === "Enter") {
       e.preventDefault();
+      setSpeedSearch("");
       if (current.isDir) {
         void toggleDir(current.path);
       } else {
@@ -375,118 +551,20 @@ export function ProjectTree() {
     }
   };
 
-  const renderNodes = (dirPath: string, depth: number): React.ReactNode => {
-    const nodes = dirChildren[dirPath] ?? [];
-    return (
-      <>
-        {inlineEdit &&
-          (inlineEdit.mode === "new-file" || inlineEdit.mode === "new-dir") &&
-          inlineEdit.parentDir.toLowerCase() === dirPath.toLowerCase() && (
-            <div
-              style={{ paddingLeft: `${depth * 14 + 10}px` }}
-              className="h-[22px] flex items-center gap-1.5 pr-2"
-            >
-              <FileTypeIcon
-                name={inlineEdit.value || "new"}
-                isDir={inlineEdit.mode === "new-dir"}
-                size={15}
-              />
-              <input
-                autoFocus
-                value={inlineEdit.value}
-                onChange={(e) => setInlineEdit({ ...inlineEdit, value: e.target.value })}
-                onBlur={() => void submitInlineEdit()}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void submitInlineEdit();
-                  if (e.key === "Escape") setInlineEdit(null);
-                }}
-                placeholder={inlineEdit.mode === "new-dir" ? "New folder..." : "New file..."}
-                className="flex-1 min-w-0 h-[18px] px-1 text-[12px] bg-white border border-[#4F9EE3] rounded-[2px] focus:outline-none"
-              />
-            </div>
-          )}
-
-        {nodes.map((node) => {
-          const isExpanded = !!expandedDirs[node.path];
-          const isSelected = selectedPath?.toLowerCase() === node.path.toLowerCase();
-          const isRenaming =
-            inlineEdit?.mode === "rename" &&
-            inlineEdit.targetPath?.toLowerCase() === node.path.toLowerCase();
-          const gitInfo = statusByRel.get(node.relativePath.replace(/\\/g, "/"));
-          const isIgnored = node.isDir && isIgnoredDirName(node.name);
-
-          return (
-            <div key={node.path}>
-              <div
-                data-tree-path={node.path}
-                style={{ paddingLeft: `${depth * 14 + 6}px` }}
-                onClick={() => {
-                  setSelectedPath(node.path);
-                  if (node.isDir) {
-                    void toggleDir(node.path);
-                  } else {
-                    void openFile(node.path, rootPath);
-                  }
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setSelectedPath(node.path);
-                  showTreeContextMenu(e.clientX, e.clientY, node);
-                }}
-                className={`idea-tree-row h-[22px] flex items-center gap-1 pr-2 cursor-pointer text-[12px] ${
-                  isSelected ? "selected" : "hover:bg-[#EDF5FC]"
-                }`}
-              >
-                <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-[#6E6E6E]">
-                  {node.isDir ? (
-                    isExpanded ? (
-                      <ChevronDown size={12} strokeWidth={1.6} />
-                    ) : (
-                      <ChevronRight size={12} strokeWidth={1.6} />
-                    )
-                  ) : null}
-                </span>
-
-                <FileTypeIcon name={node.name} isDir={node.isDir} isOpen={isExpanded} size={15} />
-
-                {isRenaming ? (
-                  <input
-                    autoFocus
-                    value={inlineEdit.value}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => setInlineEdit({ ...inlineEdit, value: e.target.value })}
-                    onBlur={() => void submitInlineEdit()}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void submitInlineEdit();
-                      if (e.key === "Escape") setInlineEdit(null);
-                    }}
-                    className="flex-1 min-w-0 h-[18px] px-1 text-[12px] bg-white text-[#000000] border border-[#4F9EE3] rounded-[2px] focus:outline-none"
-                  />
-                ) : (
-                  <span
-                    className={`truncate flex-1 ${gitStatusTextClass(gitInfo?.status, {
-                      untracked: gitInfo?.untracked,
-                      isIgnored,
-                    })}`}
-                  >
-                    {node.name}
-                  </span>
-                )}
-              </div>
-              {node.isDir && isExpanded && renderNodes(node.path, depth + 1)}
-            </div>
-          );
-        })}
-      </>
-    );
-  };
+  // Virtualized slice computation
+  const totalHeight = flatRows.length * ROW_HEIGHT;
+  const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN_ROWS);
+  const endIdx = Math.min(
+    flatRows.length,
+    Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN_ROWS,
+  );
+  const visibleRows = flatRows.slice(startIdx, endIdx);
 
   return (
     <div
       tabIndex={0}
       onKeyDown={handleTreeKeyDown}
-      className="idea-tree h-full flex flex-col bg-[#FFFFFF] focus:outline-none select-none"
+      className="idea-tree h-full flex flex-col bg-[#FFFFFF] focus:outline-none select-none relative"
     >
       {/* 顶部栏 Project ▾ + 经典 IntelliJ 操作图标 */}
       <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
@@ -553,9 +631,29 @@ export function ProjectTree() {
         </div>
       </div>
 
-      {/* 树内容区 */}
+      {/* IntelliJ Speed Search 悬浮条（聚焦树直接打字即触发） */}
+      {speedSearch && (
+        <div className="px-2 py-1 bg-[#FFFBEB] border-b border-[#FDE68A] flex items-center gap-1.5 text-[11px] shrink-0">
+          <Search size={11} className="text-[#92400E] shrink-0" />
+          <span className="font-mono text-[#000000] truncate flex-1">{speedSearch}</span>
+          <span className="text-[10px] text-[#92400E] font-mono shrink-0">
+            {speedMatches.length} {speedMatches.length === 1 ? "hit" : "hits"}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSpeedSearch("")}
+            className="p-0.5 rounded hover:bg-black/10 text-[#92400E]"
+            title="Clear Speed Search (Esc)"
+          >
+            <X size={11} />
+          </button>
+        </div>
+      )}
+
+      {/* 虚拟化树内容区 */}
       <div
         ref={treeScrollRef}
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         className="idea-tool-surface flex-1 overflow-y-auto overflow-x-hidden py-0.5 bg-[#FFFFFF]"
       >
         {!rootPath ? (
@@ -575,36 +673,164 @@ export function ProjectTree() {
             </button>
           </div>
         ) : (
-          <div>
+          <div style={{ height: `${totalHeight}px`, position: "relative" }}>
             <div
-              data-tree-path={rootPath}
-              onClick={() => {
-                setSelectedPath(rootPath);
-                void toggleDir(rootPath);
+              style={{
+                position: "absolute",
+                top: `${startIdx * ROW_HEIGHT}px`,
+                left: 0,
+                right: 0,
               }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setSelectedPath(rootPath);
-                showTreeContextMenu(e.clientX, e.clientY, null);
-              }}
-              className={`idea-tree-row h-[22px] px-1.5 flex items-center gap-1 cursor-pointer text-[12px] ${
-                selectedPath === rootPath ? "selected" : "hover:bg-[#EDF5FC]"
-              }`}
             >
-              <span className="w-3.5 h-3.5 flex items-center justify-center text-[#6E6E6E]">
-                {expandedDirs[rootPath] ? (
-                  <ChevronDown size={12} strokeWidth={1.6} />
-                ) : (
-                  <ChevronRight size={12} strokeWidth={1.6} />
-                )}
-              </span>
-              <FileTypeIcon name={projectName} isDir isOpen={!!expandedDirs[rootPath]} size={15} />
-              <span className="font-semibold text-[#000000] truncate">{projectName}</span>
-              <span className="text-[11px] text-[#787878] truncate ml-1">{rootPath}</span>
-            </div>
+              {visibleRows.map((row) => {
+                if (row.kind === "inline-new" && inlineEdit) {
+                  return (
+                    <div
+                      key={row.path}
+                      style={{
+                        height: `${ROW_HEIGHT}px`,
+                        paddingLeft: `${row.depth * 14 + 10}px`,
+                      }}
+                      className="flex items-center gap-1.5 pr-2"
+                    >
+                      <FileTypeIcon
+                        name={inlineEdit.value || "new"}
+                        isDir={row.mode === "new-dir"}
+                        size={15}
+                      />
+                      <input
+                        autoFocus
+                        value={inlineEdit.value}
+                        onChange={(e) => setInlineEdit({ ...inlineEdit, value: e.target.value })}
+                        onBlur={() => void submitInlineEdit()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void submitInlineEdit();
+                          if (e.key === "Escape") setInlineEdit(null);
+                        }}
+                        placeholder={row.mode === "new-dir" ? "New folder..." : "New file..."}
+                        className="flex-1 min-w-0 h-[18px] px-1 text-[12px] bg-white border border-[#4F9EE3] rounded-[2px] focus:outline-none"
+                      />
+                    </div>
+                  );
+                }
 
-            {expandedDirs[rootPath] && renderNodes(rootPath, 1)}
+                if (row.kind === "root") {
+                  const isSelected = selectedPath === rootPath;
+                  return (
+                    <div
+                      key={row.path}
+                      data-tree-path={row.path}
+                      style={{ height: `${ROW_HEIGHT}px` }}
+                      onClick={() => {
+                        setSelectedPath(rootPath);
+                        void toggleDir(rootPath);
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setSelectedPath(rootPath);
+                        showTreeContextMenu(e.clientX, e.clientY, null);
+                      }}
+                      className={`idea-tree-row px-1.5 flex items-center gap-1 cursor-pointer text-[12px] ${
+                        isSelected ? "selected" : "hover:bg-[#EDF5FC]"
+                      }`}
+                    >
+                      <span className="w-3.5 h-3.5 flex items-center justify-center text-[#6E6E6E]">
+                        {expandedDirs[rootPath] ? (
+                          <ChevronDown size={12} strokeWidth={1.6} />
+                        ) : (
+                          <ChevronRight size={12} strokeWidth={1.6} />
+                        )}
+                      </span>
+                      <FileTypeIcon
+                        name={projectName}
+                        isDir
+                        isOpen={!!expandedDirs[rootPath]}
+                        size={15}
+                      />
+                      <span className="font-semibold text-[#000000] truncate">
+                        {renderHighlightedName(projectName, speedSearch)}
+                      </span>
+                      <span className="text-[11px] text-[#787878] truncate ml-1">{rootPath}</span>
+                    </div>
+                  );
+                }
+
+                if (row.kind !== "node") return null;
+                const { node, depth } = row;
+                const isExpanded = !!expandedDirs[node.path];
+                const isSelected = selectedPath?.toLowerCase() === node.path.toLowerCase();
+                const isRenaming =
+                  inlineEdit?.mode === "rename" &&
+                  inlineEdit.targetPath?.toLowerCase() === node.path.toLowerCase();
+                const gitInfo = statusByRel.get(node.relativePath.replace(/\\/g, "/"));
+                const isIgnored = node.isDir && isIgnoredDirName(node.name);
+
+                return (
+                  <div
+                    key={node.path}
+                    data-tree-path={node.path}
+                    style={{
+                      height: `${ROW_HEIGHT}px`,
+                      paddingLeft: `${depth * 14 + 6}px`,
+                    }}
+                    onClick={() => {
+                      setSelectedPath(node.path);
+                      if (node.isDir) {
+                        void toggleDir(node.path);
+                      } else {
+                        void openFile(node.path, rootPath);
+                      }
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setSelectedPath(node.path);
+                      showTreeContextMenu(e.clientX, e.clientY, node);
+                    }}
+                    className={`idea-tree-row flex items-center gap-1 pr-2 cursor-pointer text-[12px] ${
+                      isSelected ? "selected" : "hover:bg-[#EDF5FC]"
+                    }`}
+                  >
+                    <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-[#6E6E6E]">
+                      {node.isDir ? (
+                        isExpanded ? (
+                          <ChevronDown size={12} strokeWidth={1.6} />
+                        ) : (
+                          <ChevronRight size={12} strokeWidth={1.6} />
+                        )
+                      ) : null}
+                    </span>
+
+                    <FileTypeIcon name={node.name} isDir={node.isDir} isOpen={isExpanded} size={15} />
+
+                    {isRenaming && inlineEdit ? (
+                      <input
+                        autoFocus
+                        value={inlineEdit.value}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => setInlineEdit({ ...inlineEdit, value: e.target.value })}
+                        onBlur={() => void submitInlineEdit()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void submitInlineEdit();
+                          if (e.key === "Escape") setInlineEdit(null);
+                        }}
+                        className="flex-1 min-w-0 h-[18px] px-1 text-[12px] bg-white text-[#000000] border border-[#4F9EE3] rounded-[2px] focus:outline-none"
+                      />
+                    ) : (
+                      <span
+                        className={`truncate flex-1 ${gitStatusTextClass(gitInfo?.status, {
+                          untracked: gitInfo?.untracked,
+                          isIgnored,
+                        })}`}
+                      >
+                        {renderHighlightedName(node.name, speedSearch)}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

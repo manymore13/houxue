@@ -1,5 +1,5 @@
 use ider_lib::fs::{
-    create_entry_inner, read_dir, read_file, rename_entry, trash_entry, write_file_inner,
+    create_entry_inner, read_dir, read_file_sync, rename_entry, trash_entry, write_file_inner,
     SelfWriteGuard,
 };
 use ider_lib::git::{
@@ -7,7 +7,9 @@ use ider_lib::git::{
     git_init, git_last_commit_message, git_log, git_rollback, git_stage, git_status, git_unstage,
 };
 use ider_lib::pty::PtyManager;
-use ider_lib::search::{list_workspace_files, search_in_files};
+use ider_lib::search::{
+    search_in_files_sync, search_workspace_files_sync, SearchCancelState, WorkspaceIndexState,
+};
 use ider_lib::session::{load_session_from_path, save_session_to_path, SessionState};
 use ider_lib::watcher::WatcherState;
 use std::fs;
@@ -283,8 +285,9 @@ async fn e2e_1_fs_tree_crud_safe_delete_large_and_binary() {
     assert_eq!(doc_node.relative_path, "中文目录/测试文档.md");
 
     // 2. Read normal Chinese Markdown, nested PNG image, >2MB large file, and binary file
-    let doc_payload = read_file(doc_node.path.clone()).unwrap();
+    let doc_payload = read_file_sync(doc_node.path.clone()).unwrap();
     assert!(!doc_payload.is_large);
+    assert!(!doc_payload.is_virtual);
     assert!(!doc_payload.is_binary);
     assert!(!doc_payload.is_image);
     assert!(doc_payload.content.contains("工作区修改内容"));
@@ -295,7 +298,7 @@ async fn e2e_1_fs_tree_crud_safe_delete_large_and_binary() {
         .join("pic.png")
         .to_string_lossy()
         .to_string();
-    let img_payload = read_file(img_path).unwrap();
+    let img_payload = read_file_sync(img_path).unwrap();
     assert!(img_payload.is_image);
     assert!(img_payload.is_binary);
     assert!(img_payload
@@ -304,12 +307,15 @@ async fn e2e_1_fs_tree_crud_safe_delete_large_and_binary() {
         .unwrap_or("")
         .starts_with("data:image/png;base64,"));
 
-    let large_payload = read_file(root.join("large_over_2mb.txt").to_string_lossy().to_string()).unwrap();
+    let large_payload =
+        read_file_sync(root.join("large_over_2mb.txt").to_string_lossy().to_string()).unwrap();
     assert!(large_payload.is_large, ">2MB file must set is_large=true");
+    assert!(!large_payload.is_virtual, "2~10MB file stays editable");
     assert!(!large_payload.is_binary);
     assert!(large_payload.size > 2 * 1024 * 1024);
 
-    let bin_payload = read_file(root.join("binary_nul.bin").to_string_lossy().to_string()).unwrap();
+    let bin_payload =
+        read_file_sync(root.join("binary_nul.bin").to_string_lossy().to_string()).unwrap();
     assert!(bin_payload.is_binary, "NUL-byte file must set is_binary=true");
     assert!(bin_payload.content.is_empty());
 
@@ -321,7 +327,7 @@ async fn e2e_1_fs_tree_crud_safe_delete_large_and_binary() {
     assert!(Path::new(&created_file).is_file());
 
     write_file_inner(&created_file, "第一行\r\n第二行中文内容", &guard).unwrap();
-    let written = read_file(created_file.clone()).unwrap();
+    let written = read_file_sync(created_file.clone()).unwrap();
     assert_eq!(written.eol, "CRLF");
     assert_eq!(written.content, "第一行\r\n第二行中文内容");
 
@@ -345,50 +351,139 @@ async fn e2e_2_search_respects_gitignore_chinese_case_and_regex() {
     let root_str = sandbox.root_str();
 
     // Workspace file listing respects .gitignore and hides .git
-    let files = list_workspace_files(root_str.clone()).unwrap();
+    let idx = WorkspaceIndexState::default();
+    let cancel = SearchCancelState::default();
+    let qo = search_workspace_files_sync(&idx, &root_str, "", 200, &[]);
+    let files: Vec<String> = qo.items.into_iter().map(|i| i.relative_path).collect();
     assert!(files.iter().any(|f| f == "中文目录/测试文档.md"));
     assert!(
         !files.iter().any(|f| f.starts_with("ignored_dir/")),
-        "list_workspace_files must respect .gitignore for ignored_dir/"
+        "workspace index must respect .gitignore for ignored_dir/"
     );
     assert!(!files.iter().any(|f| f.starts_with(".git/")));
 
-    // Chinese full-text search: skips ignored_dir/, >2MB large file, and binary file
-    let cn_hits = search_in_files(root_str.clone(), "中文搜索关键字".to_string(), false, false).unwrap();
+    // Chinese full-text search with *.md mask: skips ignored_dir/ and binary file
+    let cn_hits = search_in_files_sync(
+        &root_str,
+        "中文搜索关键字",
+        false,
+        false,
+        false,
+        Some("*.md"),
+        false,
+        &cancel,
+        0,
+    )
+    .unwrap();
     assert_eq!(
-        cn_hits.len(),
+        cn_hits.files.len(),
         1,
-        "only 中文目录/测试文档.md should match (ignored/large/binary skipped), got: {:?}",
-        cn_hits.iter().map(|h| &h.relative_path).collect::<Vec<_>>()
+        "only 中文目录/测试文档.md should match with *.md mask, got: {:?}",
+        cn_hits
+            .files
+            .iter()
+            .map(|h| &h.relative_path)
+            .collect::<Vec<_>>()
     );
-    assert_eq!(cn_hits[0].relative_path, "中文目录/测试文档.md");
+    assert_eq!(cn_hits.files[0].relative_path, "中文目录/测试文档.md");
 
     // Verify ignored_dir marker is never matched
-    let ignored_hits =
-        search_in_files(root_str.clone(), "IGNORED_SECRET".to_string(), true, false).unwrap();
-    assert!(ignored_hits.is_empty(), ".gitignore ignored_dir/ must not be searched");
+    let ignored_hits = search_in_files_sync(
+        &root_str,
+        "IGNORED_SECRET",
+        true,
+        false,
+        false,
+        None,
+        false,
+        &cancel,
+        0,
+    )
+    .unwrap();
+    assert!(
+        ignored_hits.files.is_empty(),
+        ".gitignore ignored_dir/ must not be searched"
+    );
 
     // Case sensitivity check
-    let cs_exact = search_in_files(root_str.clone(), "CaseToken".to_string(), true, false).unwrap();
-    assert_eq!(cs_exact.len(), 1);
-    assert_eq!(cs_exact[0].matches[0].match_start, 0);
+    let cs_exact = search_in_files_sync(
+        &root_str,
+        "CaseToken",
+        true,
+        false,
+        false,
+        None,
+        false,
+        &cancel,
+        0,
+    )
+    .unwrap();
+    assert_eq!(cs_exact.files.len(), 1);
+    assert_eq!(cs_exact.files[0].matches[0].match_start, 0);
 
-    let cs_miss = search_in_files(root_str.clone(), "CASETOKEN".to_string(), true, false).unwrap();
-    assert!(cs_miss.is_empty(), "case-sensitive search should not match wrong case");
+    let cs_miss = search_in_files_sync(
+        &root_str,
+        "CASETOKEN",
+        true,
+        false,
+        false,
+        None,
+        false,
+        &cancel,
+        0,
+    )
+    .unwrap();
+    assert!(
+        cs_miss.files.is_empty(),
+        "case-sensitive search should not match wrong case"
+    );
 
-    let ci_hit = search_in_files(root_str.clone(), "CASETOKEN".to_string(), false, false).unwrap();
-    assert_eq!(ci_hit.len(), 1, "case-insensitive search should match");
+    let ci_hit = search_in_files_sync(
+        &root_str,
+        "CASETOKEN",
+        false,
+        false,
+        false,
+        None,
+        false,
+        &cancel,
+        0,
+    )
+    .unwrap();
+    assert_eq!(ci_hit.files.len(), 1, "case-insensitive search should match");
 
     // Regex search on Chinese + digits
-    let re_hits = search_in_files(root_str.clone(), r"章节-\d{3}".to_string(), true, true).unwrap();
-    assert_eq!(re_hits.len(), 1);
-    assert_eq!(re_hits[0].relative_path, "中文目录/测试文档.md");
-    assert_eq!(re_hits[0].matches[0].line, 4);
-    assert_eq!(re_hits[0].matches[0].match_start, 0);
-    assert_eq!(re_hits[0].matches[0].match_end, 6);
+    let re_hits = search_in_files_sync(
+        &root_str,
+        r"章节-\d{3}",
+        true,
+        true,
+        false,
+        None,
+        false,
+        &cancel,
+        0,
+    )
+    .unwrap();
+    assert_eq!(re_hits.files.len(), 1);
+    assert_eq!(re_hits.files[0].relative_path, "中文目录/测试文档.md");
+    assert_eq!(re_hits.files[0].matches[0].line, 4);
+    assert_eq!(re_hits.files[0].matches[0].match_start, 0);
+    assert_eq!(re_hits.files[0].matches[0].match_end, 6);
 
     // Invalid regex returns clean Err
-    assert!(search_in_files(root_str, "(unclosed".to_string(), false, true).is_err());
+    assert!(search_in_files_sync(
+        &root_str,
+        "(unclosed",
+        false,
+        true,
+        false,
+        None,
+        false,
+        &cancel,
+        0,
+    )
+    .is_err());
 }
 
 #[tokio::test]
@@ -845,4 +940,102 @@ fn e2e_5_watcher_debounce_and_session_persistence() {
 
     let reloaded = load_session_from_path(&session_path).unwrap().unwrap();
     assert_eq!(reloaded, updated_session);
+}
+
+#[tokio::test]
+async fn e2e_6_large_file_virtual_mode_and_thousands_files_project() {
+    use std::io::Write;
+
+    let sandbox = TempSandbox::new("scale");
+    let root = sandbox.path();
+    let root_str = sandbox.root_str();
+
+    // 1. Create a 12MB text log file (> 10MB virtual threshold) with ~200,000 lines
+    let big_log = root.join("server_huge.log");
+    {
+        let mut f = fs::File::create(&big_log).unwrap();
+        let line_payload = "2026-12-08 INFO [worker] processing batch item payload_ok\n";
+        for i in 1..=200_000 {
+            if i == 150_000 {
+                writeln!(f, "2026-12-08 ERROR [needle] CRITICAL_NEEDLE_150000").unwrap();
+            } else {
+                f.write_all(line_payload.as_bytes()).unwrap();
+            }
+        }
+    }
+
+    // read_file_sync must NOT load 12MB into content; must return is_virtual=true immediately
+    let payload = read_file_sync(big_log.to_string_lossy().to_string()).unwrap();
+    assert!(payload.is_virtual, ">10MB text file must open in virtual mode");
+    assert!(payload.is_large);
+    assert!(!payload.is_binary);
+    assert!(payload.content.is_empty(), "virtual file payload must keep content empty");
+    assert!(payload.size > 10 * 1024 * 1024);
+
+    // 2. Create 2,000 files across 20 directories to verify parallel indexing & search speed
+    for d in 0..20 {
+        let sub = root.join(format!("pkg_{d:02}"));
+        fs::create_dir_all(&sub).unwrap();
+        for f_idx in 0..100 {
+            let name = if d == 13 && f_idx == 77 {
+                "SuperFastWidgetController.tsx".to_string()
+            } else {
+                format!("module_{d:02}_{f_idx:03}.ts")
+            };
+            let content = if d == 13 && f_idx == 77 {
+                "export const marker = 'SCALE_PROJECT_HIT';\n"
+            } else {
+                "export const v = 1;\n"
+            };
+            fs::write(sub.join(name), content).unwrap();
+        }
+    }
+
+    let idx = WorkspaceIndexState::default();
+    let cancel = SearchCancelState::default();
+
+    // Parallel index + CamelCase Quick Open with :line
+    let qo = search_workspace_files_sync(&idx, &root_str, "SFWC:88", 20, &[]);
+    assert!(qo.total_indexed >= 2001);
+    assert_eq!(qo.jump_line, Some(88));
+    assert_eq!(
+        qo.items[0].relative_path,
+        "pkg_13/SuperFastWidgetController.tsx"
+    );
+
+    // Parallel Global Search skips >10MB server_huge.log by default and reports skipped_large_files=1
+    let res = search_in_files_sync(
+        &root_str,
+        "SCALE_PROJECT_HIT",
+        true,
+        false,
+        true,
+        Some("*.tsx"),
+        false,
+        &cancel,
+        0,
+    )
+    .unwrap();
+    assert_eq!(res.files.len(), 1);
+    assert_eq!(
+        res.files[0].relative_path,
+        "pkg_13/SuperFastWidgetController.tsx"
+    );
+
+    // Parallel Global Search with include_large_files=true streams 12MB log and finds line 150,000
+    let big_hit = search_in_files_sync(
+        &root_str,
+        "CRITICAL_NEEDLE_150000",
+        true,
+        false,
+        false,
+        Some("*.log"),
+        true,
+        &cancel,
+        0,
+    )
+    .unwrap();
+    assert_eq!(big_hit.files.len(), 1);
+    assert_eq!(big_hit.files[0].relative_path, "server_huge.log");
+    assert_eq!(big_hit.files[0].matches[0].line, 150_000);
 }

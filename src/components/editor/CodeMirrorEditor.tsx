@@ -240,6 +240,7 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
 
   const buildEditorState = (t: TabItem) => {
     const ui = useUiStore.getState();
+    const isLarge = !!t.isLarge;
     return EditorState.create({
       doc: t.content,
       extensions: [
@@ -250,27 +251,23 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
           ui.highlightActiveLine ? highlightActiveLine() : [],
         ),
         history(),
-        foldGutter(),
+        ...(isLarge ? [] : [foldGutter(), bracketMatching(), closeBrackets(), highlightSelectionMatches()]),
         drawSelection(),
         dropCursor(),
         EditorState.allowMultipleSelections.of(true),
         tabSizeCompartmentRef.current.of(buildTabSizeExt(ui.tabSize)),
-        bracketMatching(),
-        closeBrackets(),
-        highlightSelectionMatches(),
-        wrapCompartmentRef.current.of(ui.wordWrap ? EditorView.lineWrapping : []),
+        wrapCompartmentRef.current.of(!isLarge && ui.wordWrap ? EditorView.lineWrapping : []),
         fontSizeCompartmentRef.current.of(
           buildTypographyExt(ui.editorFontFamily, ui.editorFontSize, ui.editorLineHeight),
         ),
         readOnlyCompartmentRef.current.of(EditorState.readOnly.of(!!t.isReadOnly)),
         themeCompartmentRef.current.of(buildThemeExt(ui.theme)),
-        langCompartmentRef.current.of(getLanguageExtension(t.name, t.isLarge)),
+        langCompartmentRef.current.of(getLanguageExtension(t.name, isLarge)),
         keymap.of([
-          ...closeBracketsKeymap,
+          ...(isLarge ? [] : [...closeBracketsKeymap, ...foldKeymap]),
           ...defaultKeymap,
           ...searchKeymap,
           ...historyKeymap,
-          ...foldKeymap,
           indentWithTab,
         ]),
         EditorView.updateListener.of((update) => {
@@ -370,7 +367,9 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
           buildTypographyExt(editorFontFamily, editorFontSize, editorLineHeight),
         ),
         tabSizeCompartmentRef.current.reconfigure(buildTabSizeExt(tabSize)),
-        wrapCompartmentRef.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
+        wrapCompartmentRef.current.reconfigure(
+          !tab.isLarge && wordWrap ? EditorView.lineWrapping : [],
+        ),
         lineNumCompartmentRef.current.reconfigure(
           showLineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : [],
         ),
@@ -659,7 +658,7 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
     >
       {tab.isLarge && (
         <div className="ider-no-print px-3 py-1 bg-[#FFFBEB] border-b border-[#FDE68A] text-[11px] text-[#92400E] shrink-0">
-          File exceeds 2 MB ({(tab.size / (1024 * 1024)).toFixed(2)} MB) — syntax highlighting disabled for performance.
+          Large file ({(tab.size / (1024 * 1024)).toFixed(2)} MB) — lightweight edit mode (syntax highlighting, folding, wrap &amp; local history disabled for performance).
         </div>
       )}
       {tab.isReadOnly && (

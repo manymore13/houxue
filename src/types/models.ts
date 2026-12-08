@@ -22,6 +22,7 @@ export interface FileContentPayload {
   path: string;
   content: string;
   isLarge: boolean;
+  isVirtual?: boolean;
   isBinary: boolean;
   isImage: boolean;
   imageDataUrl?: string;
@@ -29,6 +30,44 @@ export interface FileContentPayload {
   imageHeight?: number;
   size: number;
   eol: "LF" | "CRLF";
+}
+
+export interface LargeFileInfo {
+  path: string;
+  size: number;
+  totalLines: number;
+  indexed: boolean;
+  indexedBytes: number;
+  eol: "LF" | "CRLF";
+}
+
+export interface LargeFileLine {
+  lineNumber: number;
+  text: string;
+  truncated: boolean;
+}
+
+export interface LargeFileLinesPayload {
+  path: string;
+  startLine: number;
+  totalLines: number;
+  indexed: boolean;
+  size: number;
+  lines: LargeFileLine[];
+}
+
+export interface LargeFileSearchMatch {
+  line: number;
+  column: number;
+  text: string;
+  matchStart: number;
+  matchEnd: number;
+}
+
+export interface LargeFileSearchResult {
+  matches: LargeFileSearchMatch[];
+  hasMore: boolean;
+  cancelled: boolean;
 }
 
 export interface TabItem {
@@ -39,6 +78,7 @@ export interface TabItem {
   savedContent: string;
   isDirty: boolean;
   isLarge: boolean;
+  isVirtual?: boolean;
   isBinary: boolean;
   isImage: boolean;
   imageDataUrl?: string;
@@ -136,6 +176,28 @@ export interface SearchMatchFile {
   path: string;
   relativePath: string;
   matches: SearchMatchLine[];
+}
+
+export interface SearchResponse {
+  files: SearchMatchFile[];
+  totalMatches: number;
+  truncated: boolean;
+  skippedLargeFiles: number;
+  cancelled: boolean;
+  elapsedMs: number;
+}
+
+export interface QuickOpenItem {
+  relativePath: string;
+  score: number;
+  matchIndices: number[];
+}
+
+export interface QuickOpenSearchResult {
+  items: QuickOpenItem[];
+  totalIndexed: number;
+  truncated: boolean;
+  jumpLine?: number | null;
 }
 
 export interface SessionState {

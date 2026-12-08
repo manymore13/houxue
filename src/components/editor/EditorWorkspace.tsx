@@ -6,6 +6,7 @@ import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
+import { LargeFileViewer } from "./LargeFileViewer";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { HtmlPreview } from "./HtmlPreview";
 import { TabBar } from "./TabBar";
@@ -100,6 +101,7 @@ export function EditorWorkspace() {
   const isMarkdown =
     activeTab &&
     !activeTab.isLarge &&
+    !activeTab.isVirtual &&
     !activeTab.isBinary &&
     (activeTab.name.toLowerCase().endsWith(".md") ||
       activeTab.name.toLowerCase().endsWith(".markdown"));
@@ -107,6 +109,7 @@ export function EditorWorkspace() {
   const isHtml =
     activeTab &&
     !activeTab.isLarge &&
+    !activeTab.isVirtual &&
     !activeTab.isBinary &&
     (activeTab.name.toLowerCase().endsWith(".html") ||
       activeTab.name.toLowerCase().endsWith(".htm"));
@@ -346,6 +349,8 @@ export function EditorWorkspace() {
               </button>
             </div>
           </div>
+        ) : activeTab.isVirtual ? (
+          <LargeFileViewer tab={activeTab} />
         ) : activeTab.isImage && activeTab.imageDataUrl ? (
           <ImageViewer
             src={activeTab.imageDataUrl}

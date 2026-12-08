@@ -244,6 +244,7 @@ export default function App() {
   useEffect(() => {
     let unlistenFs: (() => void) | undefined;
     let unlistenGit: (() => void) | undefined;
+    let indexRefreshTimer: number | null = null;
 
     void backend
       .onFsChanged((ev) => {
@@ -251,6 +252,13 @@ export default function App() {
         void useWorkspaceStore.getState().refreshExpandedDirs();
         void useEditorStore.getState().reloadFromDiskIfClean(ev.paths);
         useUiStore.getState().bumpHtmlPreviewVersion();
+        const root = useWorkspaceStore.getState().rootPath;
+        if (root) {
+          if (indexRefreshTimer) window.clearTimeout(indexRefreshTimer);
+          indexRefreshTimer = window.setTimeout(() => {
+            void backend.refreshWorkspaceIndex(root).catch(() => {});
+          }, 1200);
+        }
       })
       .then((fn) => {
         unlistenFs = fn;
@@ -271,6 +279,7 @@ export default function App() {
       });
 
     return () => {
+      if (indexRefreshTimer) window.clearTimeout(indexRefreshTimer);
       unlistenFs?.();
       unlistenGit?.();
     };

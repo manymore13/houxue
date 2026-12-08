@@ -341,6 +341,11 @@ body.window-blurred .titlebar-title {
 .ider-diff-cm .cm-changedLineGutter {
   background-color: var(--diff-add-gutter) !important;
 }
+/* Highlight lines mode: keep line-level diff backgrounds, suppress inner word-level highlights */
+.ider-diff-cm.ider-diff-highlight-lines .cm-changedText,
+.ider-diff-cm.ider-diff-highlight-lines .cm-deletedText {
+  background-color: transparent !important;
+}
 
 /* IntelliJ IDEA Markdown 预览排版（与截图 1:1 对齐） */
 .md-preview {

@@ -11,6 +11,7 @@ import {
 } from "@codemirror/merge";
 import { ArrowUp, ArrowDown, ChevronDown, HelpCircle } from "lucide-react";
 import type { GitDiffPayload } from "../../types/models";
+import { openContextMenu } from "../../stores/contextMenuStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import {
@@ -54,7 +55,7 @@ export function DiffViewer({
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
   const theme = useUiStore((s) => s.theme);
 
-  const [highlightWords, setHighlightWords] = useState(true);
+  const [highlightMode, setHighlightMode] = useState<"lines" | "words">("lines");
   const [collapseUnchanged, setCollapseUnchanged] = useState(true);
 
   const hostRef = useRef<HTMLDivElement>(null);
@@ -95,7 +96,7 @@ export function DiffViewer({
             ...themeExtensions,
             unifiedMergeView({
               original: diff.oldText,
-              highlightChanges: highlightWords,
+              highlightChanges: true,
               gutter: true,
               mergeControls: false,
               collapseUnchanged: collapseUnchanged ? { margin: 3, minSize: 4 } : undefined,
@@ -128,7 +129,7 @@ export function DiffViewer({
           ],
         },
         parent: host,
-        highlightChanges: highlightWords,
+        highlightChanges: true,
         gutter: true,
         collapseUnchanged: collapseUnchanged ? { margin: 3, minSize: 4 } : undefined,
       });
@@ -141,7 +142,7 @@ export function DiffViewer({
       mergeViewRef.current?.destroy();
       mergeViewRef.current = null;
     };
-  }, [diff, diffMode, diffLoading, highlightWords, collapseUnchanged, theme]);
+  }, [diff, diffMode, diffLoading, collapseUnchanged, theme]);
 
   const jumpChunk = (dir: "prev" | "next") => {
     const view = unifiedViewRef.current ?? mergeViewRef.current?.b;
@@ -218,15 +219,25 @@ export function DiffViewer({
 
           <button
             type="button"
-            onClick={() => setHighlightWords((v) => !v)}
-            className={`h-[20px] px-2 border rounded-[2px] hidden md:inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap shrink-0 ${
-              highlightWords
-                ? "idea-control-surface bg-white border-[#C4C4C4] hover:border-[#87AFDA] text-[#000000]"
-                : "bg-[#E5E5E5] border-[#C4C4C4] text-[#595959]"
-            }`}
-            title="Toggle word-level diff highlighting"
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              openContextMenu(rect.left, rect.bottom + 2, [
+                {
+                  label: "Highlight lines",
+                  checked: highlightMode === "lines",
+                  onClick: () => setHighlightMode("lines"),
+                },
+                {
+                  label: "Highlight words",
+                  checked: highlightMode === "words",
+                  onClick: () => setHighlightMode("words"),
+                },
+              ]);
+            }}
+            className="idea-control-surface h-[20px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[2px] hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[#000000] whitespace-nowrap shrink-0"
+            title="Diff highlighting level"
           >
-            <span>{highlightWords ? "Highlight words" : "No highlight"}</span>
+            <span>{highlightMode === "lines" ? "Highlight lines" : "Highlight words"}</span>
             <ChevronDown size={10} className="text-[#6E6E6E] shrink-0" />
           </button>
 
@@ -295,7 +306,12 @@ export function DiffViewer({
       </div>
 
       {/* @codemirror/merge Diff 主体 */}
-      <div ref={hostRef} className="ider-diff-cm flex-1 min-h-0 overflow-auto" />
+      <div
+        ref={hostRef}
+        className={`ider-diff-cm flex-1 min-h-0 overflow-auto ${
+          highlightMode === "lines" ? "ider-diff-highlight-lines" : ""
+        }`}
+      />
     </div>
   );
 }

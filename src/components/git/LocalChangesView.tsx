@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Ban,
+  CheckSquare,
   Copy,
   FileDiff,
   FileText,
@@ -8,11 +10,13 @@ import {
   Minus,
   ChevronDown,
   ChevronRight,
+  RefreshCw,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import { backend } from "../../services/backend";
 import type { GitFileEntry } from "../../types/models";
-import { openContextMenu } from "../../stores/contextMenuStore";
+import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -24,6 +28,45 @@ import {
   IdeaRollbackIcon,
 } from "../icons/IdeaIcons";
 import { DiffViewer } from "./DiffViewer";
+
+function entryKey(entry: GitFileEntry): string {
+  return `${entry.staged ? "S" : "U"}:${entry.path}`;
+}
+
+function toFullPath(rootPath: string | null, relPath: string): string {
+  if (!rootPath) return relPath;
+  return `${rootPath.replace(/[\\/]+$/, "")}\\${relPath.replace(/\//g, "\\")}`;
+}
+
+function uniquePaths(entries: GitFileEntry[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const e of entries) {
+    if (!seen.has(e.path)) {
+      seen.add(e.path);
+      out.push(e.path);
+    }
+  }
+  return out;
+}
+
+function dedupeByPath(entries: GitFileEntry[]): GitFileEntry[] {
+  const seen = new Set<string>();
+  const out: GitFileEntry[] = [];
+  for (const e of entries) {
+    if (!seen.has(e.path)) {
+      seen.add(e.path);
+      out.push(e);
+    }
+  }
+  return out;
+}
+
+function extractExtension(fileName: string): string | null {
+  const dot = fileName.lastIndexOf(".");
+  if (dot <= 0 || dot === fileName.length - 1) return null;
+  return fileName.slice(dot + 1).toLowerCase();
+}
 
 export function LocalChangesView() {
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -56,9 +99,71 @@ export function LocalChangesView() {
     return 340;
   });
   const [draggingSplit, setDraggingSplit] = useState(false);
-  const [confirmRollback, setConfirmRollback] = useState<GitFileEntry | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() =>
+    selectedChange ? new Set([entryKey(selectedChange)]) : new Set(),
+  );
+  const [anchorKey, setAnchorKey] = useState<string | null>(() =>
+    selectedChange ? entryKey(selectedChange) : null,
+  );
+  const [confirmRollback, setConfirmRollback] = useState<GitFileEntry[] | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<GitFileEntry[] | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<HTMLDivElement>(null);
   const msgInputRef = useRef<HTMLTextAreaElement>(null);
+
+  const trackedUnstaged = useMemo(
+    () => unstaged.filter((e) => !e.untracked && e.status !== "U"),
+    [unstaged],
+  );
+  const unversionedFiles = useMemo(
+    () => unstaged.filter((e) => e.untracked || e.status === "U"),
+    [unstaged],
+  );
+
+  const allEntries = useMemo(
+    () => [...staged, ...trackedUnstaged, ...unversionedFiles],
+    [staged, trackedUnstaged, unversionedFiles],
+  );
+
+  const visibleEntries = useMemo(
+    () => [
+      ...(stagedOpen ? staged : []),
+      ...(changesOpen ? trackedUnstaged : []),
+      ...(unversionedOpen ? unversionedFiles : []),
+    ],
+    [staged, stagedOpen, trackedUnstaged, changesOpen, unversionedFiles, unversionedOpen],
+  );
+
+  const selectedEntries = useMemo(
+    () => allEntries.filter((e) => selectedKeys.has(entryKey(e))),
+    [allEntries, selectedKeys],
+  );
+
+  // Keep selection valid as git status updates
+  useEffect(() => {
+    const validKeys = new Set(allEntries.map(entryKey));
+    setSelectedKeys((prev) => {
+      const next = new Set<string>();
+      for (const k of prev) {
+        if (validKeys.has(k)) next.add(k);
+      }
+      if (next.size === 0 && selectedChange) {
+        const scKey = entryKey(selectedChange);
+        if (validKeys.has(scKey)) next.add(scKey);
+      }
+      if (next.size === prev.size) {
+        let same = true;
+        for (const k of next) {
+          if (!prev.has(k)) {
+            same = false;
+            break;
+          }
+        }
+        if (same) return prev;
+      }
+      return next;
+    });
+  }, [allEntries, selectedChange]);
 
   useEffect(() => {
     try {
@@ -69,7 +174,10 @@ export function LocalChangesView() {
   }, [leftWidth]);
 
   useEffect(() => {
-    const onEscape = () => setConfirmRollback(null);
+    const onEscape = () => {
+      setConfirmRollback(null);
+      setConfirmDelete(null);
+    };
     window.addEventListener("ider:escape", onEscape);
     return () => window.removeEventListener("ider:escape", onEscape);
   }, []);
@@ -79,9 +187,6 @@ export function LocalChangesView() {
       msgInputRef.current?.focus();
     }
   }, [commitFocusTrigger]);
-
-  const trackedUnstaged = unstaged.filter((e) => !e.untracked && e.status !== "U");
-  const unversionedFiles = unstaged.filter((e) => e.untracked || e.status === "U");
 
   const handleAmendToggle = async (checked: boolean) => {
     setAmend(checked);
@@ -110,6 +215,508 @@ export function LocalChangesView() {
     }
   };
 
+  const appendToGitignore = async (patterns: string[]) => {
+    if (!rootPath || patterns.length === 0) return;
+    const gitignorePath = toFullPath(rootPath, ".gitignore");
+    let existingText = "";
+    try {
+      const file = await backend.readFile(gitignorePath);
+      existingText = file.content;
+    } catch {
+      existingText = "";
+    }
+
+    const eol = existingText.includes("\r\n") ? "\r\n" : "\n";
+    const existingLines = new Set(
+      existingText
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    );
+
+    const toAdd: string[] = [];
+    for (const raw of patterns) {
+      const normalized = raw.replace(/\\/g, "/").trim();
+      if (normalized && !existingLines.has(normalized)) {
+        existingLines.add(normalized);
+        toAdd.push(normalized);
+      }
+    }
+
+    if (toAdd.length === 0) {
+      useUiStore.getState().setStatusMessage("Already present in .gitignore");
+      return;
+    }
+
+    const prefix =
+      existingText.length === 0
+        ? ""
+        : existingText.endsWith("\n")
+          ? existingText
+          : `${existingText}${eol}`;
+    const nextContent = `${prefix}${toAdd.join(eol)}${eol}`;
+
+    try {
+      await backend.writeFile(gitignorePath, nextContent);
+      await refreshStatus(rootPath);
+      await useWorkspaceStore.getState().refreshExpandedDirs();
+      useUiStore
+        .getState()
+        .pushToast(
+          "success",
+          `Added ${toAdd.length} ${toAdd.length === 1 ? "entry" : "entries"} to .gitignore`,
+        );
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Failed to update .gitignore: ${String(err)}`);
+    }
+  };
+
+  const executeRollback = async (targets: GitFileEntry[]) => {
+    if (!rootPath || targets.length === 0) return;
+    const stagedTrackedToUnstage = uniquePaths(
+      targets.filter((e) => e.staged && !e.untracked && e.status !== "U"),
+    );
+    const trackedToCheckout = uniquePaths(
+      targets.filter((e) => !e.untracked && e.status !== "U" && !(e.staged && e.status === "A")),
+    );
+    const untrackedToRemove = uniquePaths(
+      targets.filter((e) => e.untracked || e.status === "U" || (e.staged && e.status === "A")),
+    );
+
+    try {
+      if (stagedTrackedToUnstage.length > 0) {
+        await backend.gitUnstage(rootPath, stagedTrackedToUnstage);
+      }
+      await rollbackFiles(rootPath, trackedToCheckout, untrackedToRemove);
+      await useWorkspaceStore.getState().refreshExpandedDirs();
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Rollback failed: ${String(err)}`);
+    }
+  };
+
+  const executeDelete = async (targets: GitFileEntry[]) => {
+    if (!rootPath || targets.length === 0) return;
+    const paths = uniquePaths(targets.filter((e) => e.status !== "D"));
+    if (paths.length === 0) return;
+
+    let deleted = 0;
+    const errors: string[] = [];
+    for (const rel of paths) {
+      try {
+        await backend.trashEntry(toFullPath(rootPath, rel));
+        deleted += 1;
+      } catch (err) {
+        errors.push(`${rel}: ${String(err)}`);
+      }
+    }
+
+    await refreshStatus(rootPath);
+    await useWorkspaceStore.getState().refreshExpandedDirs();
+
+    if (errors.length > 0) {
+      useUiStore.getState().pushToast("error", `Delete failed: ${errors[0]}`);
+    } else if (deleted > 0) {
+      useUiStore
+        .getState()
+        .pushToast(
+          "success",
+          `Moved ${deleted} ${deleted === 1 ? "file" : "files"} to Recycle Bin`,
+        );
+    }
+  };
+
+  const openEntriesInEditor = (targets: GitFileEntry[]) => {
+    if (!rootPath) return;
+    const openable = dedupeByPath(targets.filter((e) => e.status !== "D"));
+    if (openable.length === 0) return;
+    const maxOpen = 12;
+    const batch = openable.slice(0, maxOpen);
+    for (const entry of batch) {
+      void useEditorStore.getState().openFile(toFullPath(rootPath, entry.path), rootPath);
+    }
+    if (openable.length > maxOpen) {
+      useUiStore
+        .getState()
+        .setStatusMessage(`Opened first ${maxOpen} of ${openable.length} selected files`);
+    }
+  };
+
+  const openEntriesContextMenu = (
+    x: number,
+    y: number,
+    targets: GitFileEntry[],
+    primaryEntry: GitFileEntry | null,
+    extraTopItems?: ContextMenuItem[],
+  ) => {
+    const count = targets.length;
+    const stagedTargets = targets.filter((e) => e.staged);
+    const unstagedTargets = targets.filter((e) => !e.staged);
+    const trackedTargets = targets.filter((e) => !e.untracked && e.status !== "U");
+    const existingTargets = dedupeByPath(targets.filter((e) => e.status !== "D"));
+    const allUnstagedAreUnversioned =
+      unstagedTargets.length > 0 &&
+      unstagedTargets.every((e) => e.untracked || e.status === "U");
+    const primary = primaryEntry ?? targets[0] ?? null;
+
+    // Build .gitignore submenu options
+    const ignoreChildren: ContextMenuItem[] = [];
+    if (count > 0) {
+      const filePatterns = uniquePaths(targets);
+      ignoreChildren.push({
+        label:
+          filePatterns.length > 1
+            ? `Ignore ${filePatterns.length} Selected Files`
+            : `Ignore "${targets[0].name}"`,
+        onClick: () => void appendToGitignore(filePatterns),
+      });
+
+      const dirs = Array.from(
+        new Set(targets.map((e) => e.dir).filter((d): d is string => Boolean(d))),
+      ).slice(0, 5);
+      if (dirs.length > 0) {
+        ignoreChildren.push({ divider: true });
+        for (const dir of dirs) {
+          const normDir = dir.replace(/\\/g, "/");
+          ignoreChildren.push({
+            label: `Ignore Folder "${normDir}/"`,
+            onClick: () => void appendToGitignore([`${normDir}/`]),
+          });
+        }
+      }
+
+      const exts = Array.from(
+        new Set(targets.map((e) => extractExtension(e.name)).filter((ext): ext is string => Boolean(ext))),
+      ).slice(0, 5);
+      if (exts.length > 0) {
+        ignoreChildren.push({ divider: true });
+        for (const ext of exts) {
+          ignoreChildren.push({
+            label: `Ignore All *.${ext} Files`,
+            onClick: () => void appendToGitignore([`*.${ext}`]),
+          });
+        }
+      }
+    }
+
+    const relPathsText = uniquePaths(targets).join("\n");
+    const absPathsText = uniquePaths(targets)
+      .map((p) => toFullPath(rootPath, p))
+      .join("\n");
+    const fileNamesText = Array.from(new Set(targets.map((e) => e.name))).join("\n");
+
+    const items: ContextMenuItem[] = [
+      ...(extraTopItems ?? []),
+      ...(extraTopItems && extraTopItems.length > 0 ? [{ divider: true }] : []),
+      {
+        label: count > 1 ? `Commit ${count} Files...` : "Commit Files...",
+        icon: <IdeaGitCommitIcon size={13} />,
+        disabled: !rootPath || count === 0,
+        onClick: async () => {
+          if (!rootPath) return;
+          if (unstagedTargets.length > 0) {
+            await stageFiles(rootPath, uniquePaths(unstagedTargets));
+          }
+          msgInputRef.current?.focus();
+        },
+      },
+      ...(trackedTargets.length > 0
+        ? [
+            {
+              label:
+                trackedTargets.length > 1
+                  ? `Rollback ${trackedTargets.length} Files...`
+                  : "Rollback...",
+              shortcut: "Ctrl+Alt+Z",
+              icon: <RotateCcw size={13} strokeWidth={1.6} />,
+              danger: true,
+              onClick: () => setConfirmRollback(trackedTargets),
+            } satisfies ContextMenuItem,
+          ]
+        : []),
+      {
+        label: "Show Diff",
+        shortcut: "Ctrl+D",
+        icon: <FileDiff size={13} strokeWidth={1.6} />,
+        disabled: !rootPath || !primary,
+        onClick: () => {
+          if (rootPath && primary) void selectChangeFile(rootPath, primary);
+        },
+      },
+      {
+        label: existingTargets.length > 1 ? `Jump to Source (${existingTargets.length})` : "Jump to Source",
+        shortcut: "F4",
+        icon: <FileText size={13} strokeWidth={1.6} />,
+        disabled: !rootPath || existingTargets.length === 0,
+        onClick: () => openEntriesInEditor(existingTargets),
+      },
+      { divider: true },
+      {
+        label: existingTargets.length > 1 ? `Delete ${existingTargets.length} Files...` : "Delete...",
+        shortcut: "Delete",
+        icon: <Trash2 size={13} strokeWidth={1.6} />,
+        danger: true,
+        disabled: !rootPath || existingTargets.length === 0,
+        onClick: () => setConfirmDelete(existingTargets),
+      },
+      ...(unstagedTargets.length > 0
+        ? [
+            {
+              label: allUnstagedAreUnversioned
+                ? unstagedTargets.length > 1
+                  ? `Add ${unstagedTargets.length} Files to VCS`
+                  : "Add to VCS"
+                : unstagedTargets.length > 1
+                  ? `Stage ${unstagedTargets.length} Files`
+                  : "Stage",
+              shortcut: "Ctrl+Alt+A",
+              icon: <Plus size={13} strokeWidth={1.7} />,
+              disabled: !rootPath,
+              onClick: () => {
+                if (rootPath) void stageFiles(rootPath, uniquePaths(unstagedTargets));
+              },
+            } satisfies ContextMenuItem,
+          ]
+        : []),
+      ...(stagedTargets.length > 0
+        ? [
+            {
+              label:
+                stagedTargets.length > 1
+                  ? `Unstage ${stagedTargets.length} Files`
+                  : "Unstage",
+              icon: <Minus size={13} strokeWidth={1.7} />,
+              disabled: !rootPath,
+              onClick: () => {
+                if (rootPath) void unstageFiles(rootPath, uniquePaths(stagedTargets));
+              },
+            } satisfies ContextMenuItem,
+          ]
+        : []),
+      ...(ignoreChildren.length > 0
+        ? [
+            {
+              label: "Add to .gitignore",
+              icon: <Ban size={13} strokeWidth={1.6} />,
+              disabled: !rootPath,
+              children: ignoreChildren,
+            } satisfies ContextMenuItem,
+          ]
+        : []),
+      { divider: true },
+      {
+        label: count > 1 ? `Copy Paths (${count})` : "Copy Path/Reference",
+        icon: <Copy size={13} strokeWidth={1.6} />,
+        disabled: count === 0,
+        children: [
+          {
+            label: "Path From Content Root",
+            onClick: () => {
+              void navigator.clipboard?.writeText(relPathsText);
+              useUiStore
+                .getState()
+                .setStatusMessage(
+                  count > 1
+                    ? `Copied ${count} relative paths`
+                    : `Copied relative path: ${relPathsText}`,
+                );
+            },
+          },
+          {
+            label: "Absolute Path",
+            onClick: () => {
+              void navigator.clipboard?.writeText(absPathsText);
+              useUiStore
+                .getState()
+                .setStatusMessage(
+                  count > 1
+                    ? `Copied ${count} absolute paths`
+                    : `Copied path: ${absPathsText}`,
+                );
+            },
+          },
+          {
+            label: "File Name",
+            onClick: () => {
+              void navigator.clipboard?.writeText(fileNamesText);
+              useUiStore
+                .getState()
+                .setStatusMessage(
+                  count > 1
+                    ? `Copied ${count} file names`
+                    : `Copied file name: ${fileNamesText}`,
+                );
+            },
+          },
+        ],
+      },
+      {
+        label: "Open In Explorer",
+        icon: <FolderOpen size={13} strokeWidth={1.6} />,
+        disabled: !rootPath || !primary,
+        onClick: () => {
+          if (rootPath && primary) {
+            void backend.revealInExplorer(toFullPath(rootPath, primary.path));
+          }
+        },
+      },
+      { divider: true },
+      {
+        label: "Refresh",
+        icon: <RefreshCw size={13} strokeWidth={1.6} />,
+        disabled: !rootPath,
+        onClick: () => {
+          if (rootPath) void refreshStatus(rootPath);
+        },
+      },
+    ];
+
+    openContextMenu(x, y, items);
+  };
+
+  const handleRowClick = (e: React.MouseEvent, entry: GitFileEntry) => {
+    const key = entryKey(entry);
+    treeRef.current?.focus();
+
+    if (e.shiftKey) {
+      const effectiveAnchor =
+        anchorKey ?? (selectedChange ? entryKey(selectedChange) : key);
+      const anchorIdx = visibleEntries.findIndex((item) => entryKey(item) === effectiveAnchor);
+      const targetIdx = visibleEntries.findIndex((item) => entryKey(item) === key);
+
+      if (anchorIdx >= 0 && targetIdx >= 0) {
+        const start = Math.min(anchorIdx, targetIdx);
+        const end = Math.max(anchorIdx, targetIdx);
+        const rangeKeys = visibleEntries.slice(start, end + 1).map(entryKey);
+        setSelectedKeys((prev) => {
+          const next = e.ctrlKey || e.metaKey ? new Set(prev) : new Set<string>();
+          for (const rk of rangeKeys) next.add(rk);
+          return next;
+        });
+        if (!anchorKey) setAnchorKey(effectiveAnchor);
+        if (rootPath) void selectChangeFile(rootPath, entry);
+        return;
+      }
+    }
+
+    if (e.ctrlKey || e.metaKey) {
+      let willSelect = true;
+      setSelectedKeys((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) {
+          next.delete(key);
+          willSelect = false;
+        } else {
+          next.add(key);
+          willSelect = true;
+        }
+        return next;
+      });
+      setAnchorKey(key);
+      if (willSelect && rootPath) {
+        void selectChangeFile(rootPath, entry);
+      }
+      return;
+    }
+
+    setSelectedKeys(new Set([key]));
+    setAnchorKey(key);
+    if (rootPath) void selectChangeFile(rootPath, entry);
+  };
+
+  const handleTreeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) {
+      return;
+    }
+
+    // Ctrl+A: select all visible files
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      if (visibleEntries.length > 0) {
+        setSelectedKeys(new Set(visibleEntries.map(entryKey)));
+        if (!anchorKey) setAnchorKey(entryKey(visibleEntries[0]));
+      }
+      return;
+    }
+
+    // Ctrl+Alt+A: Stage / Add to VCS
+    if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      const unstagedSel = selectedEntries.filter((item) => !item.staged);
+      if (rootPath && unstagedSel.length > 0) {
+        void stageFiles(rootPath, uniquePaths(unstagedSel));
+      }
+      return;
+    }
+
+    // Ctrl+Alt+Z: Rollback tracked selected files
+    if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      const trackedSel = selectedEntries.filter((item) => !item.untracked && item.status !== "U");
+      if (trackedSel.length > 0) {
+        setConfirmRollback(trackedSel);
+      }
+      return;
+    }
+
+    // Delete: Delete selected existing files
+    if (e.key === "Delete" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      const existingSel = dedupeByPath(selectedEntries.filter((item) => item.status !== "D"));
+      if (existingSel.length > 0) {
+        setConfirmDelete(existingSel);
+      }
+      return;
+    }
+
+    // F4 / Enter: Jump to Source
+    if ((e.key === "F4" || e.key === "Enter") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const existingSel = dedupeByPath(selectedEntries.filter((item) => item.status !== "D"));
+      if (existingSel.length > 0) {
+        e.preventDefault();
+        openEntriesInEditor(existingSel);
+      }
+      return;
+    }
+
+    // ArrowUp / ArrowDown navigation (with optional Shift range extension)
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && visibleEntries.length > 0) {
+      e.preventDefault();
+      const currentKey = selectedChange ? entryKey(selectedChange) : anchorKey;
+      const curIdx = currentKey
+        ? visibleEntries.findIndex((item) => entryKey(item) === currentKey)
+        : -1;
+      const delta = e.key === "ArrowDown" ? 1 : -1;
+      const nextIdx =
+        curIdx < 0
+          ? delta > 0
+            ? 0
+            : visibleEntries.length - 1
+          : Math.max(0, Math.min(visibleEntries.length - 1, curIdx + delta));
+      const nextEntry = visibleEntries[nextIdx];
+      const nextKey = entryKey(nextEntry);
+
+      if (e.shiftKey) {
+        const effAnchor = anchorKey ?? currentKey ?? nextKey;
+        const anchorIdx = visibleEntries.findIndex((item) => entryKey(item) === effAnchor);
+        if (anchorIdx >= 0) {
+          const start = Math.min(anchorIdx, nextIdx);
+          const end = Math.max(anchorIdx, nextIdx);
+          setSelectedKeys(new Set(visibleEntries.slice(start, end + 1).map(entryKey)));
+          if (!anchorKey) setAnchorKey(effAnchor);
+        } else {
+          setSelectedKeys(new Set([nextKey]));
+          setAnchorKey(nextKey);
+        }
+      } else {
+        setSelectedKeys(new Set([nextKey]));
+        setAnchorKey(nextKey);
+      }
+
+      if (rootPath) void selectChangeFile(rootPath, nextEntry);
+    }
+  };
+
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingSplit(true);
@@ -133,97 +740,75 @@ export function LocalChangesView() {
     window.addEventListener("blur", onUp);
   };
 
-  const renderEntryRow = (entry: GitFileEntry) => {
-    const isSelected =
-      selectedChange?.path === entry.path && selectedChange?.staged === entry.staged;
+  const openGroupContextMenu = (
+    e: React.MouseEvent,
+    groupName: string,
+    groupEntries: GitFileEntry[],
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    treeRef.current?.focus();
+    if (groupEntries.length === 0) {
+      openContextMenu(e.clientX, e.clientY, [
+        {
+          label: "Refresh",
+          icon: <RefreshCw size={13} strokeWidth={1.6} />,
+          disabled: !rootPath,
+          onClick: () => {
+            if (rootPath) void refreshStatus(rootPath);
+          },
+        },
+      ]);
+      return;
+    }
 
-    const fullPath = rootPath
-      ? `${rootPath.replace(/[\\/]+$/, "")}\\${entry.path.replace(/\//g, "\\")}`
-      : entry.path;
+    const groupKeys = new Set(groupEntries.map(entryKey));
+    setSelectedKeys(groupKeys);
+    setAnchorKey(entryKey(groupEntries[0]));
+
+    openEntriesContextMenu(e.clientX, e.clientY, groupEntries, groupEntries[0], [
+      {
+        label: `Select All in ${groupName} (${groupEntries.length})`,
+        icon: <CheckSquare size={13} strokeWidth={1.6} />,
+        onClick: () => {
+          setSelectedKeys(groupKeys);
+          setAnchorKey(entryKey(groupEntries[0]));
+        },
+      },
+    ]);
+  };
+
+  const renderEntryRow = (entry: GitFileEntry) => {
+    const key = entryKey(entry);
+    const isSelected = selectedKeys.has(key);
 
     return (
       <div
-        key={`${entry.staged ? "S" : "U"}-${entry.path}`}
-        onClick={() => rootPath && void selectChangeFile(rootPath, entry)}
+        key={key}
+        onClick={(e) => handleRowClick(e, entry)}
+        onDoubleClick={() => {
+          if (rootPath && entry.status !== "D") {
+            void useEditorStore.getState().openFile(toFullPath(rootPath, entry.path), rootPath);
+          }
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          if (rootPath) {
-            void selectChangeFile(rootPath, entry);
+          treeRef.current?.focus();
+
+          let targets: GitFileEntry[];
+          if (selectedKeys.has(key) && selectedEntries.length > 0) {
+            // Preserve existing multi-selection when right-clicking a selected item
+            targets = selectedEntries;
+          } else {
+            // Right-clicking an unselected item selects only it
+            setSelectedKeys(new Set([key]));
+            setAnchorKey(key);
+            if (rootPath) void selectChangeFile(rootPath, entry);
+            targets = [entry];
           }
-          openContextMenu(e.clientX, e.clientY, [
-            {
-              label: "Show Diff",
-              icon: <FileDiff size={13} strokeWidth={1.6} />,
-              onClick: () => {
-                if (rootPath) void selectChangeFile(rootPath, entry);
-              },
-            },
-            {
-              label: "Jump to Source",
-              icon: <FileText size={13} strokeWidth={1.6} />,
-              disabled: !rootPath || entry.status === "D",
-              onClick: () => {
-                if (rootPath) void useEditorStore.getState().openFile(fullPath, rootPath);
-              },
-            },
-            { divider: true },
-            entry.staged
-              ? {
-                  label: "Unstage",
-                  icon: <Minus size={13} strokeWidth={1.7} />,
-                  onClick: () => {
-                    if (rootPath) void unstageFiles(rootPath, [entry.path]);
-                  },
-                }
-              : {
-                  label: "Stage",
-                  icon: <Plus size={13} strokeWidth={1.7} />,
-                  onClick: () => {
-                    if (rootPath) void stageFiles(rootPath, [entry.path]);
-                  },
-                },
-            {
-              label: entry.untracked ? "Delete Untracked File..." : "Rollback...",
-              icon: <RotateCcw size={13} strokeWidth={1.6} />,
-              danger: true,
-              onClick: () => setConfirmRollback(entry),
-            },
-            { divider: true },
-            {
-              label: "Copy Path/Reference",
-              icon: <Copy size={13} strokeWidth={1.6} />,
-              children: [
-                {
-                  label: "Path From Content Root",
-                  onClick: () => {
-                    void navigator.clipboard?.writeText(entry.path);
-                    useUiStore.getState().setStatusMessage(`Copied relative path: ${entry.path}`);
-                  },
-                },
-                {
-                  label: "Absolute Path",
-                  onClick: () => {
-                    void navigator.clipboard?.writeText(fullPath);
-                    useUiStore.getState().setStatusMessage(`Copied path: ${fullPath}`);
-                  },
-                },
-                {
-                  label: "File Name",
-                  onClick: () => {
-                    void navigator.clipboard?.writeText(entry.name);
-                    useUiStore.getState().setStatusMessage(`Copied file name: ${entry.name}`);
-                  },
-                },
-              ],
-            },
-            {
-              label: "Open In Explorer",
-              icon: <FolderOpen size={13} strokeWidth={1.6} />,
-              disabled: !rootPath,
-              onClick: () => void backend.revealInExplorer(fullPath),
-            },
-          ]);
+
+          openEntriesContextMenu(e.clientX, e.clientY, targets, entry);
         }}
         className={`idea-tree-row group h-[22px] pl-6 pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
           isSelected ? "selected" : "hover:bg-[#EDF5FC]"
@@ -267,7 +852,7 @@ export function LocalChangesView() {
                   if (rootPath) void stageFiles(rootPath, [entry.path]);
                 }}
                 className="idea-row-action p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#0A7700]"
-                title="Stage"
+                title={entry.untracked ? "Add to VCS" : "Stage"}
               >
                 <Plus size={11} strokeWidth={1.8} />
               </button>
@@ -275,12 +860,20 @@ export function LocalChangesView() {
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setConfirmRollback(entry);
+                  if (entry.untracked || entry.status === "U") {
+                    setConfirmDelete([entry]);
+                  } else {
+                    setConfirmRollback([entry]);
+                  }
                 }}
                 className="idea-row-action p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#D51010]"
-                title="Rollback"
+                title={entry.untracked ? "Delete" : "Rollback"}
               >
-                <RotateCcw size={11} strokeWidth={1.6} />
+                {entry.untracked ? (
+                  <Trash2 size={11} strokeWidth={1.6} />
+                ) : (
+                  <RotateCcw size={11} strokeWidth={1.6} />
+                )}
               </button>
             </>
           )}
@@ -312,12 +905,17 @@ export function LocalChangesView() {
         <button
           type="button"
           onClick={() => {
-            if (selectedChange && !selectedChange.staged) {
-              setConfirmRollback(selectedChange);
+            const trackedSel = selectedEntries.filter(
+              (item) => !item.untracked && item.status !== "U",
+            );
+            if (trackedSel.length > 0) {
+              setConfirmRollback(trackedSel);
+            } else if (selectedEntries.length > 0) {
+              setConfirmDelete(dedupeByPath(selectedEntries.filter((e) => e.status !== "D")));
             }
           }}
           className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-          title="Rollback Selected"
+          title="Rollback Selected (Ctrl+Alt+Z)"
         >
           <IdeaRollbackIcon size={14} />
         </button>
@@ -356,16 +954,47 @@ export function LocalChangesView() {
 
       {/* 左栏：Changes / Unversioned Files 分组树 + 底部 Commit 区域 */}
       <div
+        ref={treeRef}
         style={{ width: `${leftWidth}px` }}
         tabIndex={0}
+        onKeyDown={handleTreeKeyDown}
         className="idea-tree idea-tool-surface flex flex-col min-w-[180px] shrink-0 bg-[#FFFFFF] focus:outline-none overflow-hidden"
       >
-        <div className="flex-1 min-h-0 overflow-y-auto py-0.5 select-none">
+        <div
+          className="flex-1 min-h-0 overflow-y-auto py-0.5 select-none"
+          onContextMenu={(e) => {
+            if (e.defaultPrevented) return;
+            e.preventDefault();
+            e.stopPropagation();
+            openContextMenu(e.clientX, e.clientY, [
+              {
+                label: "Select All",
+                shortcut: "Ctrl+A",
+                icon: <CheckSquare size={13} strokeWidth={1.6} />,
+                disabled: visibleEntries.length === 0,
+                onClick: () => {
+                  setSelectedKeys(new Set(visibleEntries.map(entryKey)));
+                  if (visibleEntries.length > 0) setAnchorKey(entryKey(visibleEntries[0]));
+                },
+              },
+              { divider: true },
+              {
+                label: "Refresh",
+                icon: <RefreshCw size={13} strokeWidth={1.6} />,
+                disabled: !rootPath,
+                onClick: () => {
+                  if (rootPath) void refreshStatus(rootPath);
+                },
+              },
+            ]);
+          }}
+        >
           {/* Staged Changes */}
           {staged.length > 0 && (
             <div>
               <div
                 onClick={() => setStagedOpen((v) => !v)}
+                onContextMenu={(e) => openGroupContextMenu(e, "Staged", staged)}
                 className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
               >
                 <span className="text-[#6E6E6E]">
@@ -384,6 +1013,7 @@ export function LocalChangesView() {
           <div>
             <div
               onClick={() => setChangesOpen((v) => !v)}
+              onContextMenu={(e) => openGroupContextMenu(e, "Changes", trackedUnstaged)}
               className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
             >
               <span className="text-[#6E6E6E]">
@@ -407,6 +1037,7 @@ export function LocalChangesView() {
             <div className="mt-0.5">
               <div
                 onClick={() => setUnversionedOpen((v) => !v)}
+                onContextMenu={(e) => openGroupContextMenu(e, "Unversioned Files", unversionedFiles)}
                 className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
               >
                 <span className="text-[#6E6E6E]">
@@ -421,6 +1052,27 @@ export function LocalChangesView() {
             </div>
           )}
         </div>
+
+        {/* 多选提示条 */}
+        {selectedEntries.length > 1 && (
+          <div className="h-[20px] px-2 border-t border-[#E5E5E5] bg-[#F7F7F7] flex items-center justify-between text-[11px] text-[#595959] shrink-0 select-none">
+            <span>{selectedEntries.length} files selected</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedChange) {
+                  setSelectedKeys(new Set([entryKey(selectedChange)]));
+                  setAnchorKey(entryKey(selectedChange));
+                } else {
+                  setSelectedKeys(new Set());
+                }
+              }}
+              className="text-[#2675BF] hover:underline"
+            >
+              Clear
+            </button>
+          </div>
+        )}
 
         {/* 经典 Commit 框 */}
         <div className="p-1.5 border-t border-[#D1D1D1] bg-[#F2F2F2] shrink-0">
@@ -482,18 +1134,36 @@ export function LocalChangesView() {
         <DiffViewer diff={selectedDiff} />
       </div>
 
-      {/* Rollback 确认弹窗 */}
-      {confirmRollback && (
+      {/* Rollback 确认弹窗（支持单文件与多文件批量还原） */}
+      {confirmRollback && confirmRollback.length > 0 && (
         <div className="fixed inset-0 z-50 bg-black/20 flex items-center justify-center">
-          <div className="w-80 bg-[#F2F2F2] border border-[#C4C4C4] shadow-lg overflow-hidden text-[12px]">
+          <div className="w-[380px] max-w-[92vw] bg-[#F2F2F2] border border-[#C4C4C4] shadow-lg overflow-hidden text-[12px]">
             <div className="px-3 py-2 bg-[#F2F2F2] border-b border-[#D1D1D1] font-semibold text-[#000000]">
               Rollback Changes
             </div>
             <div className="p-4 bg-white">
-              <p className="text-[#1D1D1D] mb-4 break-all">
-                Discard local changes in{" "}
-                <span className="font-semibold">{confirmRollback.path}</span>? This cannot be undone.
-              </p>
+              {confirmRollback.length === 1 ? (
+                <p className="text-[#1D1D1D] mb-4 break-all">
+                  Discard local changes in{" "}
+                  <span className="font-semibold">{confirmRollback[0].path}</span>? This cannot be
+                  undone.
+                </p>
+              ) : (
+                <div className="mb-4">
+                  <p className="text-[#1D1D1D] mb-2">
+                    Discard local changes in{" "}
+                    <span className="font-semibold">{confirmRollback.length} files</span>? This
+                    cannot be undone.
+                  </p>
+                  <div className="max-h-36 overflow-y-auto border border-[#D1D1D1] bg-[#F7F7F7] px-2 py-1 text-[11px] font-mono text-[#333333] space-y-0.5">
+                    {uniquePaths(confirmRollback).map((p) => (
+                      <div key={p} className="truncate" title={p}>
+                        {p}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -505,19 +1175,66 @@ export function LocalChangesView() {
                 <button
                   type="button"
                   onClick={async () => {
-                    const target = confirmRollback;
+                    const targets = confirmRollback;
                     setConfirmRollback(null);
-                    if (rootPath) {
-                      await rollbackFiles(
-                        rootPath,
-                        target.untracked ? [] : [target.path],
-                        target.untracked ? [target.path] : [],
-                      );
-                    }
+                    await executeRollback(targets);
                   }}
                   className="px-3 py-1 idea-btn-primary"
                 >
                   Rollback
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete 确认弹窗（移动到回收站，支持单文件与多文件批量删除） */}
+      {confirmDelete && confirmDelete.length > 0 && (
+        <div className="fixed inset-0 z-50 bg-black/20 flex items-center justify-center">
+          <div className="w-[380px] max-w-[92vw] bg-[#F2F2F2] border border-[#C4C4C4] shadow-lg overflow-hidden text-[12px]">
+            <div className="px-3 py-2 bg-[#F2F2F2] border-b border-[#D1D1D1] font-semibold text-[#000000]">
+              Delete {confirmDelete.length === 1 ? "File" : `${confirmDelete.length} Files`}
+            </div>
+            <div className="p-4 bg-white">
+              {confirmDelete.length === 1 ? (
+                <p className="text-[#1D1D1D] mb-4 break-all">
+                  Move <span className="font-semibold">{confirmDelete[0].path}</span> to Recycle
+                  Bin?
+                </p>
+              ) : (
+                <div className="mb-4">
+                  <p className="text-[#1D1D1D] mb-2">
+                    Move <span className="font-semibold">{confirmDelete.length} files</span> to
+                    Recycle Bin?
+                  </p>
+                  <div className="max-h-36 overflow-y-auto border border-[#D1D1D1] bg-[#F7F7F7] px-2 py-1 text-[11px] font-mono text-[#333333] space-y-0.5">
+                    {uniquePaths(confirmDelete).map((p) => (
+                      <div key={p} className="truncate" title={p}>
+                        {p}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(null)}
+                  className="px-3 py-1 idea-btn-default"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const targets = confirmDelete;
+                    setConfirmDelete(null);
+                    await executeDelete(targets);
+                  }}
+                  className="px-3 py-1 idea-btn-primary"
+                >
+                  Delete
                 </button>
               </div>
             </div>

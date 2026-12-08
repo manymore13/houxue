@@ -78,6 +78,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (!opts?.skipPersist) {
         void persistSessionNow();
       }
+      // Warm up Rust workspace file index in background for instant Ctrl+P
+      void backend.refreshWorkspaceIndex(cleanRoot).catch(() => {});
     } catch (err) {
       useUiStore.getState().pushToast("error", `Failed to open folder: ${String(err)}`);
     }

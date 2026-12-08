@@ -12,7 +12,11 @@ import type {
   FsChangedEvent,
   GitDiffPayload,
   GitStatusPayload,
-  SearchMatchFile,
+  LargeFileInfo,
+  LargeFileLinesPayload,
+  LargeFileSearchResult,
+  QuickOpenSearchResult,
+  SearchResponse,
   SessionState,
 } from "../types/models";
 
@@ -116,16 +120,63 @@ export const tauriBackend: BackendAdapter = {
     return convertFileSrc(fullPath);
   },
 
+  async largeFileOpen(path) {
+    return invoke<LargeFileInfo>("large_file_open", { path });
+  },
+
+  async largeFileInfo(path) {
+    return invoke<LargeFileInfo>("large_file_info", { path });
+  },
+
+  async largeFileReadLines(path, startLine, count) {
+    return invoke<LargeFileLinesPayload>("large_file_read_lines", {
+      path,
+      startLine,
+      count,
+    });
+  },
+
+  async largeFileSearch(path, query, caseSensitive, regex, startLine, maxMatches) {
+    return invoke<LargeFileSearchResult>("large_file_search", {
+      path,
+      query,
+      caseSensitive,
+      regex,
+      startLine,
+      maxMatches: maxMatches ?? 200,
+    });
+  },
+
+  async largeFileClose(path) {
+    await invoke("large_file_close", { path });
+  },
+
   async listWorkspaceFiles(root) {
     return invoke<string[]>("list_workspace_files", { root });
   },
 
-  async searchInFiles(root, query, caseSensitive, regex) {
-    return invoke<SearchMatchFile[]>("search_in_files", {
+  async refreshWorkspaceIndex(root) {
+    return invoke<number>("refresh_workspace_index", { root });
+  },
+
+  async searchWorkspaceFiles(root, query, limit, recentFiles) {
+    return invoke<QuickOpenSearchResult>("search_workspace_files", {
+      root,
+      query,
+      limit: limit ?? 50,
+      recentFiles: recentFiles ?? [],
+    });
+  },
+
+  async searchInFiles(root, query, caseSensitive, regex, options) {
+    return invoke<SearchResponse>("search_in_files", {
       root,
       query,
       caseSensitive,
       regex,
+      wholeWord: options?.wholeWord ?? false,
+      fileMask: options?.fileMask ?? null,
+      includeLargeFiles: options?.includeLargeFiles ?? false,
     });
   },
 

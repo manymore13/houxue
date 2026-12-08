@@ -7,7 +7,13 @@ import type {
   GitDiffPayload,
   GitFileEntry,
   GitStatusPayload,
+  LargeFileInfo,
+  LargeFileLinesPayload,
+  LargeFileSearchResult,
+  QuickOpenItem,
+  QuickOpenSearchResult,
   SearchMatchFile,
+  SearchResponse,
   SessionState,
 } from "../types/models";
 
@@ -517,6 +523,83 @@ export const mockBackend: BackendAdapter = {
     return binaryImages.get(resolved)?.url ?? IMG_AFTER;
   },
 
+  async largeFileOpen(path): Promise<LargeFileInfo> {
+    const norm = path.replace(/\//g, "\\");
+    const text = files.get(norm) ?? "";
+    const lines = text ? text.split(/\r?\n/) : [""];
+    return {
+      path: norm,
+      size: text.length,
+      totalLines: lines.length,
+      indexed: true,
+      indexedBytes: text.length,
+      eol: text.includes("\r\n") ? "CRLF" : "LF",
+    };
+  },
+
+  async largeFileInfo(path): Promise<LargeFileInfo> {
+    return mockBackend.largeFileOpen(path);
+  },
+
+  async largeFileReadLines(path, startLine, count): Promise<LargeFileLinesPayload> {
+    const norm = path.replace(/\//g, "\\");
+    const text = files.get(norm) ?? "";
+    const all = text ? text.split(/\r?\n/) : [""];
+    const slice = all.slice(startLine, startLine + count).map((t, i) => ({
+      lineNumber: startLine + i + 1,
+      text: t,
+      truncated: false,
+    }));
+    return {
+      path: norm,
+      startLine,
+      totalLines: all.length,
+      indexed: true,
+      size: text.length,
+      lines: slice,
+    };
+  },
+
+  async largeFileSearch(
+    path,
+    query,
+    caseSensitive,
+    useRegex,
+    startLine,
+    maxMatches = 200,
+  ): Promise<LargeFileSearchResult> {
+    if (!query.trim()) return { matches: [], hasMore: false, cancelled: false };
+    const norm = path.replace(/\//g, "\\");
+    const text = files.get(norm) ?? "";
+    const lines = text.split(/\r?\n/);
+    const matcher = useRegex
+      ? new RegExp(query, caseSensitive ? "" : "i")
+      : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), caseSensitive ? "" : "i");
+    const matches: LargeFileSearchResult["matches"] = [];
+    let hasMore = false;
+    for (let i = startLine; i < lines.length; i++) {
+      const m = matcher.exec(lines[i]);
+      if (m) {
+        if (matches.length >= maxMatches) {
+          hasMore = true;
+          break;
+        }
+        matches.push({
+          line: i + 1,
+          column: m.index + 1,
+          text: lines[i].slice(0, 240),
+          matchStart: m.index,
+          matchEnd: m.index + m[0].length,
+        });
+      }
+    }
+    return { matches, hasMore, cancelled: false };
+  },
+
+  async largeFileClose() {
+    // Mock no-op
+  },
+
   async listWorkspaceFiles(root) {
     const list: string[] = [];
     for (const p of files.keys()) list.push(toRel(p, root));
@@ -524,14 +607,103 @@ export const mockBackend: BackendAdapter = {
     return list.sort();
   },
 
-  async searchInFiles(root, query, caseSensitive, useRegex) {
-    if (!query.trim()) return [];
-    const results: SearchMatchFile[] = [];
-    const matcher = useRegex
-      ? new RegExp(query, caseSensitive ? "g" : "gi")
-      : new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), caseSensitive ? "g" : "gi");
+  async refreshWorkspaceIndex(root) {
+    const list = await mockBackend.listWorkspaceFiles(root);
+    return list.length;
+  },
 
+  async searchWorkspaceFiles(root, query, limit = 50, recentFiles = []): Promise<QuickOpenSearchResult> {
+    const all = await mockBackend.listWorkspaceFiles(root);
+    let qPart = query.trim();
+    let jumpLine: number | null = null;
+    const colonIdx = qPart.lastIndexOf(":");
+    if (colonIdx >= 0) {
+      const maybeLine = qPart.slice(colonIdx + 1).trim();
+      if (/^\d+$/.test(maybeLine) && Number(maybeLine) > 0) {
+        jumpLine = Number(maybeLine);
+        qPart = qPart.slice(0, colonIdx).trim();
+      }
+    }
+    const tokens = qPart.toLowerCase().split(/\s+/).filter(Boolean);
+    const recentMap = new Map<string, number>();
+    recentFiles.forEach((r, i) => recentMap.set(r, Math.max(10, 150 - i * 5)));
+
+    const items: QuickOpenItem[] = [];
+    for (const rel of all) {
+      const lower = rel.toLowerCase();
+      let ok = true;
+      let score = recentMap.get(rel) ?? 0;
+      const indices: number[] = [];
+      for (const tok of tokens) {
+        let qi = 0;
+        for (let ti = 0; ti < lower.length && qi < tok.length; ti++) {
+          if (lower[ti] === tok[qi]) {
+            indices.push(ti);
+            qi++;
+          }
+        }
+        if (qi < tok.length) {
+          ok = false;
+          break;
+        }
+        const name = lower.split("/").pop() ?? lower;
+        if (name.includes(tok)) score += 80;
+        else score += 20;
+      }
+      if (ok) {
+        items.push({ relativePath: rel, score: score - rel.length * 0.05, matchIndices: indices });
+      }
+    }
+    items.sort((a, b) => b.score - a.score);
+    return {
+      items: items.slice(0, limit),
+      totalIndexed: all.length,
+      truncated: false,
+      jumpLine,
+    };
+  },
+
+  async searchInFiles(root, query, caseSensitive, useRegex, options): Promise<SearchResponse> {
+    const started = performance.now();
+    if (!query.trim()) {
+      return {
+        files: [],
+        totalMatches: 0,
+        truncated: false,
+        skippedLargeFiles: 0,
+        cancelled: false,
+        elapsedMs: 0,
+      };
+    }
+    const results: SearchMatchFile[] = [];
+    const base = useRegex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = options?.wholeWord ? `\\b(?:${base})\\b` : base;
+    const matcher = new RegExp(pattern, caseSensitive ? "g" : "gi");
+
+    const masks = (options?.fileMask ?? "")
+      .split(/[,;]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const matchMask = (rel: string) => {
+      if (masks.length === 0) return true;
+      const name = rel.split("/").pop() ?? rel;
+      const inc = masks.filter((m) => !m.startsWith("!"));
+      const exc = masks.filter((m) => m.startsWith("!")).map((m) => m.slice(1).trim());
+      const globToRe = (g: string) =>
+        new RegExp(
+          "^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$",
+          "i",
+        );
+      if (exc.some((e) => globToRe(e).test(e.includes("/") ? rel : name))) return false;
+      if (inc.length === 0) return true;
+      return inc.some((i) => globToRe(i).test(i.includes("/") ? rel : name));
+    };
+
+    let totalMatches = 0;
     for (const [path, content] of files.entries()) {
+      const rel = toRel(path, root);
+      if (!matchMask(rel)) continue;
       const lines = content.split(/\r?\n/);
       const matches: SearchMatchFile["matches"] = [];
       lines.forEach((lineText, idx) => {
@@ -541,17 +713,25 @@ export const mockBackend: BackendAdapter = {
           matches.push({
             line: idx + 1,
             column: m.index + 1,
-            text: lineText,
+            text: lineText.slice(0, 240),
             matchStart: m.index,
             matchEnd: m.index + m[0].length,
           });
         }
       });
       if (matches.length > 0) {
-        results.push({ path, relativePath: toRel(path, root), matches });
+        totalMatches += matches.length;
+        results.push({ path, relativePath: rel, matches });
       }
     }
-    return results;
+    return {
+      files: results,
+      totalMatches,
+      truncated: false,
+      skippedLargeFiles: 0,
+      cancelled: false,
+      elapsedMs: Math.round(performance.now() - started),
+    };
   },
 
   async gitInit() {

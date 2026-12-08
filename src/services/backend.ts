@@ -7,7 +7,11 @@ import type {
   FsChangedEvent,
   GitDiffPayload,
   GitStatusPayload,
-  SearchMatchFile,
+  LargeFileInfo,
+  LargeFileLinesPayload,
+  LargeFileSearchResult,
+  QuickOpenSearchResult,
+  SearchResponse,
   SessionState,
   TerminalShell,
 } from "../types/models";
@@ -33,13 +37,42 @@ export interface BackendAdapter {
   openExternalUrl: (url: string) => Promise<void>;
   resolveAssetUrl: (docPath: string, relSrc: string) => string;
 
+  largeFileOpen: (path: string) => Promise<LargeFileInfo>;
+  largeFileInfo: (path: string) => Promise<LargeFileInfo>;
+  largeFileReadLines: (
+    path: string,
+    startLine: number,
+    count: number,
+  ) => Promise<LargeFileLinesPayload>;
+  largeFileSearch: (
+    path: string,
+    query: string,
+    caseSensitive: boolean,
+    regex: boolean,
+    startLine: number,
+    maxMatches?: number,
+  ) => Promise<LargeFileSearchResult>;
+  largeFileClose: (path: string) => Promise<void>;
+
   listWorkspaceFiles: (root: string) => Promise<string[]>;
+  refreshWorkspaceIndex: (root: string) => Promise<number>;
+  searchWorkspaceFiles: (
+    root: string,
+    query: string,
+    limit?: number,
+    recentFiles?: string[],
+  ) => Promise<QuickOpenSearchResult>;
   searchInFiles: (
     root: string,
     query: string,
     caseSensitive: boolean,
     regex: boolean,
-  ) => Promise<SearchMatchFile[]>;
+    options?: {
+      wholeWord?: boolean;
+      fileMask?: string;
+      includeLargeFiles?: boolean;
+    },
+  ) => Promise<SearchResponse>;
 
   gitInit: (root: string) => Promise<void>;
   gitStatus: (root: string) => Promise<GitStatusPayload>;

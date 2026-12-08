@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Filter, Search, X } from "lucide-react";
 import { backend } from "../../services/backend";
 import type { SearchMatchFile } from "../../types/models";
 import { useEditorStore } from "../../stores/editorStore";
@@ -16,10 +16,20 @@ export function GlobalSearchModal() {
   const [query, setQuery] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [useRegex, setUseRegex] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const [fileMask, setFileMask] = useState("");
+  const [includeLargeFiles, setIncludeLargeFiles] = useState(false);
+
   const [results, setResults] = useState<SearchMatchFile[]>([]);
+  const [totalMatches, setTotalMatches] = useState(0);
+  const [truncated, setTruncated] = useState(false);
+  const [skippedLargeFiles, setSkippedLargeFiles] = useState(0);
+  const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [selectedIdx, setSelectedIdx] = useState(0);
+
+  const searchSeqRef = useRef(0);
 
   const flatHits = results.flatMap((file) =>
     file.matches.map((m) => ({ path: file.path, line: m.line })),
@@ -28,31 +38,52 @@ export function GlobalSearchModal() {
   useEffect(() => {
     if (!visible || !rootPath) return;
     if (!query.trim()) {
+      searchSeqRef.current++;
       setResults([]);
+      setTotalMatches(0);
+      setTruncated(false);
+      setSkippedLargeFiles(0);
+      setElapsedMs(null);
       setSearchError(null);
+      setSearching(false);
       setSelectedIdx(0);
       return;
     }
+
+    const seq = ++searchSeqRef.current;
     const timer = window.setTimeout(async () => {
       setSearching(true);
       setSearchError(null);
       try {
-        const res = await backend.searchInFiles(rootPath, query, caseSensitive, useRegex);
-        setResults(res);
+        const res = await backend.searchInFiles(rootPath, query, caseSensitive, useRegex, {
+          wholeWord,
+          fileMask: fileMask.trim() || undefined,
+          includeLargeFiles,
+        });
+        if (seq !== searchSeqRef.current || res.cancelled) return;
+        setResults(res.files);
+        setTotalMatches(res.totalMatches);
+        setTruncated(res.truncated);
+        setSkippedLargeFiles(res.skippedLargeFiles);
+        setElapsedMs(res.elapsedMs);
         setSelectedIdx(0);
       } catch (err) {
+        if (seq !== searchSeqRef.current) return;
         setResults([]);
+        setTotalMatches(0);
+        setTruncated(false);
+        setSkippedLargeFiles(0);
         setSearchError(String(err));
       } finally {
-        setSearching(false);
+        if (seq === searchSeqRef.current) {
+          setSearching(false);
+        }
       }
-    }, 200);
+    }, 180);
     return () => window.clearTimeout(timer);
-  }, [visible, rootPath, query, caseSensitive, useRegex]);
+  }, [visible, rootPath, query, caseSensitive, useRegex, wholeWord, fileMask, includeLargeFiles]);
 
   if (!visible) return null;
-
-  const totalHits = results.reduce((acc, f) => acc + f.matches.length, 0);
 
   return (
     <div
@@ -61,8 +92,9 @@ export function GlobalSearchModal() {
       }}
       className="fixed inset-0 z-50 bg-black/15 flex items-start justify-center pt-[10vh]"
     >
-      <div className="w-[680px] max-w-[94vw] bg-white border border-[#C4C4C4] rounded-[2px] shadow-xl overflow-hidden text-[12px]">
-        <div className="h-[36px] px-3 border-b border-[#D1D1D1] flex items-center gap-2 bg-[#F2F2F2]">
+      <div className="w-[720px] max-w-[94vw] bg-white border border-[#C4C4C4] rounded-[2px] shadow-xl overflow-hidden text-[12px]">
+        {/* Row 1: Query + Flags */}
+        <div className="h-[36px] px-3 border-b border-[#D1D1D1] flex items-center gap-1.5 bg-[#F2F2F2]">
           <Search size={14} strokeWidth={1.6} className="text-inkMuted shrink-0" />
           <input
             autoFocus
@@ -102,6 +134,18 @@ export function GlobalSearchModal() {
           </button>
           <button
             type="button"
+            onClick={() => setWholeWord((v) => !v)}
+            className={`px-1.5 py-0.5 rounded-[2px] font-mono text-[11px] border ${
+              wholeWord
+                ? "bg-[#D5D5D5] border-[#87AFDA] text-[#000000] font-semibold"
+                : "border-transparent text-[#595959] hover:bg-[#DFDFDF]"
+            }`}
+            title="Words (Whole Word)"
+          >
+            W
+          </button>
+          <button
+            type="button"
             onClick={() => setUseRegex((v) => !v)}
             className={`px-1.5 py-0.5 rounded-[2px] font-mono text-[11px] border ${
               useRegex
@@ -122,18 +166,54 @@ export function GlobalSearchModal() {
           </button>
         </div>
 
-        <div className="px-3 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11px] text-[#595959] flex justify-between">
+        {/* Row 2: File Mask + Large Files Toggle */}
+        <div className="px-3 py-1.5 bg-[#F7F7F7] border-b border-[#D1D1D1] flex items-center gap-3 text-[11px]">
+          <div className="flex items-center gap-1.5 flex-1 min-w-0">
+            <Filter size={12} className="text-[#6E6E6E] shrink-0" />
+            <span className="text-[#595959] shrink-0">File mask:</span>
+            <input
+              value={fileMask}
+              onChange={(e) => setFileMask(e.target.value)}
+              placeholder="*.ts, *.md, !*.lock"
+              className="flex-1 min-w-0 h-[20px] px-1.5 bg-white border border-[#C4C4C4] rounded-[2px] font-mono text-[11px] text-[#000000] focus:outline-none focus:border-[#4F9EE3]"
+            />
+          </div>
+          <label className="flex items-center gap-1.5 text-[#595959] cursor-pointer select-none shrink-0">
+            <input
+              type="checkbox"
+              checked={includeLargeFiles}
+              onChange={(e) => setIncludeLargeFiles(e.target.checked)}
+              className="accent-[#2675BF]"
+            />
+            <span>Include &gt;10MB files</span>
+          </label>
+        </div>
+
+        {/* Row 3: Status / Truncation / Skipped Summary */}
+        <div className="px-3 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11px] text-[#595959] flex items-center justify-between gap-2">
           <span className={searchError ? "text-[#D51010]" : ""}>
             {!rootPath
               ? "Open a workspace folder to search in files"
               : searchError
                 ? `Search failed: ${searchError}`
                 : searching
-                  ? "Searching..."
+                  ? "Searching in parallel..."
                   : query.trim()
-                    ? `${totalHits} ${totalHits === 1 ? "match" : "matches"} in ${results.length} ${results.length === 1 ? "file" : "files"}`
-                    : "Type to search across files (skips .gitignore and files > 2MB)"}
+                    ? `${totalMatches}${truncated ? "+" : ""} ${totalMatches === 1 ? "match" : "matches"} in ${results.length}${truncated ? "+" : ""} ${results.length === 1 ? "file" : "files"}${elapsedMs !== null ? ` · ${elapsedMs} ms` : ""}`
+                    : "Parallel streaming search across workspace (respects .gitignore)"}
           </span>
+          <div className="flex items-center gap-2 shrink-0 text-[10px]">
+            {truncated && (
+              <span className="px-1.5 py-0.5 rounded-[2px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]">
+                Truncated (refine mask)
+              </span>
+            )}
+            {skippedLargeFiles > 0 && !includeLargeFiles && (
+              <span className="text-[#787878]">
+                {skippedLargeFiles} large {skippedLargeFiles === 1 ? "file" : "files"} (&gt;10MB) skipped
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="max-h-[380px] overflow-y-auto py-1">

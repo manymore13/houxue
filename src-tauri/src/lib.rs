@@ -1,5 +1,6 @@
 pub mod fs;
 pub mod git;
+pub mod large_file;
 pub mod preview_server;
 pub mod pty;
 pub mod search;
@@ -8,8 +9,11 @@ pub mod watcher;
 pub mod window_fix;
 
 use fs::SelfWriteGuard;
+use large_file::LargeFileManager;
 use preview_server::PreviewServerState;
 use pty::PtyManager;
+use search::{SearchCancelState, WorkspaceIndexState};
+use std::sync::Arc;
 use tauri::{Manager, RunEvent};
 use watcher::WatcherState;
 
@@ -27,6 +31,9 @@ pub fn run() {
         .manage(WatcherState::default())
         .manage(PtyManager::default())
         .manage(PreviewServerState::default())
+        .manage(LargeFileManager::default())
+        .manage(Arc::new(WorkspaceIndexState::default()))
+        .manage(Arc::new(SearchCancelState::default()))
         .invoke_handler(tauri::generate_handler![
             fs::read_dir,
             fs::read_file,
@@ -36,6 +43,11 @@ pub fn run() {
             fs::rename_entry,
             fs::trash_entry,
             fs::reveal_in_explorer,
+            large_file::large_file_open,
+            large_file::large_file_info,
+            large_file::large_file_read_lines,
+            large_file::large_file_search,
+            large_file::large_file_close,
             preview_server::start_preview_server,
             preview_server::stop_preview_server,
             preview_server::open_external_url,
@@ -44,6 +56,8 @@ pub fn run() {
             session::load_session,
             session::save_session,
             search::list_workspace_files,
+            search::refresh_workspace_index,
+            search::search_workspace_files,
             search::search_in_files,
             git::git_init,
             git::git_status,
@@ -77,6 +91,8 @@ pub fn run() {
             pty_mgr.kill_all();
             let preview_srv = app_handle.state::<PreviewServerState>();
             preview_srv.stop();
+            let large_files = app_handle.state::<LargeFileManager>();
+            large_files.close_all();
         }
     });
 }

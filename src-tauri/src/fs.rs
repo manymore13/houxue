@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const LARGE_FILE_THRESHOLD: u64 = 2 * 1024 * 1024; // 2 MB
-const MAX_OPEN_FILE_BYTES: u64 = 20 * 1024 * 1024; // 20 MB hard safety cap
+const LARGE_FILE_THRESHOLD: u64 = 2 * 1024 * 1024; // 2 MB (lightweight editable mode)
+const VIRTUAL_FILE_THRESHOLD: u64 = 10 * 1024 * 1024; // 10 MB (read-only virtual streaming mode)
+const MAX_IMAGE_FILE_BYTES: u64 = 20 * 1024 * 1024; // 20 MB image preview cap
 const BINARY_PROBE_BYTES: usize = 8192;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -86,6 +87,8 @@ pub struct FileContentPayload {
     pub path: String,
     pub content: String,
     pub is_large: bool,
+    #[serde(default)]
+    pub is_virtual: bool,
     pub is_binary: bool,
     pub is_image: bool,
     pub image_data_url: Option<String>,
@@ -214,8 +217,7 @@ pub fn read_dir(path: String, root: String) -> Result<Vec<FileNode>, String> {
     Ok(nodes)
 }
 
-#[tauri::command]
-pub fn read_file(path: String) -> Result<FileContentPayload, String> {
+pub fn read_file_sync(path: String) -> Result<FileContentPayload, String> {
     let file_path = PathBuf::from(&path);
     let meta = fs::metadata(&file_path).map_err(|e| format!("读取文件信息失败: {e}"))?;
     if meta.is_dir() {
@@ -224,7 +226,7 @@ pub fn read_file(path: String) -> Result<FileContentPayload, String> {
     let size = meta.len();
 
     if is_image_ext(&file_path) {
-        if size > MAX_OPEN_FILE_BYTES {
+        if size > MAX_IMAGE_FILE_BYTES {
             return Err(format!(
                 "图片文件过大（{:.1} MB），超过 20 MB 预览上限",
                 size as f64 / (1024.0 * 1024.0)
@@ -237,6 +239,7 @@ pub fn read_file(path: String) -> Result<FileContentPayload, String> {
             path,
             content: String::new(),
             is_large: size > LARGE_FILE_THRESHOLD,
+            is_virtual: false,
             is_binary: true,
             is_image: true,
             image_data_url: Some(format!("data:{mime};base64,{b64}")),
@@ -245,7 +248,7 @@ pub fn read_file(path: String) -> Result<FileContentPayload, String> {
         });
     }
 
-    // Probe first 8 KB before loading entire file to prevent OOM on huge binary files
+    // Probe first 8 KB before loading entire file to prevent OOM on huge binary or virtual files
     let mut file = File::open(&file_path).map_err(|e| format!("读取文件失败: {e}"))?;
     let mut probe = vec![0u8; BINARY_PROBE_BYTES.min(size as usize)];
     let mut probe_read = 0usize;
@@ -263,6 +266,7 @@ pub fn read_file(path: String) -> Result<FileContentPayload, String> {
             path,
             content: String::new(),
             is_large: size > LARGE_FILE_THRESHOLD,
+            is_virtual: false,
             is_binary: true,
             is_image: false,
             image_data_url: None,
@@ -271,11 +275,24 @@ pub fn read_file(path: String) -> Result<FileContentPayload, String> {
         });
     }
 
-    if size > MAX_OPEN_FILE_BYTES {
-        return Err(format!(
-            "文件过大（{:.1} MB），超过 20 MB 直接打开上限",
-            size as f64 / (1024.0 * 1024.0)
-        ));
+    // Ultra-large text file (> 10 MB): hand off to streaming virtual viewer without loading into RAM
+    if size > VIRTUAL_FILE_THRESHOLD {
+        let eol = if probe.windows(2).any(|w| w == b"\r\n") {
+            "CRLF"
+        } else {
+            "LF"
+        };
+        return Ok(FileContentPayload {
+            path,
+            content: String::new(),
+            is_large: true,
+            is_virtual: true,
+            is_binary: false,
+            is_image: false,
+            image_data_url: None,
+            size,
+            eol: eol.to_string(),
+        });
     }
 
     let mut bytes = Vec::with_capacity(size as usize);
@@ -290,12 +307,20 @@ pub fn read_file(path: String) -> Result<FileContentPayload, String> {
         path,
         content: text,
         is_large: size > LARGE_FILE_THRESHOLD,
+        is_virtual: false,
         is_binary: false,
         is_image: false,
         image_data_url: None,
         size,
         eol: eol.to_string(),
     })
+}
+
+#[tauri::command]
+pub async fn read_file(path: String) -> Result<FileContentPayload, String> {
+    tokio::task::spawn_blocking(move || read_file_sync(path))
+        .await
+        .map_err(|e| format!("读取文件任务异常: {e}"))?
 }
 
 pub fn write_file_inner(
@@ -526,32 +551,45 @@ mod tests {
         let dir = make_temp_dir("readfile");
 
         // Directory should return clean error
-        assert!(read_file(dir.to_string_lossy().to_string()).is_err());
+        assert!(read_file_sync(dir.to_string_lossy().to_string()).is_err());
 
         // Normal CRLF file
         let text_path = dir.join("note.md");
         fs::write(&text_path, "第一行\r\n第二行").unwrap();
-        let payload = read_file(text_path.to_string_lossy().to_string()).unwrap();
+        let payload = read_file_sync(text_path.to_string_lossy().to_string()).unwrap();
         assert!(!payload.is_binary);
         assert!(!payload.is_large);
+        assert!(!payload.is_virtual);
         assert_eq!(payload.eol, "CRLF");
         assert_eq!(payload.content, "第一行\r\n第二行");
 
         // Binary file with null byte in first 8KB
         let bin_path = dir.join("app.dat");
         fs::write(&bin_path, b"HDR\x00\x01\x02").unwrap();
-        let bin_payload = read_file(bin_path.to_string_lossy().to_string()).unwrap();
+        let bin_payload = read_file_sync(bin_path.to_string_lossy().to_string()).unwrap();
         assert!(bin_payload.is_binary);
         assert!(bin_payload.content.is_empty());
 
-        // Large text file > 2MB
+        // Large text file > 2MB (editable large mode)
         let large_path = dir.join("large.txt");
         let large_bytes = vec![b'x'; (LARGE_FILE_THRESHOLD as usize) + 128];
         fs::write(&large_path, large_bytes).unwrap();
-        let large_payload = read_file(large_path.to_string_lossy().to_string()).unwrap();
+        let large_payload = read_file_sync(large_path.to_string_lossy().to_string()).unwrap();
         assert!(!large_payload.is_binary);
         assert!(large_payload.is_large);
+        assert!(!large_payload.is_virtual);
         assert_eq!(large_payload.eol, "LF");
+
+        // Virtual text file > 10MB (streaming read-only mode)
+        let virtual_path = dir.join("huge.log");
+        let virtual_bytes = vec![b'y'; (VIRTUAL_FILE_THRESHOLD as usize) + 128];
+        fs::write(&virtual_path, virtual_bytes).unwrap();
+        let virtual_payload = read_file_sync(virtual_path.to_string_lossy().to_string()).unwrap();
+        assert!(!virtual_payload.is_binary);
+        assert!(virtual_payload.is_large);
+        assert!(virtual_payload.is_virtual);
+        assert!(virtual_payload.content.is_empty());
+        assert_eq!(virtual_payload.size, VIRTUAL_FILE_THRESHOLD + 128);
 
         let _ = fs::remove_dir_all(&dir);
     }
