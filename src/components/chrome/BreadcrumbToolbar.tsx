@@ -193,7 +193,7 @@ export function BreadcrumbToolbar() {
         <button
           type="button"
           onClick={() => toggleBottomTab("terminal")}
-          className="h-[22px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[3px] flex items-center gap-2 text-[11.5px] text-[#000000]"
+          className="idea-control-surface h-[22px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[3px] flex items-center gap-2 text-[11.5px] text-[#000000]"
           title="Current File Configuration"
         >
           <span>Current File</span>

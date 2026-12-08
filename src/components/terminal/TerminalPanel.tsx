@@ -15,6 +15,52 @@ interface TermTab {
   ptyId?: string;
 }
 
+const LIGHT_XTERM_THEME = {
+  background: "#FFFFFF",
+  foreground: "#080808",
+  cursor: "#4083C9",
+  selectionBackground: "#A6D2FF",
+  black: "#080808",
+  red: "#D51010",
+  green: "#0A7700",
+  yellow: "#B45309",
+  blue: "#0032A0",
+  magenta: "#871094",
+  cyan: "#00627A",
+  white: "#6E6E6E",
+  brightBlack: "#787878",
+  brightRed: "#DC2626",
+  brightGreen: "#16A34A",
+  brightYellow: "#D97706",
+  brightBlue: "#2675BF",
+  brightMagenta: "#A21CAF",
+  brightCyan: "#0891B2",
+  brightWhite: "#080808",
+};
+
+const DARCULA_XTERM_THEME = {
+  background: "#2B2B2B",
+  foreground: "#BBBBBB",
+  cursor: "#BBBBBB",
+  selectionBackground: "#214283",
+  black: "#2B2B2B",
+  red: "#FF6B68",
+  green: "#6A8759",
+  yellow: "#FFC66D",
+  blue: "#6897BB",
+  magenta: "#9876AA",
+  cyan: "#299999",
+  white: "#BBBBBB",
+  brightBlack: "#808080",
+  brightRed: "#FF8785",
+  brightGreen: "#85A970",
+  brightYellow: "#FFD993",
+  brightBlue: "#7AB3E0",
+  brightMagenta: "#B897CC",
+  brightCyan: "#4AB8B8",
+  brightWhite: "#FFFFFF",
+};
+
 function XtermInstance({
   tab,
   active,
@@ -26,7 +72,9 @@ function XtermInstance({
   cwd: string;
   onReadyPty: (tabId: string, ptyId: string) => void;
 }) {
+  const theme = useUiStore((s) => s.theme);
   const hostRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<XTerm | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const ptyIdRef = useRef<string | null>(null);
 
@@ -34,6 +82,7 @@ function XtermInstance({
     const host = hostRef.current;
     if (!host) return;
 
+    const currentTheme = useUiStore.getState().theme;
     const term = new XTerm({
       scrollback: 2000,
       fontSize: 13,
@@ -41,29 +90,9 @@ function XtermInstance({
       fontFamily: '"JetBrains Mono", "Consolas", "Cascadia Mono", monospace',
       cursorStyle: "bar",
       cursorBlink: true,
-      theme: {
-        background: "#FFFFFF",
-        foreground: "#080808",
-        cursor: "#4083C9",
-        selectionBackground: "#A6D2FF",
-        black: "#080808",
-        red: "#D51010",
-        green: "#0A7700",
-        yellow: "#B45309",
-        blue: "#0032A0",
-        magenta: "#871094",
-        cyan: "#00627A",
-        white: "#6E6E6E",
-        brightBlack: "#787878",
-        brightRed: "#DC2626",
-        brightGreen: "#16A34A",
-        brightYellow: "#D97706",
-        brightBlue: "#2675BF",
-        brightMagenta: "#A21CAF",
-        brightCyan: "#0891B2",
-        brightWhite: "#080808",
-      },
+      theme: currentTheme === "darcula" ? DARCULA_XTERM_THEME : LIGHT_XTERM_THEME,
     });
+    termRef.current = term;
 
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -136,9 +165,18 @@ function XtermInstance({
         void backend.ptyKill(ptyIdRef.current);
       }
       term.dispose();
+      termRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Dynamically update xterm theme when IDE theme switches
+  useEffect(() => {
+    if (termRef.current) {
+      termRef.current.options.theme =
+        theme === "darcula" ? DARCULA_XTERM_THEME : LIGHT_XTERM_THEME;
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (active && hostRef.current && hostRef.current.clientWidth >= 20 && hostRef.current.clientHeight >= 20) {
@@ -264,18 +302,18 @@ export function TerminalPanel() {
             </button>
 
             {menuOpen && (
-              <div className="absolute left-0 top-full mt-0.5 w-36 bg-white border border-subtle rounded shadow-md py-1 z-50 text-[12px]">
+              <div className="idea-menu-surface absolute left-0 top-full mt-0.5 w-44 bg-white border border-[#C4C4C4] rounded-[2px] shadow-md py-1 z-50 text-[12px]">
                 <button
                   type="button"
                   onClick={() => spawnTab("powershell")}
-                  className="w-full px-3 py-1 text-left hover:bg-hover"
+                  className="w-full px-3 py-1 text-left whitespace-nowrap hover:bg-[#2675BF] hover:text-white"
                 >
                   PowerShell
                 </button>
                 <button
                   type="button"
                   onClick={() => spawnTab("cmd")}
-                  className="w-full px-3 py-1 text-left hover:bg-hover"
+                  className="w-full px-3 py-1 text-left whitespace-nowrap hover:bg-[#2675BF] hover:text-white"
                 >
                   Command Prompt (cmd)
                 </button>

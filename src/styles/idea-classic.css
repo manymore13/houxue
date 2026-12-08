@@ -580,6 +580,29 @@ html[data-theme="darcula"] svg [fill="#6E6E6E"] {
 html[data-theme="darcula"] .idea-tool-surface {
   background-color: #3C3F41 !important;
 }
+/* Darcula toolbar comboboxes & search inputs (Current File, Unified viewer, Text or hash) use #45494A */
+html[data-theme="darcula"] .idea-control-surface {
+  background-color: #45494A !important;
+  border-color: #646464 !important;
+}
+html[data-theme="darcula"] .idea-control-surface:hover {
+  border-color: #787A7C !important;
+}
+/* Darcula popup menus */
+html[data-theme="darcula"] .idea-menu-surface {
+  background-color: #3C3F41 !important;
+  border-color: #515151 !important;
+  color: #BBBBBB !important;
+}
+html[data-theme="darcula"] .hover\:bg-hover:hover {
+  background-color: #4C5052 !important;
+}
+html[data-theme="darcula"] .text-inkMuted {
+  color: #9A9A9A !important;
+}
+html[data-theme="darcula"] .hover\:text-ink:hover {
+  color: #FFFFFF !important;
+}
 /* Active editor tab in Darcula is #4E5254 (lighter than #3C3F41 tab bar) */
 html[data-theme="darcula"] .idea-editor-tab-active {
   background-color: #4E5254 !important;

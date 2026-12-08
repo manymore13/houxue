@@ -209,7 +209,7 @@ export function DiffViewer({
           <button
             type="button"
             onClick={() => setDiffMode(diffMode === "unified" ? "side-by-side" : "unified")}
-            className="h-[20px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[2px] flex items-center gap-1.5 text-[11px] text-[#000000] whitespace-nowrap shrink-0"
+            className="idea-control-surface h-[20px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[2px] flex items-center gap-1.5 text-[11px] text-[#000000] whitespace-nowrap shrink-0"
             title="Switch Diff Viewer Mode"
           >
             <span>{diffMode === "unified" ? "Unified viewer" : "Side-by-side viewer"}</span>
@@ -221,7 +221,7 @@ export function DiffViewer({
             onClick={() => setHighlightWords((v) => !v)}
             className={`h-[20px] px-2 border rounded-[2px] hidden md:inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap shrink-0 ${
               highlightWords
-                ? "bg-white border-[#C4C4C4] hover:border-[#87AFDA] text-[#000000]"
+                ? "idea-control-surface bg-white border-[#C4C4C4] hover:border-[#87AFDA] text-[#000000]"
                 : "bg-[#E5E5E5] border-[#C4C4C4] text-[#595959]"
             }`}
             title="Toggle word-level diff highlighting"

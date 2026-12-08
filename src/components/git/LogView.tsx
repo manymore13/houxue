@@ -166,7 +166,7 @@ export function LogView() {
             <GitBranch size={12} strokeWidth={1.7} />
           </button>
 
-          <div className="flex-1 min-w-0 h-[20px] px-1.5 bg-white border border-[#C4C4C4] rounded-[2px] flex items-center gap-1 focus-within:border-[#4F9EE3]">
+          <div className="idea-control-surface flex-1 min-w-0 h-[20px] px-1.5 bg-white border border-[#C4C4C4] rounded-[2px] flex items-center gap-1 focus-within:border-[#4F9EE3]">
             <IdeaSearchIcon size={12} className="shrink-0" />
             <input
               value={logFilter}
