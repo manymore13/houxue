@@ -9,6 +9,7 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { TabBar } from "./TabBar";
+import { ImageViewer } from "../common/ImageViewer";
 import {
   IdeaLogoIcon,
   IdeaMdEditorOnlyIcon,
@@ -226,16 +227,12 @@ export function EditorWorkspace() {
             </div>
           </div>
         ) : activeTab.isImage && activeTab.imageDataUrl ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-6 checkerboard-bg overflow-auto">
-            <img
-              src={activeTab.imageDataUrl}
-              alt={activeTab.name}
-              className="max-w-full max-h-[82%] object-contain border border-[#D1D1D1] shadow-sm"
-            />
-            <div className="mt-3 px-3 py-1 bg-[#F2F2F2] border border-[#D1D1D1] rounded-[2px] text-[11px] text-[#595959] font-mono">
-              {activeTab.name} · {(activeTab.size / 1024).toFixed(1)} KB
-            </div>
-          </div>
+          <ImageViewer
+            src={activeTab.imageDataUrl}
+            alt={activeTab.name}
+            filePath={activeTab.relativePath || activeTab.path}
+            fileSize={activeTab.size}
+          />
         ) : activeTab.isBinary ? (
           <div className="flex-1 flex flex-col items-center justify-center bg-[#FFFFFF] text-[12px] text-[#595959] px-6 select-none">
             <div className="px-5 py-4 bg-[#F2F2F2] border border-[#D1D1D1] rounded-[3px] text-center max-w-sm">

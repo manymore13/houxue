@@ -400,3 +400,84 @@ export function IdeaMdPreviewOnlyIcon({ size = 14, ...props }: IconProps) {
     </svg>
   );
 }
+
+/** IntelliJ Image Viewer: Show Transparency Chessboard */
+export function IdeaChessboardIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...props}>
+      <rect x="2" y="2" width="3" height="3" fill="#6E6E6E" />
+      <rect x="8" y="2" width="3" height="3" fill="#6E6E6E" />
+      <rect x="5" y="5" width="3" height="3" fill="#6E6E6E" />
+      <rect x="11" y="5" width="3" height="3" fill="#6E6E6E" />
+      <rect x="2" y="8" width="3" height="3" fill="#6E6E6E" />
+      <rect x="8" y="8" width="3" height="3" fill="#6E6E6E" />
+      <rect x="5" y="11" width="3" height="3" fill="#6E6E6E" />
+      <rect x="11" y="11" width="3" height="3" fill="#6E6E6E" />
+    </svg>
+  );
+}
+
+/** IntelliJ Image Viewer: Show Grid */
+export function IdeaGridIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...props}>
+      <rect x="2" y="2" width="12" height="12" rx="0.8" stroke="#6E6E6E" strokeWidth="1.2" />
+      <path d="M6 2V14M10 2V14M2 6H14M2 10H14" stroke="#6E6E6E" strokeWidth="1.1" />
+    </svg>
+  );
+}
+
+/** IntelliJ Image Viewer: Zoom In (+) */
+export function IdeaZoomInIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...props}>
+      <circle cx="7.5" cy="7.5" r="5.2" stroke="#6E6E6E" strokeWidth="1.3" />
+      <path d="M7.5 5V10M5 7.5H10" stroke="#6E6E6E" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M11.4 11.4L14.2 14.2" stroke="#6E6E6E" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** IntelliJ Image Viewer: Zoom Out (-) */
+export function IdeaZoomOutIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...props}>
+      <circle cx="7.5" cy="7.5" r="5.2" stroke="#6E6E6E" strokeWidth="1.3" />
+      <path d="M5 7.5H10" stroke="#6E6E6E" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M11.4 11.4L14.2 14.2" stroke="#6E6E6E" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** IntelliJ Image Viewer: Actual Size (1:1) */
+export function IdeaActualSizeIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...props}>
+      <path d="M3.2 5.4L4.6 4.2H5.4V11.8H4.2V5.7L3.2 6.4V5.4Z" fill="#595959" />
+      <rect x="7.4" y="5.8" width="1.3" height="1.3" rx="0.2" fill="#595959" />
+      <rect x="7.4" y="9.1" width="1.3" height="1.3" rx="0.2" fill="#595959" />
+      <path d="M10.4 5.4L11.8 4.2H12.6V11.8H11.4V5.7L10.4 6.4V5.4Z" fill="#595959" />
+    </svg>
+  );
+}
+
+/** IntelliJ Image Viewer: Fit Zoom to Window */
+export function IdeaFitToWindowIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...props}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1" stroke="#6E6E6E" strokeWidth="1.2" />
+      <path d="M4.5 7V4.8H6.7M11.5 9V11.2H9.3" stroke="#6E6E6E" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4.8 5.1L7 7.3M11.2 10.9L9 8.7" stroke="#6E6E6E" strokeWidth="1.1" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** IntelliJ Image Viewer: Canvas Background Contrast Toggle */
+export function IdeaCanvasBgIcon({ size = 14, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...props}>
+      <circle cx="8" cy="8" r="5.5" stroke="#6E6E6E" strokeWidth="1.2" />
+      <path d="M8 2.5A5.5 5.5 0 0 1 8 13.5V2.5Z" fill="#6E6E6E" />
+    </svg>
+  );
+}
