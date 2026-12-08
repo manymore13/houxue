@@ -36,3 +36,6 @@ src-tauri/gen/schemas/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local-only internal docs
+docs/LAUNCH_PLAYBOOK.md

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/assets/houxue-icon-1024.png" alt="Houxue (厚雪)" width="128" height="128" />
+  <img src="docs/assets/houxue-logo.png" alt="Houxue" width="96" height="96" />
 </p>
 
-<h1 align="center">Houxue · 厚雪</h1>
+<h1 align="center">Houxue</h1>
 
 <p align="center">
   <strong>轻量级 JetBrains Classic 风格「文档 + 代码 + Git + 终端」原生桌面工作台</strong>

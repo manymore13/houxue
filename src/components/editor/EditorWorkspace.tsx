@@ -292,7 +292,7 @@ export function EditorWorkspace() {
               <IdeaLogoIcon size={40} />
             </div>
             <div className="text-[14px] font-semibold text-[#1D1D1D] mb-1">
-              Houxue · 厚雪 (
+              Houxue (
               {theme === "darcula"
                 ? "Darcula"
                 : theme === "high-contrast-light"

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/assets/houxue-icon-1024.png" alt="Houxue (厚雪)" width="128" height="128" />
+  <img src="docs/assets/houxue-logo.png" alt="Houxue" width="96" height="96" />
 </p>
 
-<h1 align="center">Houxue · 厚雪</h1>
+<h1 align="center">Houxue</h1>
 
 <p align="center">
   <strong>A lightweight, native desktop workbench for Markdown, Code, Git &amp; Terminal — inspired by IntelliJ Classic UI.</strong>
@@ -23,7 +23,7 @@
 
 ---
 
-## Why Houxue (厚雪)?
+## Why Houxue?
 
 Most developers juggle three bloated tools every day: a heavy IDE just to read docs or inspect a repo, a separate Git client to review diffs, and a Markdown app that doesn't understand Git or code.
 
@@ -66,7 +66,7 @@ Most developers juggle three bloated tools every day: a heavy IDE just to read d
 
 ## How Houxue Compares
 
-| | **Houxue (厚雪)** | IntelliJ IDEA | VS Code | Obsidian |
+| | **Houxue** | IntelliJ IDEA | VS Code | Obsidian |
 | --- | :---: | :---: | :---: | :---: |
 | **Typical Memory** | **~150–250 MB** | 1.5–4 GB+ | 500 MB–1.5 GB | 400–800 MB |
 | **Startup Speed** | **Instant (< 1s)** | Slow (5–15s) | Medium (2–4s) | Medium (2–4s) |

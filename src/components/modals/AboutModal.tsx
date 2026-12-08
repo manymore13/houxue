@@ -33,7 +33,7 @@ export function AboutModal() {
           </div>
           <div className="space-y-1.5 min-w-0">
             <div className="text-[15px] font-semibold text-[#000000]">
-              Houxue · 厚雪
+              Houxue
             </div>
             <div className="text-[12px] text-[#595959]">
               Version 0.1.0 · Classic Desktop Workbench

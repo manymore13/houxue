@@ -750,11 +750,11 @@ export function TitleMenuBar() {
 
   return (
     <header className="houxue-no-print h-[28px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between text-[12px] shrink-0 select-none">
-      {/* 左侧 Houxue (厚雪) Logo + 完整菜单栏 */}
+      {/* 左侧 Houxue Logo + 完整菜单栏 */}
       <div ref={menuRef} className="flex items-center pl-2 gap-0 h-full">
         <div
           className="mr-1.5 flex items-center shrink-0"
-          title="Houxue (厚雪)"
+          title="Houxue"
         >
           <HouxueLogoIcon size={16} />
         </div>

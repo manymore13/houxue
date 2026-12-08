@@ -1,12 +1,13 @@
 import type { SVGProps } from "react";
+import houxueLogoUrl from "../../assets/houxue-logo.png";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
-/** Houxue (厚雪) mascot app logo */
+/** Houxue mascot app logo */
 export function HouxueLogoIcon({ size = 16, className = "" }: { size?: number; className?: string }) {
   return (
     <img
-      src="/houxue-logo.png"
+      src={houxueLogoUrl}
       width={size}
       height={size}
       alt="Houxue"
