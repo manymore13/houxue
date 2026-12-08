@@ -215,7 +215,14 @@ export function TitleMenuBar() {
   const refreshStatus = useGitStore((s) => s.refreshStatus);
 
   useEffect(() => {
-    void backend.windowIsMaximized().then(setMaximized).catch(() => {});
+    const syncMaximized = () => {
+      void backend.windowIsMaximized().then(setMaximized).catch(() => {});
+    };
+    syncMaximized();
+    window.addEventListener("resize", syncMaximized);
+    return () => {
+      window.removeEventListener("resize", syncMaximized);
+    };
   }, []);
 
   useEffect(() => {
@@ -743,12 +750,10 @@ export function TitleMenuBar() {
       </div>
 
       {/* 中间拖拽区域 + 经典灰色项目文件名 (wx-card - AGENTS.md) */}
+      {/* 注意：data-tauri-drag-region 已在 Tauri 内置 drag.js 中自动处理单机拖拽与双击最大化，
+          切勿再叠写 onDoubleClick 调用 toggleMaximize，否则双击会触发两次导致状态错乱。 */}
       <div
         data-tauri-drag-region
-        onDoubleClick={async () => {
-          await backend.windowToggleMaximize();
-          setMaximized(await backend.windowIsMaximized());
-        }}
         className="flex-1 h-full flex items-center pl-4 pr-4 cursor-default min-w-0"
       >
         <span

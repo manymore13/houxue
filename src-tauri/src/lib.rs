@@ -4,6 +4,7 @@ pub mod pty;
 pub mod search;
 pub mod session;
 pub mod watcher;
+pub mod window_fix;
 
 use fs::SelfWriteGuard;
 use pty::PtyManager;
@@ -14,6 +15,12 @@ use watcher::WatcherState;
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            if let Some(main_window) = app.get_webview_window("main") {
+                window_fix::install_window_fix(&main_window);
+            }
+            Ok(())
+        })
         .manage(SelfWriteGuard::default())
         .manage(WatcherState::default())
         .manage(PtyManager::default())
