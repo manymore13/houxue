@@ -1,0 +1,420 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Check, ChevronRight, Clipboard, Copy, Scissors, TextSelect } from "lucide-react";
+import {
+  closeContextMenu,
+  openContextMenu,
+  useContextMenuStore,
+  type ContextMenuItem,
+} from "../../stores/contextMenuStore";
+
+const MENU_MARGIN = 6;
+
+function isTextInputElement(el: EventTarget | null): el is HTMLInputElement | HTMLTextAreaElement {
+  if (!el || !(el instanceof HTMLElement)) return false;
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) {
+    const nonTextTypes = new Set([
+      "checkbox",
+      "radio",
+      "button",
+      "submit",
+      "reset",
+      "file",
+      "range",
+      "color",
+      "hidden",
+      "image",
+    ]);
+    return !nonTextTypes.has((el.type || "text").toLowerCase());
+  }
+  return false;
+}
+
+/** Mutates controlled or uncontrolled React <input>/<textarea> value and dispatches `input`. */
+function replaceInputSelection(el: HTMLInputElement | HTMLTextAreaElement, text: string): void {
+  el.focus();
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? el.value.length;
+  const nextVal = el.value.slice(0, start) + text + el.value.slice(end);
+  const proto =
+    el instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  if (setter) {
+    setter.call(el, nextVal);
+  } else {
+    el.value = nextVal;
+  }
+  const caret = start + text.length;
+  try {
+    el.setSelectionRange(caret, caret);
+  } catch {
+    // Some input types (e.g. number) do not support setSelectionRange
+  }
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): ContextMenuItem[] {
+  const start = el.selectionStart ?? 0;
+  const end = el.selectionEnd ?? 0;
+  const hasSelection = end > start;
+  const selectedText = hasSelection ? el.value.slice(start, end) : "";
+  const isReadOnly = el.readOnly || el.disabled;
+
+  return [
+    {
+      label: "Cut",
+      shortcut: "Ctrl+X",
+      icon: <Scissors size={13} strokeWidth={1.6} />,
+      disabled: isReadOnly || !hasSelection,
+      onClick: async () => {
+        try {
+          await navigator.clipboard?.writeText(selectedText);
+          replaceInputSelection(el, "");
+        } catch {
+          // ignore clipboard errors
+        }
+      },
+    },
+    {
+      label: "Copy",
+      shortcut: "Ctrl+C",
+      icon: <Copy size={13} strokeWidth={1.6} />,
+      disabled: !hasSelection,
+      onClick: async () => {
+        try {
+          await navigator.clipboard?.writeText(selectedText);
+        } catch {
+          // ignore
+        }
+      },
+    },
+    {
+      label: "Paste",
+      shortcut: "Ctrl+V",
+      icon: <Clipboard size={13} strokeWidth={1.6} />,
+      disabled: isReadOnly,
+      onClick: async () => {
+        try {
+          const text = await navigator.clipboard?.readText();
+          if (typeof text === "string") {
+            replaceInputSelection(el, text);
+          }
+        } catch {
+          // ignore
+        }
+      },
+    },
+    { divider: true },
+    {
+      label: "Select All",
+      shortcut: "Ctrl+A",
+      icon: <TextSelect size={13} strokeWidth={1.6} />,
+      disabled: el.value.length === 0,
+      onClick: () => {
+        el.focus();
+        el.select();
+      },
+    },
+  ];
+}
+
+function MenuPanel({
+  items,
+  x,
+  y,
+  isSubmenu = false,
+  parentRect,
+  onClose,
+}: {
+  items: ContextMenuItem[];
+  x: number;
+  y: number;
+  isSubmenu?: boolean;
+  parentRect?: DOMRect | null;
+  onClose: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y });
+  const [activeIdx, setActiveIdx] = useState<number>(-1);
+  const [openSubIdx, setOpenSubIdx] = useState<number | null>(null);
+  const [subAnchorRect, setSubAnchorRect] = useState<DOMRect | null>(null);
+
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    let left = x;
+    let top = y;
+
+    if (isSubmenu && parentRect) {
+      left = parentRect.right - 1;
+      if (left + rect.width > vw - MENU_MARGIN) {
+        left = Math.max(MENU_MARGIN, parentRect.left - rect.width + 1);
+      }
+      top = parentRect.top - 4;
+      if (top + rect.height > vh - MENU_MARGIN) {
+        top = Math.max(MENU_MARGIN, vh - rect.height - MENU_MARGIN);
+      }
+    } else {
+      if (left + rect.width > vw - MENU_MARGIN) {
+        left = Math.max(MENU_MARGIN, left - rect.width);
+      }
+      if (top + rect.height > vh - MENU_MARGIN) {
+        top = Math.max(MENU_MARGIN, top - rect.height);
+      }
+      if (left < MENU_MARGIN) left = MENU_MARGIN;
+      if (top < MENU_MARGIN) top = MENU_MARGIN;
+    }
+
+    setPos({ left, top });
+  }, [x, y, items, isSubmenu, parentRect]);
+
+  useEffect(() => {
+    if (isSubmenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        e.stopPropagation();
+        const dir = e.key === "ArrowDown" ? 1 : -1;
+        setActiveIdx((prev) => {
+          const total = items.length;
+          if (total === 0) return -1;
+          let idx = prev;
+          for (let step = 0; step < total; step++) {
+            idx = (idx + dir + total) % total;
+            const candidate = items[idx];
+            if (candidate && !candidate.divider && !candidate.disabled) {
+              return idx;
+            }
+          }
+          return prev;
+        });
+        return;
+      }
+      if (e.key === "Enter" && activeIdx >= 0) {
+        const item = items[activeIdx];
+        if (item && !item.divider && !item.disabled && !item.children?.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+          void item.onClick?.();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isSubmenu, items, activeIdx, onClose]);
+
+  return (
+    <div
+      ref={panelRef}
+      style={{ left: pos.left, top: pos.top }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      className="idea-context-menu idea-menu-surface fixed z-[120] min-w-[196px] max-w-[300px] bg-white border border-[#C4C4C4] shadow-lg py-1 text-[12px] text-[#000000] select-none"
+    >
+      {items.map((item, idx) => {
+        if (item.divider) {
+          return <div key={`div-${idx}`} className="idea-context-divider my-1 border-t border-[#E5E5E5]" />;
+        }
+
+        const hasChildren = !!(item.children && item.children.length > 0);
+        const isDisabled = !!item.disabled;
+        const isHighlighted = !isDisabled && (activeIdx === idx || openSubIdx === idx);
+
+        return (
+          <div
+            key={item.id ?? `${item.label ?? "item"}-${idx}`}
+            className="relative"
+            onMouseEnter={(e) => {
+              setActiveIdx(isDisabled ? -1 : idx);
+              if (hasChildren && !isDisabled) {
+                setOpenSubIdx(idx);
+                setSubAnchorRect(e.currentTarget.getBoundingClientRect());
+              } else {
+                setOpenSubIdx(null);
+              }
+            }}
+          >
+            <button
+              type="button"
+              disabled={isDisabled}
+              onClick={() => {
+                if (isDisabled || hasChildren) return;
+                onClose();
+                void item.onClick?.();
+              }}
+              className={`idea-context-item group w-full px-2.5 py-[4px] text-left flex items-center justify-between gap-3 transition-colors ${
+                isDisabled
+                  ? "idea-context-item-disabled text-[#999999] cursor-default"
+                  : isHighlighted
+                    ? "idea-context-item-active bg-[#2675BF] text-white"
+                    : item.danger
+                      ? "idea-context-item-danger text-[#D51010] hover:bg-[#2675BF] hover:text-white"
+                      : "text-[#000000] hover:bg-[#2675BF] hover:text-white"
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0 flex-1">
+                <span
+                  className={`w-[15px] h-[15px] flex items-center justify-center shrink-0 ${
+                    isDisabled
+                      ? "text-[#B0B0B0]"
+                      : isHighlighted
+                        ? "text-white"
+                        : item.danger
+                          ? "text-[#D51010] group-hover:text-white"
+                          : "text-[#6E6E6E] group-hover:text-white"
+                  }`}
+                >
+                  {item.checked ? <Check size={12} strokeWidth={2.2} /> : item.icon}
+                </span>
+                <span className="truncate leading-[16px]">{item.label}</span>
+              </span>
+
+              {hasChildren ? (
+                <ChevronRight
+                  size={12}
+                  strokeWidth={1.8}
+                  className={`shrink-0 ${
+                    isDisabled
+                      ? "text-[#B0B0B0]"
+                      : isHighlighted
+                        ? "text-white"
+                        : "text-[#6E6E6E] group-hover:text-white"
+                  }`}
+                />
+              ) : (
+                item.shortcut && (
+                  <span
+                    className={`text-[11px] font-mono shrink-0 ${
+                      isDisabled
+                        ? "text-[#B0B0B0]"
+                        : isHighlighted
+                          ? "text-white/90"
+                          : "text-[#787878] group-hover:text-white/90"
+                    }`}
+                  >
+                    {item.shortcut}
+                  </span>
+                )
+              )}
+            </button>
+
+            {openSubIdx === idx && hasChildren && item.children && (
+              <MenuPanel
+                items={item.children}
+                x={0}
+                y={0}
+                isSubmenu
+                parentRect={subAnchorRect}
+                onClose={onClose}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Global right-click interceptor + unified portal renderer for all context menus.
+ * Suppresses native WebView2 browser context menus everywhere in the app and
+ * automatically provides Cut/Copy/Paste/Select All for <input>/<textarea> and
+ * Copy for non-empty text selections in read-only surfaces.
+ */
+export function ContextMenuHost() {
+  const open = useContextMenuStore((s) => s.open);
+  const x = useContextMenuStore((s) => s.x);
+  const y = useContextMenuStore((s) => s.y);
+  const items = useContextMenuStore((s) => s.items);
+
+  // Global fallback contextmenu handler (bubble phase: runs after component-specific handlers)
+  useEffect(() => {
+    const onGlobalContextMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+
+      const target = e.target;
+      if (isTextInputElement(target)) {
+        openContextMenu(e.clientX, e.clientY, buildInputContextMenu(target));
+        return;
+      }
+
+      const selection = window.getSelection()?.toString() ?? "";
+      if (selection.length > 0) {
+        openContextMenu(e.clientX, e.clientY, [
+          {
+            label: "Copy",
+            shortcut: "Ctrl+C",
+            icon: <Copy size={13} strokeWidth={1.6} />,
+            onClick: async () => {
+              try {
+                await navigator.clipboard?.writeText(selection);
+              } catch {
+                // ignore
+              }
+            },
+          },
+        ]);
+        return;
+      }
+
+      closeContextMenu();
+    };
+
+    window.addEventListener("contextmenu", onGlobalContextMenu);
+    return () => window.removeEventListener("contextmenu", onGlobalContextMenu);
+  }, []);
+
+  // Dismiss open context menu on outside click, blur, resize, or escape
+  useEffect(() => {
+    if (!open) return;
+
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(".idea-context-menu")) return;
+      closeContextMenu();
+    };
+    const onDismiss = () => closeContextMenu();
+    const onWheel = (e: WheelEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(".idea-context-menu")) return;
+      closeContextMenu();
+    };
+
+    window.addEventListener("mousedown", onMouseDown, true);
+    window.addEventListener("blur", onDismiss);
+    window.addEventListener("resize", onDismiss);
+    window.addEventListener("ider:escape", onDismiss);
+    window.addEventListener("wheel", onWheel, true);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown, true);
+      window.removeEventListener("blur", onDismiss);
+      window.removeEventListener("resize", onDismiss);
+      window.removeEventListener("ider:escape", onDismiss);
+      window.removeEventListener("wheel", onWheel, true);
+    };
+  }, [open]);
+
+  if (!open || items.length === 0) return null;
+
+  return createPortal(
+    <MenuPanel items={items} x={x} y={y} onClose={closeContextMenu} />,
+    document.body,
+  );
+}

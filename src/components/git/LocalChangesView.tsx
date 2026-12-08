@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Copy,
+  FileDiff,
+  FileText,
+  FolderOpen,
   Plus,
   Minus,
   ChevronDown,
@@ -8,6 +12,8 @@ import {
 } from "lucide-react";
 import { backend } from "../../services/backend";
 import type { GitFileEntry } from "../../types/models";
+import { openContextMenu } from "../../stores/contextMenuStore";
+import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
@@ -131,10 +137,94 @@ export function LocalChangesView() {
     const isSelected =
       selectedChange?.path === entry.path && selectedChange?.staged === entry.staged;
 
+    const fullPath = rootPath
+      ? `${rootPath.replace(/[\\/]+$/, "")}\\${entry.path.replace(/\//g, "\\")}`
+      : entry.path;
+
     return (
       <div
         key={`${entry.staged ? "S" : "U"}-${entry.path}`}
         onClick={() => rootPath && void selectChangeFile(rootPath, entry)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (rootPath) {
+            void selectChangeFile(rootPath, entry);
+          }
+          openContextMenu(e.clientX, e.clientY, [
+            {
+              label: "Show Diff",
+              icon: <FileDiff size={13} strokeWidth={1.6} />,
+              onClick: () => {
+                if (rootPath) void selectChangeFile(rootPath, entry);
+              },
+            },
+            {
+              label: "Jump to Source",
+              icon: <FileText size={13} strokeWidth={1.6} />,
+              disabled: !rootPath || entry.status === "D",
+              onClick: () => {
+                if (rootPath) void useEditorStore.getState().openFile(fullPath, rootPath);
+              },
+            },
+            { divider: true },
+            entry.staged
+              ? {
+                  label: "Unstage",
+                  icon: <Minus size={13} strokeWidth={1.7} />,
+                  onClick: () => {
+                    if (rootPath) void unstageFiles(rootPath, [entry.path]);
+                  },
+                }
+              : {
+                  label: "Stage",
+                  icon: <Plus size={13} strokeWidth={1.7} />,
+                  onClick: () => {
+                    if (rootPath) void stageFiles(rootPath, [entry.path]);
+                  },
+                },
+            {
+              label: entry.untracked ? "Delete Untracked File..." : "Rollback...",
+              icon: <RotateCcw size={13} strokeWidth={1.6} />,
+              danger: true,
+              onClick: () => setConfirmRollback(entry),
+            },
+            { divider: true },
+            {
+              label: "Copy Path/Reference",
+              icon: <Copy size={13} strokeWidth={1.6} />,
+              children: [
+                {
+                  label: "Path From Content Root",
+                  onClick: () => {
+                    void navigator.clipboard?.writeText(entry.path);
+                    useUiStore.getState().setStatusMessage(`Copied relative path: ${entry.path}`);
+                  },
+                },
+                {
+                  label: "Absolute Path",
+                  onClick: () => {
+                    void navigator.clipboard?.writeText(fullPath);
+                    useUiStore.getState().setStatusMessage(`Copied path: ${fullPath}`);
+                  },
+                },
+                {
+                  label: "File Name",
+                  onClick: () => {
+                    void navigator.clipboard?.writeText(entry.name);
+                    useUiStore.getState().setStatusMessage(`Copied file name: ${entry.name}`);
+                  },
+                },
+              ],
+            },
+            {
+              label: "Open In Explorer",
+              icon: <FolderOpen size={13} strokeWidth={1.6} />,
+              disabled: !rootPath,
+              onClick: () => void backend.revealInExplorer(fullPath),
+            },
+          ]);
+        }}
         className={`idea-tree-row group h-[22px] pl-6 pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
           isSelected ? "selected" : "hover:bg-[#EDF5FC]"
         }`}

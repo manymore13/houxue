@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState } from "react";
-import { X, MoreVertical } from "lucide-react";
+import { useState } from "react";
+import {
+  Copy,
+  FolderOpen,
+  FolderTree,
+  Lock,
+  MoreVertical,
+  Unlock,
+  X,
+} from "lucide-react";
+import { backend } from "../../services/backend";
+import { openContextMenu } from "../../stores/contextMenuStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
-
-interface TabCtxMenu {
-  x: number;
-  y: number;
-  path: string;
-}
 
 export function TabBar() {
   const tabs = useEditorStore((s) => s.tabs);
@@ -20,30 +25,94 @@ export function TabBar() {
   const closeTabsToRight = useEditorStore((s) => s.closeTabsToRight);
   const closeAllTabs = useEditorStore((s) => s.closeAllTabs);
   const reorderTabs = useEditorStore((s) => s.reorderTabs);
+  const toggleReadOnly = useEditorStore((s) => s.toggleReadOnly);
 
   const staged = useGitStore((s) => s.staged);
   const unstaged = useGitStore((s) => s.unstaged);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
 
   const [dragIdx, setDragIdx] = useState<number | null>(null);
-  const [ctxMenu, setCtxMenu] = useState<TabCtxMenu | null>(null);
-  const ctxRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!ctxMenu) return;
-    const onDown = (e: MouseEvent) => {
-      if (ctxRef.current && !ctxRef.current.contains(e.target as Node)) {
-        setCtxMenu(null);
-      }
-    };
-    const onEscape = () => setCtxMenu(null);
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("ider:escape", onEscape);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("ider:escape", onEscape);
-    };
-  }, [ctxMenu]);
+  const showTabMenu = (x: number, y: number, tabPath: string) => {
+    const idx = tabs.findIndex((t) => t.path === tabPath);
+    const targetTab = idx >= 0 ? tabs[idx] : undefined;
+    if (!targetTab) return;
+
+    openContextMenu(x, y, [
+      {
+        label: "Close Tab",
+        shortcut: "Ctrl+W",
+        icon: <X size={13} strokeWidth={1.6} />,
+        onClick: () => void closeTab(tabPath),
+      },
+      {
+        label: "Close Other Tabs",
+        disabled: tabs.length <= 1,
+        onClick: () => void closeOtherTabs(tabPath),
+      },
+      {
+        label: "Close Tabs to the Right",
+        disabled: idx >= tabs.length - 1,
+        onClick: () => void closeTabsToRight(tabPath),
+      },
+      {
+        label: "Close All Tabs",
+        onClick: () => void closeAllTabs(),
+      },
+      { divider: true },
+      {
+        label: "Copy Path/Reference",
+        icon: <Copy size={13} strokeWidth={1.6} />,
+        children: [
+          {
+            label: "Absolute Path",
+            onClick: () => {
+              void navigator.clipboard?.writeText(targetTab.path);
+              setStatusMessage(`Copied path: ${targetTab.path}`);
+            },
+          },
+          {
+            label: "Path From Content Root",
+            onClick: () => {
+              void navigator.clipboard?.writeText(targetTab.relativePath);
+              setStatusMessage(`Copied relative path: ${targetTab.relativePath}`);
+            },
+          },
+          {
+            label: "File Name",
+            onClick: () => {
+              void navigator.clipboard?.writeText(targetTab.name);
+              setStatusMessage(`Copied file name: ${targetTab.name}`);
+            },
+          },
+        ],
+      },
+      {
+        label: "Select In Project View",
+        icon: <FolderTree size={13} strokeWidth={1.6} />,
+        onClick: () => {
+          useUiStore.getState().setLeftOpen(true);
+          void useWorkspaceStore.getState().revealPathInTree(targetTab.path);
+        },
+      },
+      {
+        label: "Open In Explorer",
+        icon: <FolderOpen size={13} strokeWidth={1.6} />,
+        onClick: () => void backend.revealInExplorer(targetTab.path),
+      },
+      { divider: true },
+      {
+        label: targetTab.isReadOnly ? "Make File Writable" : "Make File Read-Only",
+        icon: targetTab.isReadOnly ? (
+          <Unlock size={13} strokeWidth={1.6} />
+        ) : (
+          <Lock size={13} strokeWidth={1.6} />
+        ),
+        disabled: targetTab.isBinary || targetTab.isImage,
+        onClick: () => toggleReadOnly(targetTab.path),
+      },
+    ]);
+  };
 
   const statusByRel = new Map<string, { status: "M" | "A" | "D" | "R" | "U" | "C" | ""; untracked?: boolean }>();
   for (const f of staged) statusByRel.set(f.path.replace(/\\/g, "/"), { status: f.status });
@@ -77,7 +146,8 @@ export function TabBar() {
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
-                setCtxMenu({ x: e.clientX, y: e.clientY, path: tab.path });
+                e.stopPropagation();
+                showTabMenu(e.clientX, e.clientY, tab.path);
               }}
               title={tab.path}
               className={`group relative h-full px-2.5 flex items-center gap-1.5 border-r border-[#E2E2E2] cursor-pointer shrink-0 max-w-[210px] text-[12px] ${
@@ -126,7 +196,7 @@ export function TabBar() {
           onClick={(e) => {
             if (activeTabPath) {
               const rect = e.currentTarget.getBoundingClientRect();
-              setCtxMenu({ x: rect.left - 140, y: rect.bottom + 2, path: activeTabPath });
+              showTabMenu(rect.right - 196, rect.bottom + 2, activeTabPath);
             }
           }}
           className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
@@ -135,71 +205,6 @@ export function TabBar() {
           <MoreVertical size={13} strokeWidth={1.6} />
         </button>
       </div>
-
-      {ctxMenu && (
-        <div
-          ref={ctxRef}
-          style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          className="fixed z-50 w-44 bg-white border border-[#C4C4C4] shadow-md py-1 text-[12px]"
-        >
-          <button
-            type="button"
-            onClick={() => {
-              const p = ctxMenu.path;
-              setCtxMenu(null);
-              void closeTab(p);
-            }}
-            className="w-full px-3 py-1 text-left hover:bg-[#2675BF] hover:text-white"
-          >
-            Close Tab
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const p = ctxMenu.path;
-              setCtxMenu(null);
-              void closeOtherTabs(p);
-            }}
-            className="w-full px-3 py-1 text-left hover:bg-[#2675BF] hover:text-white"
-          >
-            Close Other Tabs
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const p = ctxMenu.path;
-              setCtxMenu(null);
-              void closeTabsToRight(p);
-            }}
-            className="w-full px-3 py-1 text-left hover:bg-[#2675BF] hover:text-white"
-          >
-            Close Tabs to the Right
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCtxMenu(null);
-              void closeAllTabs();
-            }}
-            className="w-full px-3 py-1 text-left hover:bg-[#2675BF] hover:text-white"
-          >
-            Close All Tabs
-          </button>
-          <div className="my-1 border-t border-[#E5E5E5]" />
-          <button
-            type="button"
-            onClick={() => {
-              const p = ctxMenu.path;
-              setCtxMenu(null);
-              void navigator.clipboard?.writeText(p);
-              setStatusMessage(`Copied path: ${p}`);
-            }}
-            className="w-full px-3 py-1 text-left hover:bg-[#2675BF] hover:text-white"
-          >
-            Copy Path/Reference
-          </button>
-        </div>
-      )}
     </div>
   );
 }

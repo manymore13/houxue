@@ -4,13 +4,17 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
+  Copy,
+  Filter,
   GitBranch,
   Star,
   Tag,
   X,
 } from "lucide-react";
 import type { BranchInfo } from "../../types/models";
+import { openContextMenu } from "../../stores/contextMenuStore";
 import { useGitStore } from "../../stores/gitStore";
+import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { IdeaFolderIcon, IdeaSearchIcon } from "../icons/IdeaIcons";
 
@@ -156,6 +160,34 @@ export function LogBranchTree({ width }: { width: number }) {
             if (rootPath && !b.current) {
               void checkoutBranch(rootPath, b.name);
             }
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openContextMenu(e.clientX, e.clientY, [
+              {
+                label: `Checkout '${b.name}'`,
+                icon: <GitBranch size={13} strokeWidth={1.6} />,
+                disabled: !rootPath || b.current,
+                onClick: () => {
+                  if (rootPath) void checkoutBranch(rootPath, b.name);
+                },
+              },
+              {
+                label: isSelected ? "Clear Log Filter" : "Filter Log by Branch",
+                icon: <Filter size={13} strokeWidth={1.6} />,
+                onClick: () => handleSelectRef(b.name),
+              },
+              { divider: true },
+              {
+                label: "Copy Branch Name",
+                icon: <Copy size={13} strokeWidth={1.6} />,
+                onClick: () => {
+                  void navigator.clipboard?.writeText(b.name);
+                  useUiStore.getState().setStatusMessage(`Copied branch name: ${b.name}`);
+                },
+              },
+            ]);
           }}
           style={{ paddingLeft: `${indent + 14}px` }}
           title={
@@ -324,6 +356,26 @@ export function LogBranchTree({ width }: { width: number }) {
                     <div
                       key={tag}
                       onClick={() => handleSelectRef(tag)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openContextMenu(e.clientX, e.clientY, [
+                          {
+                            label: isSelected ? "Clear Log Filter" : "Filter Log by Tag",
+                            icon: <Filter size={13} strokeWidth={1.6} />,
+                            onClick: () => handleSelectRef(tag),
+                          },
+                          { divider: true },
+                          {
+                            label: "Copy Tag Name",
+                            icon: <Copy size={13} strokeWidth={1.6} />,
+                            onClick: () => {
+                              void navigator.clipboard?.writeText(tag);
+                              useUiStore.getState().setStatusMessage(`Copied tag: ${tag}`);
+                            },
+                          },
+                        ]);
+                      }}
                       title={`Tag: ${tag} · Click to filter log`}
                       className={`idea-tree-row h-[22px] pl-7 pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
                         isSelected ? "selected" : "hover:bg-[#EDF5FC] text-[#000000]"

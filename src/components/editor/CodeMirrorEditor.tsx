@@ -1,4 +1,19 @@
 import { useEffect, useRef } from "react";
+import {
+  Clipboard,
+  Copy,
+  FolderOpen,
+  FolderTree,
+  History,
+  Lock,
+  Redo2,
+  Scissors,
+  Search,
+  TextSelect,
+  Undo2,
+  Unlock,
+  Wand2,
+} from "lucide-react";
 import { EditorState, Compartment, type Extension } from "@codemirror/state";
 import {
   EditorView,
@@ -39,8 +54,10 @@ import { rust } from "@codemirror/lang-rust";
 import { python } from "@codemirror/lang-python";
 
 import { backend } from "../../services/backend";
+import { openContextMenu } from "../../stores/contextMenuStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 import type { TabItem } from "../../types/models";
 
 // IntelliJ Light 经典高亮配色
@@ -465,8 +482,181 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
     reader.readAsDataURL(file);
   };
 
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const view = viewRef.current;
+    if (!view) return;
+
+    const sel = view.state.selection.main;
+    const hasSelection = !sel.empty;
+    const selectedText = hasSelection ? view.state.sliceDoc(sel.from, sel.to) : "";
+    const isReadOnly = tab.isReadOnly;
+
+    openContextMenu(e.clientX, e.clientY, [
+      {
+        label: "Cut",
+        shortcut: "Ctrl+X",
+        icon: <Scissors size={13} strokeWidth={1.6} />,
+        disabled: isReadOnly || !hasSelection,
+        onClick: async () => {
+          try {
+            await navigator.clipboard?.writeText(selectedText);
+            view.dispatch({
+              changes: { from: sel.from, to: sel.to, insert: "" },
+              selection: { anchor: sel.from },
+            });
+            view.focus();
+          } catch {
+            // ignore
+          }
+        },
+      },
+      {
+        label: "Copy",
+        shortcut: "Ctrl+C",
+        icon: <Copy size={13} strokeWidth={1.6} />,
+        disabled: !hasSelection,
+        onClick: async () => {
+          try {
+            await navigator.clipboard?.writeText(selectedText);
+            view.focus();
+          } catch {
+            // ignore
+          }
+        },
+      },
+      {
+        label: "Paste",
+        shortcut: "Ctrl+V",
+        icon: <Clipboard size={13} strokeWidth={1.6} />,
+        disabled: isReadOnly,
+        onClick: async () => {
+          try {
+            const text = await navigator.clipboard?.readText();
+            if (typeof text === "string") {
+              const curSel = view.state.selection.main;
+              view.dispatch({
+                changes: { from: curSel.from, to: curSel.to, insert: text },
+                selection: { anchor: curSel.from + text.length },
+              });
+              view.focus();
+            }
+          } catch {
+            // ignore
+          }
+        },
+      },
+      {
+        label: "Select All",
+        shortcut: "Ctrl+A",
+        icon: <TextSelect size={13} strokeWidth={1.6} />,
+        onClick: () => {
+          selectAll(view);
+          view.focus();
+        },
+      },
+      { divider: true },
+      {
+        label: "Undo",
+        shortcut: "Ctrl+Z",
+        icon: <Undo2 size={13} strokeWidth={1.6} />,
+        disabled: isReadOnly,
+        onClick: () => {
+          undo(view);
+          view.focus();
+        },
+      },
+      {
+        label: "Redo",
+        shortcut: "Ctrl+Y",
+        icon: <Redo2 size={13} strokeWidth={1.6} />,
+        disabled: isReadOnly,
+        onClick: () => {
+          redo(view);
+          view.focus();
+        },
+      },
+      { divider: true },
+      {
+        label: "Find / Replace...",
+        shortcut: "Ctrl+F",
+        icon: <Search size={13} strokeWidth={1.6} />,
+        onClick: () => {
+          openSearchPanel(view);
+          view.focus();
+        },
+      },
+      {
+        label: "Reformat Code",
+        shortcut: "Ctrl+Alt+L",
+        icon: <Wand2 size={13} strokeWidth={1.6} />,
+        disabled: isReadOnly,
+        onClick: () => {
+          const ts = useUiStore.getState().tabSize;
+          void useEditorStore.getState().reformatActiveFile(ts);
+        },
+      },
+      {
+        label: isReadOnly ? "Make File Writable" : "Make File Read-Only",
+        icon: isReadOnly ? <Unlock size={13} strokeWidth={1.6} /> : <Lock size={13} strokeWidth={1.6} />,
+        onClick: () => toggleReadOnly(tab.path),
+      },
+      { divider: true },
+      {
+        label: "Copy Path/Reference",
+        icon: <Copy size={13} strokeWidth={1.6} />,
+        children: [
+          {
+            label: "Absolute Path",
+            onClick: () => {
+              void navigator.clipboard?.writeText(tab.path);
+              setStatusMessage(`Copied path: ${tab.path}`);
+            },
+          },
+          {
+            label: "Path From Content Root",
+            onClick: () => {
+              void navigator.clipboard?.writeText(tab.relativePath);
+              setStatusMessage(`Copied relative path: ${tab.relativePath}`);
+            },
+          },
+          {
+            label: "File Name",
+            onClick: () => {
+              void navigator.clipboard?.writeText(tab.name);
+              setStatusMessage(`Copied file name: ${tab.name}`);
+            },
+          },
+        ],
+      },
+      {
+        label: "Select In Project View",
+        icon: <FolderTree size={13} strokeWidth={1.6} />,
+        onClick: () => {
+          useUiStore.getState().setLeftOpen(true);
+          void useWorkspaceStore.getState().revealPathInTree(tab.path);
+        },
+      },
+      {
+        label: "Open In Explorer",
+        icon: <FolderOpen size={13} strokeWidth={1.6} />,
+        onClick: () => void backend.revealInExplorer(tab.path),
+      },
+      {
+        label: "Local History...",
+        icon: <History size={13} strokeWidth={1.6} />,
+        onClick: () => useUiStore.getState().setLocalHistoryVisible(true),
+      },
+    ]);
+  };
+
   return (
-    <div onPaste={(e) => void handlePaste(e)} className="h-full w-full flex flex-col bg-editor">
+    <div
+      onPaste={(e) => void handlePaste(e)}
+      onContextMenu={handleContextMenu}
+      className="h-full w-full flex flex-col bg-editor"
+    >
       {tab.isLarge && (
         <div className="ider-no-print px-3 py-1 bg-[#FFFBEB] border-b border-[#FDE68A] text-[11px] text-[#92400E] shrink-0">
           File exceeds 2 MB ({(tab.size / (1024 * 1024)).toFixed(2)} MB) — syntax highlighting disabled for performance.

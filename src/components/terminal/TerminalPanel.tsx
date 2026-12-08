@@ -2,8 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { Plus, X, Minus, ChevronDown } from "lucide-react";
+import {
+  ChevronDown,
+  Clipboard,
+  Copy,
+  Eraser,
+  Minus,
+  Plus,
+  Terminal,
+  TextSelect,
+  X,
+} from "lucide-react";
 import { backend } from "../../services/backend";
+import { openContextMenu } from "../../stores/contextMenuStore";
 import type { TerminalShell } from "../../types/models";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
@@ -66,11 +77,15 @@ function XtermInstance({
   active,
   cwd,
   onReadyPty,
+  onNewTab,
+  onCloseTab,
 }: {
   tab: TermTab;
   active: boolean;
   cwd: string;
   onReadyPty: (tabId: string, ptyId: string) => void;
+  onNewTab: (shell: TerminalShell) => void;
+  onCloseTab: (tabId: string) => void;
 }) {
   const theme = useUiStore((s) => s.theme);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -190,9 +205,90 @@ function XtermInstance({
     }
   }, [active]);
 
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const term = termRef.current;
+    const hasSelection = !!term?.hasSelection();
+
+    openContextMenu(e.clientX, e.clientY, [
+      {
+        label: "Copy",
+        shortcut: "Ctrl+Shift+C",
+        icon: <Copy size={13} strokeWidth={1.6} />,
+        disabled: !hasSelection,
+        onClick: async () => {
+          const text = term?.getSelection();
+          if (text) {
+            try {
+              await navigator.clipboard?.writeText(text);
+            } catch {
+              // ignore
+            }
+          }
+          term?.focus();
+        },
+      },
+      {
+        label: "Paste",
+        shortcut: "Ctrl+Shift+V",
+        icon: <Clipboard size={13} strokeWidth={1.6} />,
+        onClick: async () => {
+          try {
+            const text = await navigator.clipboard?.readText();
+            if (text && ptyIdRef.current) {
+              await backend.ptyWrite(ptyIdRef.current, text);
+            }
+          } catch {
+            // ignore
+          }
+          term?.focus();
+        },
+      },
+      {
+        label: "Select All",
+        icon: <TextSelect size={13} strokeWidth={1.6} />,
+        onClick: () => {
+          term?.selectAll();
+          term?.focus();
+        },
+      },
+      { divider: true },
+      {
+        label: "Clear Buffer",
+        icon: <Eraser size={13} strokeWidth={1.6} />,
+        onClick: () => {
+          term?.clear();
+          term?.focus();
+        },
+      },
+      { divider: true },
+      {
+        label: "New Session",
+        icon: <Terminal size={13} strokeWidth={1.6} />,
+        children: [
+          {
+            label: "PowerShell",
+            onClick: () => onNewTab("powershell"),
+          },
+          {
+            label: "Command Prompt (cmd)",
+            onClick: () => onNewTab("cmd"),
+          },
+        ],
+      },
+      {
+        label: "Close Session",
+        icon: <X size={13} strokeWidth={1.6} />,
+        onClick: () => onCloseTab(tab.id),
+      },
+    ]);
+  };
+
   return (
     <div
       ref={hostRef}
+      onContextMenu={handleContextMenu}
       className={`h-full w-full px-2 py-1 bg-editor ${active ? "block" : "hidden"}`}
     />
   );
@@ -258,6 +354,28 @@ export function TerminalPanel() {
               <div
                 key={t.id}
                 onClick={() => setActiveId(t.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openContextMenu(e.clientX, e.clientY, [
+                    {
+                      label: "New PowerShell Session",
+                      icon: <Plus size={13} strokeWidth={1.6} />,
+                      onClick: () => spawnTab("powershell"),
+                    },
+                    {
+                      label: "New Command Prompt (cmd)",
+                      icon: <Terminal size={13} strokeWidth={1.6} />,
+                      onClick: () => spawnTab("cmd"),
+                    },
+                    { divider: true },
+                    {
+                      label: "Close Session",
+                      icon: <X size={13} strokeWidth={1.6} />,
+                      onClick: () => closeTab(t.id),
+                    },
+                  ]);
+                }}
                 className={`relative h-full px-2.5 flex items-center gap-1.5 cursor-pointer text-[12px] ${
                   isActive
                     ? "bg-[#E2E2E2] text-[#000000] font-medium"
@@ -342,6 +460,8 @@ export function TerminalPanel() {
             onReadyPty={(tabId, ptyId) => {
               setTabs((prev) => prev.map((x) => (x.id === tabId ? { ...x, ptyId } : x)));
             }}
+            onNewTab={spawnTab}
+            onCloseTab={closeTab}
           />
         ))}
       </div>

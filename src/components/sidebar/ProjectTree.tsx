@@ -11,9 +11,11 @@ import {
   Pencil,
   Copy,
   FolderOpen,
+  RefreshCw,
 } from "lucide-react";
 import type { FileNode, GitFileStatusKind } from "../../types/models";
 import { backend } from "../../services/backend";
+import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -28,12 +30,6 @@ import {
   IdeaLocateIcon,
   IdeaRefreshIcon,
 } from "../icons/IdeaIcons";
-
-interface ContextMenuState {
-  x: number;
-  y: number;
-  node: FileNode | null;
-}
 
 interface InlineEditState {
   mode: "new-file" | "new-dir" | "rename";
@@ -68,15 +64,12 @@ export function ProjectTree() {
   const staged = useGitStore((s) => s.staged);
   const unstaged = useGitStore((s) => s.unstaged);
 
-  const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<FileNode | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const treeScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onEscape = () => {
-      setCtxMenu(null);
       setInlineEdit(null);
       setDeleteConfirm(null);
     };
@@ -84,16 +77,120 @@ export function ProjectTree() {
     return () => window.removeEventListener("ider:escape", onEscape);
   }, []);
 
-  useEffect(() => {
-    if (!ctxMenu) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setCtxMenu(null);
-      }
-    };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [ctxMenu]);
+  const showTreeContextMenu = (x: number, y: number, node: FileNode | null) => {
+    if (!rootPath) return;
+    const targetDir = node
+      ? node.isDir
+        ? node.path
+        : node.path.replace(/[\\/][^\\/]+$/, "")
+      : rootPath;
+    const fullPath = node?.path ?? rootPath;
+    const relPath = node?.relativePath ?? ".";
+    const fileName = node?.name ?? projectName;
+
+    const items: ContextMenuItem[] = [];
+
+    if (node && !node.isDir) {
+      items.push({
+        label: "Open",
+        icon: <FolderOpen size={13} strokeWidth={1.6} />,
+        onClick: () => void openFile(node.path, rootPath),
+      });
+      items.push({ divider: true });
+    }
+
+    items.push({
+      label: "New",
+      icon: <FilePlus size={13} strokeWidth={1.6} />,
+      children: [
+        {
+          label: "File",
+          icon: <FilePlus size={13} strokeWidth={1.6} />,
+          onClick: async () => {
+            await expandDir(targetDir);
+            setInlineEdit({ mode: "new-file", parentDir: targetDir, value: "" });
+          },
+        },
+        {
+          label: "Directory",
+          icon: <FolderPlus size={13} strokeWidth={1.6} />,
+          onClick: async () => {
+            await expandDir(targetDir);
+            setInlineEdit({ mode: "new-dir", parentDir: targetDir, value: "" });
+          },
+        },
+      ],
+    });
+
+    if (node) {
+      items.push(
+        { divider: true },
+        {
+          label: "Rename...",
+          shortcut: "F2",
+          icon: <Pencil size={13} strokeWidth={1.6} />,
+          onClick: () => {
+            setInlineEdit({
+              mode: "rename",
+              parentDir: node.path.replace(/[\\/][^\\/]+$/, ""),
+              targetPath: node.path,
+              value: node.name,
+            });
+          },
+        },
+        {
+          label: "Delete...",
+          shortcut: "Del",
+          danger: true,
+          icon: <Trash2 size={13} strokeWidth={1.6} />,
+          onClick: () => setDeleteConfirm(node),
+        },
+      );
+    }
+
+    items.push(
+      { divider: true },
+      {
+        label: "Copy Path/Reference",
+        icon: <Copy size={13} strokeWidth={1.6} />,
+        children: [
+          {
+            label: "Absolute Path",
+            onClick: () => {
+              void navigator.clipboard?.writeText(fullPath);
+              setStatusMessage(`Copied path: ${fullPath}`);
+            },
+          },
+          {
+            label: "Path From Content Root",
+            onClick: () => {
+              void navigator.clipboard?.writeText(relPath);
+              setStatusMessage(`Copied relative path: ${relPath}`);
+            },
+          },
+          {
+            label: "File Name",
+            onClick: () => {
+              void navigator.clipboard?.writeText(fileName);
+              setStatusMessage(`Copied name: ${fileName}`);
+            },
+          },
+        ],
+      },
+      {
+        label: "Open In Explorer",
+        icon: <FolderOpen size={13} strokeWidth={1.6} />,
+        onClick: () => void backend.revealInExplorer(fullPath),
+      },
+      {
+        label: "Reload from Disk",
+        icon: <RefreshCw size={13} strokeWidth={1.6} />,
+        onClick: () => void refreshExpandedDirs(),
+      },
+    );
+
+    openContextMenu(x, y, items);
+  };
 
   const statusByRel = new Map<string, { status: GitFileStatusKind; untracked?: boolean }>();
   for (const f of staged) {
@@ -333,12 +430,9 @@ export function ProjectTree() {
                 }}
                 onContextMenu={(e) => {
                   e.preventDefault();
+                  e.stopPropagation();
                   setSelectedPath(node.path);
-                  setCtxMenu({
-                    x: Math.min(e.clientX, window.innerWidth - 220),
-                    y: Math.min(e.clientY, window.innerHeight - 220),
-                    node,
-                  });
+                  showTreeContextMenu(e.clientX, e.clientY, node);
                 }}
                 className={`idea-tree-row h-[22px] flex items-center gap-1 pr-2 cursor-pointer text-[12px] ${
                   isSelected ? "selected" : "hover:bg-[#EDF5FC]"
@@ -490,12 +584,9 @@ export function ProjectTree() {
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
+                e.stopPropagation();
                 setSelectedPath(rootPath);
-                setCtxMenu({
-                  x: Math.min(e.clientX, window.innerWidth - 220),
-                  y: Math.min(e.clientY, window.innerHeight - 160),
-                  node: null,
-                });
+                showTreeContextMenu(e.clientX, e.clientY, null);
               }}
               className={`idea-tree-row h-[22px] px-1.5 flex items-center gap-1 cursor-pointer text-[12px] ${
                 selectedPath === rootPath ? "selected" : "hover:bg-[#EDF5FC]"
@@ -517,122 +608,6 @@ export function ProjectTree() {
           </div>
         )}
       </div>
-
-      {/* 经典右键菜单 */}
-      {ctxMenu && rootPath && (
-        <div
-          ref={menuRef}
-          style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          className="fixed z-50 w-52 bg-white border border-[#C4C4C4] shadow-md py-1 text-[12px]"
-        >
-          <button
-            type="button"
-            onClick={async () => {
-              const targetDir = ctxMenu.node
-                ? ctxMenu.node.isDir
-                  ? ctxMenu.node.path
-                  : ctxMenu.node.path.replace(/[\\/][^\\/]+$/, "")
-                : rootPath;
-              setCtxMenu(null);
-              await expandDir(targetDir);
-              setInlineEdit({ mode: "new-file", parentDir: targetDir, value: "" });
-            }}
-            className="w-full px-3 py-1 text-left flex items-center gap-2 hover:bg-[#2675BF] hover:text-white"
-          >
-            <FilePlus size={13} strokeWidth={1.5} />
-            <span>New File</span>
-          </button>
-          <button
-            type="button"
-            onClick={async () => {
-              const targetDir = ctxMenu.node
-                ? ctxMenu.node.isDir
-                  ? ctxMenu.node.path
-                  : ctxMenu.node.path.replace(/[\\/][^\\/]+$/, "")
-                : rootPath;
-              setCtxMenu(null);
-              await expandDir(targetDir);
-              setInlineEdit({ mode: "new-dir", parentDir: targetDir, value: "" });
-            }}
-            className="w-full px-3 py-1 text-left flex items-center gap-2 hover:bg-[#2675BF] hover:text-white"
-          >
-            <FolderPlus size={13} strokeWidth={1.5} />
-            <span>New Directory</span>
-          </button>
-
-          {ctxMenu.node && (
-            <>
-              <div className="my-1 border-t border-[#E5E5E5]" />
-              <button
-                type="button"
-                onClick={() => {
-                  const n = ctxMenu.node!;
-                  setCtxMenu(null);
-                  setInlineEdit({
-                    mode: "rename",
-                    parentDir: n.path.replace(/[\\/][^\\/]+$/, ""),
-                    targetPath: n.path,
-                    value: n.name,
-                  });
-                }}
-                className="group w-full px-3 py-1 text-left flex items-center justify-between hover:bg-[#2675BF] hover:text-white"
-              >
-                <span className="flex items-center gap-2">
-                  <Pencil size={13} strokeWidth={1.5} />
-                  <span>Rename...</span>
-                </span>
-                <span className="text-[11px] text-[#787878] group-hover:text-white/90 font-mono">
-                  F2
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const n = ctxMenu.node!;
-                  setCtxMenu(null);
-                  setDeleteConfirm(n);
-                }}
-                className="group w-full px-3 py-1 text-left flex items-center justify-between hover:bg-[#2675BF] hover:text-white text-[#D51010]"
-              >
-                <span className="flex items-center gap-2">
-                  <Trash2 size={13} strokeWidth={1.5} />
-                  <span>Delete...</span>
-                </span>
-                <span className="text-[11px] text-[#787878] group-hover:text-white/90 font-mono">
-                  Del
-                </span>
-              </button>
-            </>
-          )}
-
-          <div className="my-1 border-t border-[#E5E5E5]" />
-          <button
-            type="button"
-            onClick={() => {
-              const target = ctxMenu.node?.path ?? rootPath;
-              setCtxMenu(null);
-              void backend.revealInExplorer(target);
-            }}
-            className="w-full px-3 py-1 text-left flex items-center gap-2 hover:bg-[#2675BF] hover:text-white"
-          >
-            <FolderOpen size={13} strokeWidth={1.5} />
-            <span>Open In Explorer</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const target = ctxMenu.node?.relativePath ?? ".";
-              setCtxMenu(null);
-              void navigator.clipboard?.writeText(target);
-              setStatusMessage(`Copied relative path: ${target}`);
-            }}
-            className="w-full px-3 py-1 text-left flex items-center gap-2 hover:bg-[#2675BF] hover:text-white"
-          >
-            <Copy size={13} strokeWidth={1.5} />
-            <span>Copy Path/Reference</span>
-          </button>
-        </div>
-      )}
 
       {/* 删除二次确认弹窗 */}
       {deleteConfirm && (

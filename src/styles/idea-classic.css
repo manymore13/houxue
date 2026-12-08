@@ -884,6 +884,45 @@ html[data-theme="high-contrast-light"] .border-\[\#E5E5E5\] {
   width: min(calc(244px * var(--ui-row-scale, 1)), 85vw);
 }
 
+/* Unified IntelliJ-style Context Menu */
+.idea-context-menu {
+  border-radius: 2px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+}
+html[data-theme="darcula"] .idea-context-menu {
+  background-color: #3C3F41 !important;
+  border-color: #555555 !important;
+  color: #BBBBBB !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="darcula"] .idea-context-divider {
+  border-color: #515151 !important;
+}
+html[data-theme="darcula"] .idea-context-item {
+  color: #BBBBBB;
+}
+html[data-theme="darcula"] .idea-context-item:hover:not(:disabled),
+html[data-theme="darcula"] .idea-context-item-active {
+  background-color: #4B6EAF !important;
+  color: #FFFFFF !important;
+}
+html[data-theme="darcula"] .idea-context-item-disabled {
+  color: #777777 !important;
+}
+html[data-theme="darcula"] .idea-context-item-danger {
+  color: #FF6B68 !important;
+}
+html[data-theme="high-contrast-light"] .idea-context-menu {
+  background-color: #FFFFFF !important;
+  border-color: #000000 !important;
+  color: #000000 !important;
+}
+html[data-theme="high-contrast-light"] .idea-context-item:hover:not(:disabled),
+html[data-theme="high-contrast-light"] .idea-context-item-active {
+  background-color: #0044AA !important;
+  color: #FFFFFF !important;
+}
+
 html .text-\[10px\] {
   font-size: calc(10px * var(--ui-font-scale, 1));
 }

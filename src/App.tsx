@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { backend } from "./services/backend";
+import { markSessionHydrated } from "./services/sessionPersistence";
 import { useEditorStore } from "./stores/editorStore";
 import { useGitStore } from "./stores/gitStore";
 import {
@@ -30,6 +31,7 @@ import { LocalHistoryModal } from "./components/modals/LocalHistoryModal";
 import { InvalidateCachesModal } from "./components/modals/InvalidateCachesModal";
 import { AboutModal } from "./components/modals/AboutModal";
 import { ToastContainer } from "./components/chrome/ToastContainer";
+import { ContextMenuHost } from "./components/common/ContextMenu";
 
 export default function App() {
   useGlobalShortcuts();
@@ -42,6 +44,7 @@ export default function App() {
   const bottomTab = useUiStore((s) => s.bottomTab);
   const zenMode = useUiStore((s) => s.zenMode);
   const markdownMode = useUiStore((s) => s.markdownMode);
+  const htmlPreviewMode = useUiStore((s) => s.htmlPreviewMode);
   const previewCentered = useUiStore((s) => s.previewCentered);
   const theme = useUiStore((s) => s.theme);
   const uiFontFamily = useUiStore((s) => s.uiFontFamily);
@@ -132,14 +135,19 @@ export default function App() {
           useUiStore.getState().applyLayoutFromSession(session);
           useWorkspaceStore.getState().setRecentWorkspaces(session.recentWorkspaces ?? []);
           if (session.lastWorkspace) {
-            await useWorkspaceStore.getState().openWorkspace(session.lastWorkspace);
+            await useWorkspaceStore
+              .getState()
+              .openWorkspace(session.lastWorkspace, { skipPersist: true });
+            if (!mounted) return;
             for (const p of session.openTabs ?? []) {
+              if (!mounted) return;
               try {
                 await useEditorStore.getState().openFile(p, session.lastWorkspace);
               } catch {
                 // Skip missing file from previous session
               }
             }
+            if (!mounted) return;
             if (session.activeTabPath) {
               await useEditorStore.getState().setActiveTab(session.activeTabPath);
             }
@@ -148,7 +156,10 @@ export default function App() {
       } catch {
         // Fresh startup without prior session
       } finally {
-        sessionReadyRef.current = true;
+        if (mounted) {
+          sessionReadyRef.current = true;
+          markSessionHydrated();
+        }
       }
     };
     void init();
@@ -178,6 +189,7 @@ export default function App() {
         bottomOpen,
         bottomTab,
         markdownMode,
+        htmlPreviewMode,
         previewCentered,
         theme,
         uiFontFamily,
@@ -209,6 +221,7 @@ export default function App() {
     bottomOpen,
     bottomTab,
     markdownMode,
+    htmlPreviewMode,
     previewCentered,
     theme,
     uiFontFamily,
@@ -237,6 +250,7 @@ export default function App() {
         if (useUiStore.getState().powerSaveMode) return;
         void useWorkspaceStore.getState().refreshExpandedDirs();
         void useEditorStore.getState().reloadFromDiskIfClean(ev.paths);
+        useUiStore.getState().bumpHtmlPreviewVersion();
       })
       .then((fn) => {
         unlistenFs = fn;
@@ -399,6 +413,7 @@ export default function App() {
       <InvalidateCachesModal />
       <AboutModal />
       <ToastContainer />
+      <ContextMenuHost />
     </div>
   );
 }

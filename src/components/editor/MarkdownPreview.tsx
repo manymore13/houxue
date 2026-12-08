@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { AlignCenter, Copy, FileCode, TextSelect } from "lucide-react";
+import { openContextMenu } from "../../stores/contextMenuStore";
+import { exportMarkdownToHtml } from "../../utils/exportHtml";
 import { hydrateMermaidBlocks, renderMarkdownDocument } from "../../utils/markdownRenderer";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -115,10 +118,88 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
 
   const useCenteredMeasure = previewCentered && markdownMode === "preview";
 
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const selectedText = window.getSelection()?.toString() ?? "";
+    const ui = useUiStore.getState();
+    const fileName = path.replace(/\\/g, "/").split("/").pop() || "document.md";
+
+    openContextMenu(e.clientX, e.clientY, [
+      {
+        label: "Copy",
+        shortcut: "Ctrl+C",
+        icon: <Copy size={13} strokeWidth={1.6} />,
+        disabled: selectedText.length === 0,
+        onClick: async () => {
+          try {
+            await navigator.clipboard?.writeText(selectedText);
+          } catch {
+            // ignore
+          }
+        },
+      },
+      {
+        label: "Select All",
+        icon: <TextSelect size={13} strokeWidth={1.6} />,
+        onClick: () => {
+          const el = contentRef.current;
+          if (!el) return;
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(range);
+        },
+      },
+      { divider: true },
+      {
+        label: "Export as HTML...",
+        icon: <FileCode size={13} strokeWidth={1.6} />,
+        onClick: async () => {
+          try {
+            const saved = await exportMarkdownToHtml(fileName, path, content);
+            if (saved) ui.pushToast("success", `Exported HTML: ${saved}`);
+          } catch (err) {
+            ui.pushToast("error", `Export failed: ${String(err)}`);
+          }
+        },
+      },
+      {
+        label: "Centered Reading Width",
+        icon: <AlignCenter size={13} strokeWidth={1.6} />,
+        checked: previewCentered,
+        onClick: () => ui.togglePreviewCentered(),
+      },
+      { divider: true },
+      {
+        label: "View Mode",
+        children: [
+          {
+            label: "Editor Only",
+            checked: markdownMode === "edit",
+            onClick: () => ui.setMarkdownMode("edit"),
+          },
+          {
+            label: "Editor and Preview",
+            checked: markdownMode === "split",
+            onClick: () => ui.setMarkdownMode("split"),
+          },
+          {
+            label: "Preview Only",
+            checked: markdownMode === "preview",
+            onClick: () => ui.setMarkdownMode("preview"),
+          },
+        ],
+      },
+    ]);
+  };
+
   return (
     <div
       ref={scrollRef}
       onScroll={handleScroll}
+      onContextMenu={handleContextMenu}
       className="h-full w-full overflow-y-auto bg-[var(--bg-editor)] px-7 py-6"
     >
       <div

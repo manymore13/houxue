@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
-import { FolderOpen, Search, AlignCenter, Maximize2 } from "lucide-react";
+import { FolderOpen, Search, AlignCenter, Maximize2, RotateCw, ExternalLink } from "lucide-react";
 import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { MarkdownPreview } from "./MarkdownPreview";
+import { HtmlPreview } from "./HtmlPreview";
 import { TabBar } from "./TabBar";
 import { ImageViewer } from "../common/ImageViewer";
 import {
@@ -27,6 +28,9 @@ export function EditorWorkspace() {
 
   const markdownMode = useUiStore((s) => s.markdownMode);
   const setMarkdownMode = useUiStore((s) => s.setMarkdownMode);
+  const htmlPreviewMode = useUiStore((s) => s.htmlPreviewMode);
+  const setHtmlPreviewMode = useUiStore((s) => s.setHtmlPreviewMode);
+  const htmlPreviewVersion = useUiStore((s) => s.htmlPreviewVersion);
   const previewCentered = useUiStore((s) => s.previewCentered);
   const togglePreviewCentered = useUiStore((s) => s.togglePreviewCentered);
   const zenMode = useUiStore((s) => s.zenMode);
@@ -38,6 +42,7 @@ export function EditorWorkspace() {
   const [splitRatio, setSplitRatio] = useState(0.5);
   const [draggingSplit, setDraggingSplit] = useState(false);
   const [syncLineForPreview, setSyncLineForPreview] = useState<number | null>(null);
+  const [manualHtmlReload, setManualHtmlReload] = useState(0);
 
   const splitBoxRef = useRef<HTMLDivElement>(null);
   const cmViewRef = useRef<EditorView | null>(null);
@@ -99,8 +104,42 @@ export function EditorWorkspace() {
     (activeTab.name.toLowerCase().endsWith(".md") ||
       activeTab.name.toLowerCase().endsWith(".markdown"));
 
-  const showEditor = !isMarkdown || markdownMode === "edit" || markdownMode === "split";
-  const showPreview = isMarkdown && (markdownMode === "split" || markdownMode === "preview");
+  const isHtml =
+    activeTab &&
+    !activeTab.isLarge &&
+    !activeTab.isBinary &&
+    (activeTab.name.toLowerCase().endsWith(".html") ||
+      activeTab.name.toLowerCase().endsWith(".htm"));
+
+  const showEditor = isMarkdown
+    ? markdownMode === "edit" || markdownMode === "split"
+    : isHtml
+      ? htmlPreviewMode === "edit" || htmlPreviewMode === "split"
+      : true;
+  const showMdPreview = isMarkdown && (markdownMode === "split" || markdownMode === "preview");
+  const showHtmlPreview = isHtml && (htmlPreviewMode === "split" || htmlPreviewMode === "preview");
+  const showPreview = showMdPreview || showHtmlPreview;
+
+  const handleOpenHtmlInBrowser = async () => {
+    if (!activeTab) return;
+    if (activeTab.isDirty) {
+      await useEditorStore.getState().saveTab(activeTab.path);
+    }
+    try {
+      const url = await backend.startPreviewServer(rootPath, activeTab.path);
+      if (url) {
+        await backend.openExternalUrl(url);
+        useUiStore.getState().setStatusMessage(`Opened in browser · ${url}`);
+      } else {
+        const blob = new Blob([activeTab.content], { type: "text/html;charset=utf-8" });
+        const blobUrl = URL.createObjectURL(blob);
+        window.open(blobUrl, "_blank", "noopener,noreferrer");
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+      }
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Failed to open in browser: ${String(err)}`);
+    }
+  };
 
   return (
     <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#FFFFFF]">
@@ -159,6 +198,78 @@ export function EditorWorkspace() {
                 <AlignCenter size={12} strokeWidth={1.6} />
               </button>
             )}
+            <button
+              type="button"
+              onClick={toggleZenMode}
+              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center ${
+                zenMode ? "bg-[#D5D5D5] text-[#000000]" : "text-[#6E6E6E] hover:bg-[#E2E2E2]"
+              }`}
+              title="Zen Mode (Ctrl+Shift+Enter)"
+            >
+              <Maximize2 size={11} strokeWidth={1.6} />
+            </button>
+          </div>
+        )}
+
+        {/* IntelliJ IDEA 2024.3 经典右上角悬浮 HTML 三态切换 + 刷新 + 外部浏览器工具条 */}
+        {isHtml && (
+          <div className="ider-no-print absolute top-2.5 right-4 z-20 flex items-center gap-0.5 bg-[#F2F2F2]/95 border border-[#D1D1D1] rounded-[3px] p-0.5 shadow-sm select-none">
+            <button
+              type="button"
+              onClick={() => setHtmlPreviewMode("edit")}
+              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
+                htmlPreviewMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+              }`}
+              title="Editor only"
+            >
+              <IdeaMdEditorOnlyIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setHtmlPreviewMode("split")}
+              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
+                htmlPreviewMode === "split" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+              }`}
+              title="Editor and Preview"
+            >
+              <IdeaMdSplitIcon size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setHtmlPreviewMode("preview")}
+              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
+                htmlPreviewMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+              }`}
+              title="Preview only"
+            >
+              <IdeaMdPreviewOnlyIcon size={14} />
+            </button>
+
+            <div className="w-[1px] h-[14px] bg-[#D1D1D1] mx-0.5" />
+
+            {htmlPreviewMode !== "edit" && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (activeTab?.isDirty) {
+                    await useEditorStore.getState().saveTab(activeTab.path);
+                  }
+                  setManualHtmlReload((v) => v + 1);
+                }}
+                className="w-[22px] h-[20px] rounded-[2px] flex items-center justify-center text-[#6E6E6E] hover:bg-[#E2E2E2] hover:text-[#000000]"
+                title="Refresh preview"
+              >
+                <RotateCw size={11} strokeWidth={1.7} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleOpenHtmlInBrowser()}
+              className="w-[22px] h-[20px] rounded-[2px] flex items-center justify-center text-[#6E6E6E] hover:bg-[#E2E2E2] hover:text-[#000000]"
+              title="Open in External Browser"
+            >
+              <ExternalLink size={11} strokeWidth={1.7} />
+            </button>
             <button
               type="button"
               onClick={toggleZenMode}
@@ -270,7 +381,7 @@ export function EditorWorkspace() {
                   onRegisterView={(v) => {
                     cmViewRef.current = v;
                   }}
-                  onEditorScroll={showPreview ? handleEditorScroll : undefined}
+                  onEditorScroll={showMdPreview ? handleEditorScroll : undefined}
                 />
               </div>
             )}
@@ -284,13 +395,25 @@ export function EditorWorkspace() {
               />
             )}
 
-            {showPreview && (
+            {showMdPreview && (
               <div className="flex-1 min-w-0 h-full overflow-hidden">
                 <MarkdownPreview
                   path={activeTab.path}
                   content={activeTab.content}
                   syncTargetLine={markdownMode === "split" ? syncLineForPreview : null}
                   onPreviewScroll={markdownMode === "split" ? handlePreviewScroll : undefined}
+                />
+              </div>
+            )}
+
+            {showHtmlPreview && (
+              <div className="flex-1 min-w-0 h-full overflow-hidden">
+                <HtmlPreview
+                  rootPath={rootPath}
+                  filePath={activeTab.path}
+                  content={activeTab.content}
+                  reloadToken={htmlPreviewVersion + manualHtmlReload}
+                  disablePointerEvents={draggingSplit}
                 />
               </div>
             )}

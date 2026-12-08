@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown } from "lucide-react";
+import {
+  ChevronDown,
+  Copy,
+  FolderOpen,
+  Grid3X3,
+  Maximize2,
+  Palette,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { backend } from "../../services/backend";
+import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
+import { useUiStore } from "../../stores/uiStore";
 import {
   IdeaActualSizeIcon,
   IdeaCanvasBgIcon,
@@ -709,10 +721,81 @@ export function ImageViewer({
   const metadataParts = [dims, fmt, sizeStr].filter(Boolean);
   const metadataText = metadataParts.join("  ");
 
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const items: ContextMenuItem[] = [
+      {
+        label: "Zoom In",
+        shortcut: "+",
+        icon: <ZoomIn size={13} strokeWidth={1.6} />,
+        onClick: handleZoomIn,
+      },
+      {
+        label: "Zoom Out",
+        shortcut: "-",
+        icon: <ZoomOut size={13} strokeWidth={1.6} />,
+        onClick: handleZoomOut,
+      },
+      {
+        label: "Actual Size (1:1)",
+        shortcut: "1",
+        onClick: handleActualSize,
+      },
+      {
+        label: "Fit to Window",
+        shortcut: "0",
+        icon: <Maximize2 size={13} strokeWidth={1.6} />,
+        onClick: handleFitToWindow,
+      },
+      { divider: true },
+      {
+        label: "Show Grid",
+        shortcut: "G",
+        icon: <Grid3X3 size={13} strokeWidth={1.6} />,
+        checked: showGrid,
+        onClick: () => setShowGrid((v) => !v),
+      },
+      {
+        label: "Show Chessboard",
+        shortcut: "C",
+        checked: showChessboard,
+        onClick: () => setShowChessboard((v) => !v),
+      },
+      {
+        label: canvasBgLabel(canvasBg),
+        icon: <Palette size={13} strokeWidth={1.6} />,
+        onClick: () => setCanvasBg((v) => nextCanvasBg(v)),
+      },
+    ];
+
+    if (filePath) {
+      items.push(
+        { divider: true },
+        {
+          label: "Copy Absolute Path",
+          icon: <Copy size={13} strokeWidth={1.6} />,
+          onClick: () => {
+            void navigator.clipboard?.writeText(filePath);
+            useUiStore.getState().setStatusMessage(`Copied path: ${filePath}`);
+          },
+        },
+        {
+          label: "Open In Explorer",
+          icon: <FolderOpen size={13} strokeWidth={1.6} />,
+          onClick: () => void backend.revealInExplorer(filePath),
+        },
+      );
+    }
+
+    openContextMenu(e.clientX, e.clientY, items);
+  };
+
   return (
     <div
       tabIndex={0}
       onKeyDown={handleKeyDown}
+      onContextMenu={handleContextMenu}
       className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden focus:outline-none"
     >
       <ImageViewerToolbar
