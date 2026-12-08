@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { GitBranch, GitCommitHorizontal, X } from "lucide-react";
+import { GitBranch, X } from "lucide-react";
 import { useGitStore } from "../../stores/gitStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
@@ -224,34 +224,51 @@ export function LogView() {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto select-none bg-[#FFFFFF]">
+        <div className="idea-tool-surface flex-1 overflow-y-auto select-none bg-[#FFFFFF] py-0.5">
           {commits.length === 0 ? (
             <div className="p-4 text-[12px] text-[#787878] text-center">No commits found</div>
           ) : (
-            commits.map((c) => {
+            commits.map((c, idx) => {
               const active = selectedCommit?.hash === c.hash;
+              const isFirst = idx === 0;
+              const isLast = idx === commits.length - 1;
               return (
                 <div
                   key={c.hash}
                   onClick={() => rootPath && void selectCommit(rootPath, c)}
-                  className={`idea-tree-row px-2.5 py-1.5 border-b border-[#EBEBEB] cursor-pointer text-[12px] ${
-                    active ? "selected" : "hover:bg-[#EDF5FC]"
+                  className={`idea-tree-row relative px-2.5 py-1 cursor-pointer text-[12px] leading-[1.35] ${
+                    active ? "selected" : "hover:bg-[#EDF5FC] text-[var(--text-primary)]"
                   }`}
                 >
-                  <div className="flex items-center gap-1.5">
-                    <GitCommitHorizontal size={12} className="text-[#4083C9] shrink-0" />
-                    <span className="font-medium truncate flex-1">{c.message}</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    {/* IntelliJ 风格紧凑垂直提交图节点 */}
+                    <span className="relative w-3 h-[16px] flex items-center justify-center shrink-0">
+                      {!isFirst && (
+                        <span className="absolute top-[-6px] bottom-1/2 left-1/2 -translate-x-1/2 w-[1.5px] bg-[#6897BB]/70" />
+                      )}
+                      {!isLast && (
+                        <span className="absolute top-1/2 bottom-[-18px] left-1/2 -translate-x-1/2 w-[1.5px] bg-[#6897BB]/70" />
+                      )}
+                      <span
+                        className={`relative z-10 w-[7px] h-[7px] rounded-full ${
+                          isFirst ? "bg-[#589DF6]" : "bg-[#6897BB]"
+                        }`}
+                      />
+                    </span>
+                    <span className="font-normal text-[var(--text-primary)] truncate flex-1">
+                      {c.message}
+                    </span>
                     {c.refs && (
-                      <span className="idea-ref-badge px-1.5 py-0.2 bg-[#E3ECF7] text-[#0032A0] border border-[#B8D0EB] rounded-[2px] text-[10px] font-mono shrink-0 max-w-[140px] truncate">
+                      <span className="idea-ref-badge px-1.5 py-[1px] bg-[#E3ECF7] text-[#0032A0] border border-[#B8D0EB] rounded-[2px] text-[10px] font-mono leading-tight shrink-0 max-w-[140px] truncate">
                         {c.refs}
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 pl-4 flex items-center gap-2 text-[11px] text-[#787878]">
-                    <span className="font-mono">{c.shortHash}</span>
-                    <span>·</span>
+                  <div className="mt-0.5 pl-5 flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                    <span className="font-mono opacity-85">{c.shortHash}</span>
+                    <span className="opacity-60">·</span>
                     <span className="truncate">{c.author}</span>
-                    <span className="ml-auto shrink-0">{c.date}</span>
+                    <span className="ml-auto shrink-0 tabular-nums opacity-85">{c.date}</span>
                   </div>
                 </div>
               );
@@ -261,7 +278,7 @@ export function LogView() {
             <button
               type="button"
               onClick={() => rootPath && void loadLog(rootPath, false)}
-              className="w-full py-1.5 text-[11px] text-[#2675BF] hover:bg-[#EDF5FC]"
+              className="w-full py-1.5 text-[11px] text-[#589DF6] hover:bg-[#EDF5FC]"
             >
               Load more commits...
             </button>
@@ -281,7 +298,7 @@ export function LogView() {
       <div
         style={{ width: `${widths.filesWidth}px` }}
         tabIndex={0}
-        className="idea-tree min-w-[140px] flex flex-col shrink-0 bg-[#FFFFFF] focus:outline-none overflow-hidden"
+        className="idea-tree idea-tool-surface min-w-[140px] flex flex-col shrink-0 bg-[#FFFFFF] focus:outline-none overflow-hidden"
       >
         <div className="h-[26px] px-2.5 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center text-[11.5px] font-medium text-[#000000] shrink-0">
           Changed Files ({commitFiles.length})

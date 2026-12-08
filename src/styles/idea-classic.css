@@ -10,8 +10,8 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
-    font-size: 12px;
+    font-family: var(--ui-font-family, "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif);
+    font-size: var(--ui-font-size, 12px);
     color: var(--text-primary);
     background-color: var(--bg-chrome);
     user-select: none;
@@ -51,9 +51,9 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  width: 22px;
+  width: calc(22px * var(--ui-row-scale, 1));
   padding: 9px 0;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-font-scale, 1));
   line-height: 1;
   color: #1D1D1D;
   cursor: pointer;
@@ -75,9 +75,9 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  width: 22px;
+  width: calc(22px * var(--ui-row-scale, 1));
   padding: 9px 0;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-font-scale, 1));
   line-height: 1;
   color: #1D1D1D;
   cursor: pointer;
@@ -550,6 +550,26 @@ html[data-theme="darcula"] .bg-white,
 html[data-theme="darcula"] .bg-editor {
   background-color: #2B2B2B !important;
 }
+html[data-theme="darcula"] .bg-chrome {
+  background-color: #3C3F41 !important;
+}
+html[data-theme="darcula"] .text-ink {
+  color: #BBBBBB !important;
+}
+html[data-theme="darcula"] .border-subtle {
+  border-color: #323232 !important;
+}
+html[data-theme="darcula"] .border-\[\#B8D0EB\] {
+  border-color: #4C708C !important;
+}
+html[data-theme="darcula"] .text-\[\#0032A0\] {
+  color: #6897BB !important;
+}
+html[data-theme="darcula"] .idea-ref-badge {
+  background-color: #3B4D61 !important;
+  border-color: #55687C !important;
+  color: #D0D7DE !important;
+}
 html[data-theme="darcula"] svg [stroke="#6E6E6E"] {
   stroke: #AFB1B3;
 }
@@ -684,12 +704,16 @@ html[data-theme="darcula"] .tool-rail-tab-right.active {
   background-color: #2D2F30;
   color: #FFFFFF;
 }
-html[data-theme="darcula"] input,
+html[data-theme="darcula"] input:not(.bg-transparent),
 html[data-theme="darcula"] select,
 html[data-theme="darcula"] textarea {
   background-color: #45494A;
   color: #BBBBBB;
   border-color: #646464;
+}
+html[data-theme="darcula"] input.bg-transparent {
+  background-color: transparent !important;
+  color: #BBBBBB;
 }
 html[data-theme="darcula"] .checkerboard-bg {
   background-color: #2B2B2B;
@@ -822,4 +846,72 @@ html[data-theme="darcula"] .md-preview blockquote.md-alert-caution {
 html[data-theme="high-contrast-light"] .border-\[\#D1D1D1\],
 html[data-theme="high-contrast-light"] .border-\[\#E5E5E5\] {
   border-color: #8C8C8C !important;
+}
+
+/* =========================================================
+   IDE Global UI Font Scaling (Decoupled from CodeMirror Editor)
+   ========================================================= */
+.tool-rail-aside {
+  width: calc(22px * var(--ui-row-scale, 1));
+}
+.idea-menu-dropdown {
+  width: min(calc(252px * var(--ui-row-scale, 1)), 90vw);
+}
+.idea-menu-submenu {
+  width: min(calc(244px * var(--ui-row-scale, 1)), 85vw);
+}
+
+html .text-\[10px\] {
+  font-size: calc(10px * var(--ui-font-scale, 1));
+}
+html .text-\[10\.5px\] {
+  font-size: calc(10.5px * var(--ui-font-scale, 1));
+}
+html .text-\[11px\] {
+  font-size: calc(11px * var(--ui-font-scale, 1));
+}
+html .text-\[11\.5px\] {
+  font-size: calc(11.5px * var(--ui-font-scale, 1));
+}
+html .text-\[12px\] {
+  font-size: calc(12px * var(--ui-font-scale, 1));
+}
+html .text-\[13px\] {
+  font-size: calc(13px * var(--ui-font-scale, 1));
+}
+html .text-\[14px\] {
+  font-size: calc(14px * var(--ui-font-scale, 1));
+}
+html .text-\[15px\] {
+  font-size: calc(15px * var(--ui-font-scale, 1));
+}
+
+html .leading-\[13px\] {
+  line-height: calc(13px * var(--ui-font-scale, 1));
+}
+html .leading-\[16px\] {
+  line-height: calc(16px * var(--ui-font-scale, 1));
+}
+
+/* Proportional row & chrome bar heights so larger UI fonts never clip */
+html .h-\[20px\] {
+  height: calc(20px * var(--ui-row-scale, 1));
+}
+html .h-\[22px\] {
+  height: calc(22px * var(--ui-row-scale, 1));
+}
+html .h-\[24px\] {
+  height: calc(24px * var(--ui-row-scale, 1));
+}
+html .h-\[26px\] {
+  height: calc(26px * var(--ui-row-scale, 1));
+}
+html .h-\[28px\] {
+  height: calc(28px * var(--ui-row-scale, 1));
+}
+html .h-\[30px\] {
+  height: calc(30px * var(--ui-row-scale, 1));
+}
+html .h-\[38px\] {
+  height: calc(38px * var(--ui-row-scale, 1));
 }

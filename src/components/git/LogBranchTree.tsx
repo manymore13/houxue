@@ -217,7 +217,7 @@ export function LogBranchTree({ width }: { width: number }) {
     <div
       style={{ width: `${width}px` }}
       tabIndex={0}
-      className="idea-tree min-w-[130px] flex flex-col shrink-0 bg-[#FFFFFF] focus:outline-none overflow-hidden"
+      className="idea-tree idea-tool-surface min-w-[130px] flex flex-col shrink-0 bg-[#FFFFFF] focus:outline-none overflow-hidden"
     >
       {/* 分支搜索框 */}
       <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center gap-1.5 shrink-0">
