@@ -13,7 +13,11 @@ import { ArrowUp, ArrowDown, ChevronDown, HelpCircle } from "lucide-react";
 import type { GitDiffPayload } from "../../types/models";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
-import { intellijLightHighlight } from "../editor/CodeMirrorEditor";
+import {
+  darculaEditorTheme,
+  intellijDarculaHighlight,
+  intellijLightHighlight,
+} from "../editor/CodeMirrorEditor";
 import { ImageDiffViewer } from "./ImageDiffViewer";
 import { IdeaSettingsIcon } from "../icons/IdeaIcons";
 
@@ -48,6 +52,7 @@ export function DiffViewer({
   const setDiffMode = useGitStore((s) => s.setDiffMode);
   const diffLoading = useGitStore((s) => s.diffLoading);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
+  const theme = useUiStore((s) => s.theme);
 
   const [highlightWords, setHighlightWords] = useState(true);
   const [collapseUnchanged, setCollapseUnchanged] = useState(true);
@@ -73,6 +78,11 @@ export function DiffViewer({
 
     if (diffLoading || !diff || diff.isImage || diff.isLarge) return;
 
+    const themeExtensions =
+      theme === "darcula"
+        ? [darculaEditorTheme, syntaxHighlighting(intellijDarculaHighlight)]
+        : [syntaxHighlighting(intellijLightHighlight)];
+
     if (diffMode === "unified") {
       const view = new EditorView({
         state: EditorState.create({
@@ -82,7 +92,7 @@ export function DiffViewer({
             EditorView.editable.of(false),
             EditorView.lineWrapping,
             lineNumbers(),
-            syntaxHighlighting(intellijLightHighlight),
+            ...themeExtensions,
             unifiedMergeView({
               original: diff.oldText,
               highlightChanges: highlightWords,
@@ -104,7 +114,7 @@ export function DiffViewer({
             EditorView.editable.of(false),
             EditorView.lineWrapping,
             lineNumbers(),
-            syntaxHighlighting(intellijLightHighlight),
+            ...themeExtensions,
           ],
         },
         b: {
@@ -114,7 +124,7 @@ export function DiffViewer({
             EditorView.editable.of(false),
             EditorView.lineWrapping,
             lineNumbers(),
-            syntaxHighlighting(intellijLightHighlight),
+            ...themeExtensions,
           ],
         },
         parent: host,
@@ -131,7 +141,7 @@ export function DiffViewer({
       mergeViewRef.current?.destroy();
       mergeViewRef.current = null;
     };
-  }, [diff, diffMode, diffLoading, highlightWords, collapseUnchanged]);
+  }, [diff, diffMode, diffLoading, highlightWords, collapseUnchanged, theme]);
 
   const jumpChunk = (dir: "prev" | "next") => {
     const view = unifiedViewRef.current ?? mergeViewRef.current?.b;

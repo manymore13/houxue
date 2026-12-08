@@ -82,7 +82,7 @@ export function TabBar() {
               title={tab.path}
               className={`group relative h-full px-2.5 flex items-center gap-1.5 border-r border-[#E2E2E2] cursor-pointer shrink-0 max-w-[210px] text-[12px] ${
                 isActive
-                  ? "bg-[#FFFFFF] text-[#000000]"
+                  ? "idea-editor-tab-active bg-[#FFFFFF] text-[#000000]"
                   : "bg-[#F2F2F2] text-[#1D1D1D] hover:bg-[#E5E5E5]"
               }`}
             >

@@ -264,11 +264,11 @@ export function LocalChangesView() {
         </button>
       </div>
 
-      {/* 左栏：纯白底 Changes / Unversioned Files 分组树 + 底部 Commit 区域 */}
+      {/* 左栏：Changes / Unversioned Files 分组树 + 底部 Commit 区域 */}
       <div
         style={{ width: `${leftWidth}px` }}
         tabIndex={0}
-        className="idea-tree flex flex-col min-w-[180px] shrink-0 bg-[#FFFFFF] focus:outline-none overflow-hidden"
+        className="idea-tree idea-tool-surface flex flex-col min-w-[180px] shrink-0 bg-[#FFFFFF] focus:outline-none overflow-hidden"
       >
         <div className="flex-1 min-h-0 overflow-y-auto py-0.5 select-none">
           {/* Staged Changes */}

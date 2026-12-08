@@ -33,6 +33,7 @@ export function EditorWorkspace() {
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
   const setQuickOpenVisible = useUiStore((s) => s.setQuickOpenVisible);
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
+  const theme = useUiStore((s) => s.theme);
 
   const [splitRatio, setSplitRatio] = useState(0.5);
   const [draggingSplit, setDraggingSplit] = useState(false);
@@ -177,7 +178,13 @@ export function EditorWorkspace() {
               <IdeaLogoIcon size={40} />
             </div>
             <div className="text-[14px] font-semibold text-[#1D1D1D] mb-1">
-              IntelliJ IDEA 2024.3.1.1 (IDER Classic Light)
+              IntelliJ IDEA 2024.3.1.1 (
+              {theme === "darcula"
+                ? "IDER Darcula"
+                : theme === "high-contrast-light"
+                  ? "IDER High Contrast"
+                  : "IDER Classic Light"}
+              )
             </div>
             <p className="text-[12px] text-[#787878] mb-5 text-center max-w-md">
               Select a file from the Project tool window, or use a shortcut below.

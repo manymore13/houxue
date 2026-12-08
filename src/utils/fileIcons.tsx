@@ -104,22 +104,22 @@ export function gitStatusTextClass(
   opts?: { untracked?: boolean; isIgnored?: boolean },
 ): string {
   if (opts?.isIgnored) {
-    return "text-[#727238]";
+    return "text-[var(--git-ignored)]";
   }
   if (opts?.untracked || status === "U") {
-    return "text-[#8B3C2B]";
+    return "text-[var(--git-unversioned)]";
   }
   switch (status) {
     case "M":
     case "R":
-      return "text-[#0032A0]";
+      return "text-[var(--git-modified)]";
     case "A":
-      return "text-[#0A7700]";
+      return "text-[var(--git-added)]";
     case "D":
-      return "text-[#616161] line-through";
+      return "text-[var(--git-deleted)] line-through";
     case "C":
-      return "text-[#D51010]";
+      return "text-[var(--git-conflict)]";
     default:
-      return "text-[#000000]";
+      return "text-[var(--text-primary)]";
   }
 }

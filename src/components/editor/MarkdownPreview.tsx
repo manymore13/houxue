@@ -119,7 +119,7 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
     <div
       ref={scrollRef}
       onScroll={handleScroll}
-      className="h-full w-full overflow-y-auto bg-editor px-7 py-6"
+      className="h-full w-full overflow-y-auto bg-[var(--bg-editor)] px-7 py-6"
     >
       <div
         ref={contentRef}

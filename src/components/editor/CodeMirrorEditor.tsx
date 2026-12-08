@@ -87,7 +87,7 @@ export const intellijDarculaHighlight = HighlightStyle.define([
   { tag: tags.invalid, color: "#FF6B68" },
 ]);
 
-const darculaEditorTheme = EditorView.theme(
+export const darculaEditorTheme = EditorView.theme(
   {
     "&": {
       backgroundColor: "#2B2B2B",

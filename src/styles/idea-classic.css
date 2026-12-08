@@ -92,9 +92,10 @@
   color: #000000;
 }
 
-/* IntelliJ Classic 焦点感知树形选中态：聚焦时 #2675BF 白字，失焦时 #D5D5D5 黑字 */
+/* IntelliJ Classic 焦点感知树形选中态：聚焦时 #2675BF 白字，失焦时跟随主题变量 */
 .idea-tree-row.selected {
   background-color: var(--bg-selected-unfocused);
+  color: var(--bg-selected-unfocused-text);
 }
 .idea-tree:focus-within .idea-tree-row.selected {
   background-color: var(--bg-selected-focused);
@@ -116,7 +117,7 @@
 }
 body.window-blurred .idea-tree:focus-within .idea-tree-row.selected {
   background-color: var(--bg-selected-unfocused);
-  color: #000000 !important;
+  color: var(--bg-selected-unfocused-text) !important;
 }
 body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   color: inherit !important;
@@ -245,13 +246,13 @@ body.window-blurred .titlebar-title {
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
-/* CodeMirror 6 IntelliJ IDEA 2024.3 Classic Light 配色 */
+/* CodeMirror 6 IntelliJ IDEA 2024.3 配色（跟随主题变量） */
 .cm-editor {
   height: 100%;
   font-family: "JetBrains Mono", "Consolas", "Cascadia Mono", monospace;
   font-size: 13px;
   line-height: 1.5;
-  background-color: #FFFFFF;
+  background-color: var(--bg-editor);
   color: #080808;
 }
 .cm-editor.cm-focused {
@@ -259,7 +260,7 @@ body.window-blurred .titlebar-title {
 }
 .cm-editor .cm-gutters {
   background-color: var(--editor-gutter-bg);
-  border-right: 1px solid #D1D1D1;
+  border-right: 1px solid var(--border-subtle);
   color: var(--editor-gutter-text);
   min-width: 44px;
   padding-right: 4px;
@@ -535,20 +536,80 @@ html[data-theme="darcula"] .bg-\[\#F7F7F7\],
 html[data-theme="darcula"] .bg-\[\#EBEBEB\] {
   background-color: #3C3F41 !important;
 }
+html[data-theme="darcula"] .bg-\[\#F2F2F2\]\/95 {
+  background-color: rgba(60, 63, 65, 0.95) !important;
+}
+html[data-theme="darcula"] .bg-\[\#F2F2F2\]\/70 {
+  background-color: rgba(60, 63, 65, 0.7) !important;
+}
 html[data-theme="darcula"] .bg-\[\#E8E8E8\] {
   background-color: #313335 !important;
 }
 html[data-theme="darcula"] .bg-\[\#FFFFFF\],
-html[data-theme="darcula"] .bg-white {
+html[data-theme="darcula"] .bg-white,
+html[data-theme="darcula"] .bg-editor {
   background-color: #2B2B2B !important;
+}
+html[data-theme="darcula"] svg [stroke="#6E6E6E"] {
+  stroke: #AFB1B3;
+}
+html[data-theme="darcula"] svg [fill="#6E6E6E"] {
+  fill: #AFB1B3;
+}
+/* Tool window trees (Project / Local Changes / Log) use #3C3F41 like IntelliJ IDEA Darcula */
+html[data-theme="darcula"] .idea-tool-surface {
+  background-color: #3C3F41 !important;
+}
+/* Active editor tab in Darcula is #4E5254 (lighter than #3C3F41 tab bar) */
+html[data-theme="darcula"] .idea-editor-tab-active {
+  background-color: #4E5254 !important;
+  color: #FFFFFF !important;
+}
+/* Active tool-window sub-tabs (e.g. Git: Local Changes / Log) */
+html[data-theme="darcula"] .bg-\[\#E2E2E2\],
+html[data-theme="darcula"] .bg-\[\#E5E5E5\],
+html[data-theme="darcula"] .bg-\[\#EAEAEA\] {
+  background-color: #4E5254 !important;
+}
+html[data-theme="darcula"] .bg-\[\#CFCFCF\] {
+  background-color: #2D2F30 !important;
+}
+html[data-theme="darcula"] .bg-\[\#D1D1D1\] {
+  background-color: #515151 !important;
+}
+html[data-theme="darcula"] .bg-\[\#DFDFDF\],
+html[data-theme="darcula"] .bg-\[\#D5D5D5\] {
+  background-color: #4C5052 !important;
+}
+html[data-theme="darcula"] .bg-\[\#EDF5FC\],
+html[data-theme="darcula"] .bg-\[\#E3ECF7\] {
+  background-color: #2B3B4E !important;
+}
+html[data-theme="darcula"] .bg-\[\#FFFBEB\],
+html[data-theme="darcula"] .bg-\[\#FEF3C7\] {
+  background-color: #3E3524 !important;
+}
+html[data-theme="darcula"] .bg-\[\#FFF5F5\],
+html[data-theme="darcula"] .bg-\[\#FFEBE9\] {
+  background-color: #3D2828 !important;
+}
+html[data-theme="darcula"] .bg-\[\#E6FFEC\] {
+  background-color: #243B2B !important;
 }
 html[data-theme="darcula"] .border-\[\#D1D1D1\],
 html[data-theme="darcula"] .border-\[\#D9D9D9\],
+html[data-theme="darcula"] .border-\[\#E2E2E2\],
 html[data-theme="darcula"] .border-\[\#E5E5E5\],
+html[data-theme="darcula"] .border-\[\#EBEBEB\],
 html[data-theme="darcula"] .border-\[\#EEEEEE\],
+html[data-theme="darcula"] .border-\[\#F0F0F0\],
+html[data-theme="darcula"] .border-\[\#BFBFBF\],
 html[data-theme="darcula"] .border-\[\#C4C4C4\],
 html[data-theme="darcula"] .border-\[\#A0A0A0\] {
   border-color: #515151 !important;
+}
+html[data-theme="darcula"] .divide-\[\#F0F0F0\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: #454749 !important;
 }
 html[data-theme="darcula"] .text-\[\#000000\],
 html[data-theme="darcula"] .text-\[\#1D1D1D\],
@@ -556,21 +617,59 @@ html[data-theme="darcula"] .text-\[\#333333\] {
   color: #BBBBBB !important;
 }
 html[data-theme="darcula"] .text-\[\#595959\],
+html[data-theme="darcula"] .text-\[\#616161\],
 html[data-theme="darcula"] .text-\[\#6E6E6E\],
-html[data-theme="darcula"] .text-\[\#787878\] {
+html[data-theme="darcula"] .text-\[\#787878\],
+html[data-theme="darcula"] .text-\[\#999999\] {
   color: #9A9A9A !important;
+}
+html[data-theme="darcula"] .text-\[\#92400E\] {
+  color: #E5B567 !important;
 }
 html[data-theme="darcula"] .hover\:bg-\[\#DFDFDF\]:hover,
 html[data-theme="darcula"] .hover\:bg-\[\#E2E2E2\]:hover,
+html[data-theme="darcula"] .hover\:bg-\[\#E5E5E5\]:hover,
 html[data-theme="darcula"] .hover\:bg-\[\#EAEAEA\]:hover,
-html[data-theme="darcula"] .hover\:bg-\[\#DADADA\]:hover {
+html[data-theme="darcula"] .hover\:bg-\[\#DADADA\]:hover,
+html[data-theme="darcula"] .hover\:bg-\[\#CFCFCF\]:hover,
+html[data-theme="darcula"] .hover\:bg-\[\#D5D5D5\]:hover,
+html[data-theme="darcula"] .hover\:bg-\[\#F2F2F2\]:hover {
   background-color: #4C5052 !important;
 }
 html[data-theme="darcula"] .hover\:bg-\[\#EDF5FC\]:hover {
   background-color: #383B3D !important;
 }
-html[data-theme="darcula"] .bg-\[\#D5D5D5\] {
-  background-color: #4C5052 !important;
+html[data-theme="darcula"] .hover\:text-\[\#000000\]:hover {
+  color: #FFFFFF !important;
+}
+html[data-theme="darcula"] .idea-diff-banner .text-\[\#1D1D1D\] {
+  color: #1D1D1D !important;
+}
+html[data-theme="darcula"] .idea-btn-default {
+  background: #4C5052;
+  border-color: #5E6060;
+  color: #BBBBBB;
+}
+html[data-theme="darcula"] .idea-btn-default:hover {
+  background: #55595C;
+  border-color: #6E7070;
+  color: #FFFFFF;
+}
+html[data-theme="darcula"] .idea-btn-default:active {
+  background: #3C3F41;
+}
+html[data-theme="darcula"] .idea-btn-primary {
+  background: #365880;
+  border-color: #4C708C;
+  color: #FFFFFF;
+  box-shadow: none;
+}
+html[data-theme="darcula"] .idea-btn-primary:hover {
+  background: #3E6593;
+  border-color: #5982A3;
+}
+html[data-theme="darcula"] .idea-btn-primary:active {
+  background: #2D4A6B;
 }
 html[data-theme="darcula"] .tool-rail-tab,
 html[data-theme="darcula"] .tool-rail-tab-right {
@@ -592,6 +691,71 @@ html[data-theme="darcula"] textarea {
   color: #BBBBBB;
   border-color: #646464;
 }
+html[data-theme="darcula"] .checkerboard-bg {
+  background-color: #2B2B2B;
+  background-image:
+    linear-gradient(45deg, #3C3F41 25%, transparent 25%),
+    linear-gradient(-45deg, #3C3F41 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #3C3F41 75%),
+    linear-gradient(-45deg, transparent 75%, #3C3F41 75%);
+}
+/* CodeMirror 6 Darcula overrides */
+html[data-theme="darcula"] .cm-editor {
+  background-color: #2B2B2B;
+  color: #A9B7C6;
+}
+html[data-theme="darcula"] .cm-editor .cm-content {
+  caret-color: #BBBBBB;
+}
+html[data-theme="darcula"] .cm-editor .cm-cursor,
+html[data-theme="darcula"] .cm-editor .cm-dropCursor {
+  border-left-color: #BBBBBB;
+}
+html[data-theme="darcula"] .cm-editor .cm-gutters {
+  background-color: #313335;
+  border-right: 1px solid #3C3F41;
+  color: #606366;
+}
+html[data-theme="darcula"] .cm-editor .cm-activeLine {
+  background-color: #323232;
+}
+html[data-theme="darcula"] .cm-editor .cm-activeLineGutter {
+  background-color: #323232;
+  color: #A4A3A3;
+}
+html[data-theme="darcula"] .cm-editor .cm-panels {
+  background-color: #3C3F41;
+  color: #BBBBBB;
+  border-color: #515151;
+}
+html[data-theme="darcula"] .cm-editor .cm-panels button {
+  background-color: #4C5052;
+  color: #BBBBBB;
+  border-color: #5E6060;
+}
+/* DiffViewer Darcula overrides */
+html[data-theme="darcula"] .ider-diff-cm .cm-editor {
+  background-color: #2B2B2B;
+  color: #A9B7C6;
+}
+html[data-theme="darcula"] .ider-diff-cm .cm-gutters {
+  background-color: #313335;
+  border-right: 1px solid #3C3F41;
+  color: #606366;
+}
+html[data-theme="darcula"] .ider-diff-cm .cm-deletedChunk {
+  border-top-color: #55585A;
+  border-bottom-color: #55585A;
+}
+html[data-theme="darcula"] .ider-diff-cm .cm-merge-a .cm-changedLineGutter {
+  background-color: #656E76 !important;
+}
+html[data-theme="darcula"] .ider-diff-cm .cm-collapsedLines {
+  background: #313335;
+  color: #808080;
+  border-color: #4B4D4F;
+}
+/* Markdown Preview Darcula overrides */
 html[data-theme="darcula"] .md-preview {
   color: #BBBBBB;
   background-color: #2B2B2B;
@@ -599,15 +763,24 @@ html[data-theme="darcula"] .md-preview {
 html[data-theme="darcula"] .md-preview h1,
 html[data-theme="darcula"] .md-preview h2,
 html[data-theme="darcula"] .md-preview h3,
-html[data-theme="darcula"] .md-preview h4 {
+html[data-theme="darcula"] .md-preview h4,
+html[data-theme="darcula"] .md-preview h5,
+html[data-theme="darcula"] .md-preview h6 {
   color: #E0E0E0;
   border-color: #4B4D4F;
+}
+html[data-theme="darcula"] .md-preview a {
+  color: #589DF6;
 }
 html[data-theme="darcula"] .md-preview pre,
 html[data-theme="darcula"] .md-preview code {
   background-color: #313335;
   border-color: #4B4D4F;
   color: #A9B7C6;
+}
+html[data-theme="darcula"] .md-preview pre code {
+  background: transparent;
+  border: none;
 }
 html[data-theme="darcula"] .md-preview th {
   background-color: #3C3F41;
@@ -616,10 +789,33 @@ html[data-theme="darcula"] .md-preview th,
 html[data-theme="darcula"] .md-preview td {
   border-color: #515151;
 }
+html[data-theme="darcula"] .md-preview hr {
+  border-top-color: #4B4D4F;
+}
+html[data-theme="darcula"] .md-preview img {
+  border-color: #4B4D4F;
+}
+html[data-theme="darcula"] .md-preview .mermaid-block {
+  background-color: #313335;
+  border-color: #4B4D4F;
+}
 html[data-theme="darcula"] .md-preview blockquote {
   background-color: #313335;
   border-left-color: #4B6EAF;
   color: #A9B7C6;
+}
+html[data-theme="darcula"] .md-preview blockquote.md-alert-note {
+  background-color: #293544;
+  border-left-color: #4B6EAF;
+}
+html[data-theme="darcula"] .md-preview blockquote.md-alert-tip {
+  background-color: #26382B;
+  border-left-color: #629755;
+}
+html[data-theme="darcula"] .md-preview blockquote.md-alert-warning,
+html[data-theme="darcula"] .md-preview blockquote.md-alert-caution {
+  background-color: #3E3524;
+  border-left-color: #D99B26;
 }
 
 /* High Contrast Light crisp borders */

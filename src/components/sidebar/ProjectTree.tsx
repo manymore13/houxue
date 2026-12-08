@@ -459,10 +459,10 @@ export function ProjectTree() {
         </div>
       </div>
 
-      {/* 纯白树内容区 */}
+      {/* 树内容区 */}
       <div
         ref={treeScrollRef}
-        className="flex-1 overflow-y-auto overflow-x-hidden py-0.5 bg-[#FFFFFF]"
+        className="idea-tool-surface flex-1 overflow-y-auto overflow-x-hidden py-0.5 bg-[#FFFFFF]"
       >
         {!rootPath ? (
           <div className="p-4 text-center text-[#787878] text-[12px]">

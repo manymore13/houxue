@@ -46,7 +46,7 @@ function StatusBanner({
 
   return (
     <div
-      className={`h-[26px] px-3 border-b flex items-center justify-between text-[12px] shrink-0 select-none ${bgClass}`}
+      className={`idea-diff-banner h-[26px] px-3 border-b flex items-center justify-between text-[12px] shrink-0 select-none ${bgClass}`}
     >
       <span className="text-[#1D1D1D] font-normal">{label}</span>
       <button
