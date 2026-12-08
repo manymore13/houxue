@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { OutlineHeading, TabItem } from "../types/models";
 import { backend } from "../services/backend";
+import { useLocalHistoryStore } from "./localHistoryStore";
 import { useUiStore } from "./uiStore";
 
 interface EditorState {
@@ -22,6 +23,11 @@ interface EditorState {
   saveTab: (path: string) => Promise<void>;
   saveAllDirty: () => Promise<void>;
   reloadFromDiskIfClean: (changedPaths: string[]) => Promise<void>;
+  reloadAllFromDisk: () => Promise<number>;
+  toggleReadOnly: (path: string) => void;
+  convertLineSeparator: (path: string, targetEol: "LF" | "CRLF") => Promise<void>;
+  reformatActiveFile: (tabSize: number) => Promise<void>;
+  revertTabContent: (path: string, content: string, label?: string) => Promise<void>;
   renameTabPath: (oldPath: string, newPath: string) => void;
   removeTabsUnderPath: (targetPath: string) => void;
   requestJumpToLine: (path: string, line: number) => void;
@@ -144,9 +150,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       imageDataUrl: payload.imageDataUrl,
       size: payload.size,
       eol: payload.eol,
+      isReadOnly: false,
       cursorLine: jumpLine ?? 1,
       cursorCol: 1,
     };
+
+    if (!tab.isBinary && !tab.isImage) {
+      useLocalHistoryStore.getState().recordSnapshot(tab.path, tab.content, "open");
+    }
 
     const nextLru = [tab.path, ...get().lruOrder.filter((p) => p !== tab.path)];
     const hotSet = new Set(nextLru.slice(0, MAX_HOT_BUFFERS));
@@ -260,10 +271,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   saveTab: async (path) => {
     const tab = get().tabs.find((t) => t.path === path);
-    if (!tab || !tab.isDirty || tab.isBinary || tab.isImage) return;
+    if (!tab || !tab.isDirty || tab.isBinary || tab.isImage || tab.isReadOnly) return;
     try {
       await backend.writeFile(tab.path, tab.content);
       const savedAt = nowTimeStr();
+      useLocalHistoryStore.getState().recordSnapshot(tab.path, tab.content, "save");
       set((s) => ({
         tabs: s.tabs.map((t) =>
           t.path === path
@@ -316,6 +328,153 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         }
       }
     }
+  },
+
+  reloadAllFromDisk: async () => {
+    const tabs = get().tabs;
+    let reloaded = 0;
+    for (const t of tabs) {
+      try {
+        const payload = await backend.readFile(t.path);
+        set((s) => ({
+          tabs: s.tabs.map((item) =>
+            item.path === t.path
+              ? {
+                  ...item,
+                  content: payload.content,
+                  savedContent: payload.content,
+                  isDirty: false,
+                  imageDataUrl: payload.imageDataUrl,
+                  size: payload.size,
+                  eol: payload.eol,
+                  isLarge: payload.isLarge,
+                }
+              : item,
+          ),
+        }));
+        reloaded++;
+      } catch {
+        // file may have been removed on disk
+      }
+    }
+    return reloaded;
+  },
+
+  toggleReadOnly: (path) => {
+    const tab = get().tabs.find((t) => t.path === path);
+    if (!tab || tab.isBinary || tab.isImage) return;
+    const nextRo = !tab.isReadOnly;
+    set((s) => ({
+      tabs: s.tabs.map((t) => (t.path === path ? { ...t, isReadOnly: nextRo } : t)),
+    }));
+    useUiStore
+      .getState()
+      .setStatusMessage(
+        nextRo ? `${tab.name} is now Read-Only` : `${tab.name} is now Writable`,
+      );
+  },
+
+  convertLineSeparator: async (path, targetEol) => {
+    const tab = get().tabs.find((t) => t.path === path);
+    if (!tab || tab.isBinary || tab.isImage) return;
+    if (tab.isReadOnly) {
+      useUiStore.getState().pushToast("warning", `${tab.name} is Read-Only`);
+      return;
+    }
+    const normalized = tab.content.replace(/\r\n/g, "\n");
+    const converted = targetEol === "CRLF" ? normalized.replace(/\n/g, "\r\n") : normalized;
+    const changed = converted !== tab.content || tab.eol !== targetEol;
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.path === path
+          ? {
+              ...t,
+              content: converted,
+              eol: targetEol,
+              isDirty: converted !== t.savedContent || t.isDirty,
+            }
+          : t,
+      ),
+    }));
+    if (changed) {
+      await get().saveTab(path);
+      useUiStore
+        .getState()
+        .setStatusMessage(`Line separator changed to ${targetEol} · ${tab.name}`);
+    }
+  },
+
+  reformatActiveFile: async (tabSize) => {
+    const active = get().activeTabPath;
+    if (!active) return;
+    const tab = get().tabs.find((t) => t.path === active);
+    if (!tab || tab.isBinary || tab.isImage || tab.isLarge) return;
+    if (tab.isReadOnly) {
+      useUiStore.getState().pushToast("warning", `${tab.name} is Read-Only`);
+      return;
+    }
+
+    const eolChar = tab.eol === "CRLF" ? "\r\n" : "\n";
+    let formatted = tab.content;
+    const lower = tab.name.toLowerCase();
+
+    if (lower.endsWith(".json")) {
+      try {
+        const parsed = JSON.parse(tab.content);
+        formatted = JSON.stringify(parsed, null, tabSize) + eolChar;
+        if (eolChar === "\r\n") {
+          formatted = formatted.replace(/\r?\n/g, "\r\n");
+        }
+      } catch (err) {
+        useUiStore
+          .getState()
+          .pushToast("error", `Invalid JSON — cannot reformat: ${String(err)}`);
+        return;
+      }
+    } else {
+      // Trim trailing whitespace on lines, collapse 3+ consecutive blank lines to 2, ensure single trailing newline
+      const lines = tab.content.replace(/\r\n/g, "\n").split("\n");
+      const trimmed = lines.map((line) => line.replace(/[ \t]+$/g, ""));
+      const collapsed: string[] = [];
+      let emptyRun = 0;
+      for (const line of trimmed) {
+        if (line === "") {
+          emptyRun++;
+          if (emptyRun <= 2) collapsed.push(line);
+        } else {
+          emptyRun = 0;
+          collapsed.push(line);
+        }
+      }
+      while (collapsed.length > 0 && collapsed[collapsed.length - 1] === "") {
+        collapsed.pop();
+      }
+      formatted = collapsed.join(eolChar) + (collapsed.length > 0 ? eolChar : "");
+    }
+
+    if (formatted === tab.content) {
+      useUiStore.getState().setStatusMessage(`No formatting changes needed · ${tab.name}`);
+      return;
+    }
+
+    get().updateContent(tab.path, formatted);
+    await get().saveTab(tab.path);
+    useUiStore.getState().setStatusMessage(`Reformatted ${tab.name}`);
+  },
+
+  revertTabContent: async (path, content, label) => {
+    const tab = get().tabs.find((t) => t.path === path);
+    if (!tab) return;
+    if (tab.isReadOnly) {
+      useUiStore.getState().pushToast("warning", `${tab.name} is Read-Only`);
+      return;
+    }
+    get().updateContent(path, content);
+    await get().saveTab(path);
+    useLocalHistoryStore
+      .getState()
+      .recordSnapshot(path, content, "revert", label ? `Reverted to: ${label}` : "Reverted");
+    useUiStore.getState().pushToast("success", `Reverted ${tab.name} from Local History`);
   },
 
   renameTabPath: (oldPath, newPath) => {

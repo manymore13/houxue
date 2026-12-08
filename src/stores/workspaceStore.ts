@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { FileNode } from "../types/models";
 import { backend } from "../services/backend";
+import { persistSessionNow } from "../services/sessionPersistence";
 import { useUiStore } from "./uiStore";
 
 interface WorkspaceState {
@@ -14,7 +15,10 @@ interface WorkspaceState {
   treeVersion: number;
 
   openWorkspace: (path: string) => Promise<void>;
+  closeWorkspace: () => Promise<void>;
   setRecentWorkspaces: (list: string[]) => void;
+  clearRecentWorkspaces: () => void;
+  removeRecentWorkspace: (path: string) => void;
   toggleDir: (dirPath: string) => Promise<void>;
   expandDir: (dirPath: string) => Promise<void>;
   collapseAllDirs: () => void;
@@ -65,12 +69,44 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         dirChildren: { ...s.dirChildren, [cleanRoot]: children },
         treeVersion: s.treeVersion + 1,
       }));
+      void persistSessionNow();
     } catch (err) {
       useUiStore.getState().pushToast("error", `Failed to open folder: ${String(err)}`);
     }
   },
 
+  closeWorkspace: async () => {
+    try {
+      await backend.unwatchWorkspace();
+    } catch {
+      // ignore
+    }
+    set((s) => ({
+      rootPath: null,
+      projectName: "IDER",
+      expandedDirs: {},
+      dirChildren: {},
+      selectedPath: null,
+      loadingDirs: {},
+      treeVersion: s.treeVersion + 1,
+    }));
+  },
+
   setRecentWorkspaces: (list) => set({ recentWorkspaces: list }),
+
+  clearRecentWorkspaces: () => {
+    set({ recentWorkspaces: [] });
+    void persistSessionNow();
+  },
+
+  removeRecentWorkspace: (path) => {
+    set((s) => ({
+      recentWorkspaces: s.recentWorkspaces.filter(
+        (r) => r.toLowerCase() !== path.toLowerCase(),
+      ),
+    }));
+    void persistSessionNow();
+  },
 
   toggleDir: async (dirPath) => {
     const { expandedDirs, dirChildren, rootPath } = get();

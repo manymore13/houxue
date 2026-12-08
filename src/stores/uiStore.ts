@@ -1,5 +1,45 @@
 import { create } from "zustand";
-import type { BottomToolTab, LeftToolTab, MarkdownViewMode } from "../types/models";
+import type {
+  BottomToolTab,
+  LeftToolTab,
+  MarkdownViewMode,
+  NewEntryMode,
+  SessionState,
+  SettingsTab,
+  ThemeId,
+} from "../types/models";
+
+export interface IdeSettings {
+  theme: ThemeId;
+  editorFontFamily: string;
+  editorFontSize: number;
+  editorLineHeight: number;
+  tabSize: number;
+  wordWrap: boolean;
+  showLineNumbers: boolean;
+  highlightActiveLine: boolean;
+  autoSaveOnBlur: boolean;
+  autoSaveDelayMs: number;
+  defaultEol: "LF" | "CRLF";
+  powerSaveMode: boolean;
+  keybindings: Record<string, string>;
+}
+
+export const DEFAULT_IDE_SETTINGS: IdeSettings = {
+  theme: "intellij-light",
+  editorFontFamily: "JetBrains Mono",
+  editorFontSize: 13.0,
+  editorLineHeight: 1.2,
+  tabSize: 2,
+  wordWrap: true,
+  showLineNumbers: true,
+  highlightActiveLine: true,
+  autoSaveOnBlur: true,
+  autoSaveDelayMs: 1000,
+  defaultEol: "LF",
+  powerSaveMode: false,
+  keybindings: {},
+};
 
 export type ToastKind = "info" | "success" | "warning" | "error";
 
@@ -25,7 +65,28 @@ interface UiState {
   toasts: ToastItem[];
   quickOpenVisible: boolean;
   globalSearchVisible: boolean;
+  settingsModalTab: SettingsTab | null;
+  newEntryModalMode: NewEntryMode | null;
+  localHistoryVisible: boolean;
+  putLabelVisible: boolean;
+  invalidateCachesVisible: boolean;
+  aboutModalVisible: boolean;
   commitFocusTrigger: number;
+
+  // IDE Settings
+  theme: ThemeId;
+  editorFontFamily: string;
+  editorFontSize: number;
+  editorLineHeight: number;
+  tabSize: number;
+  wordWrap: boolean;
+  showLineNumbers: boolean;
+  highlightActiveLine: boolean;
+  autoSaveOnBlur: boolean;
+  autoSaveDelayMs: number;
+  defaultEol: "LF" | "CRLF";
+  powerSaveMode: boolean;
+  keybindings: Record<string, string>;
 
   setLeftWidth: (w: number) => void;
   setBottomHeight: (h: number) => void;
@@ -44,16 +105,17 @@ interface UiState {
   clearToasts: () => void;
   setQuickOpenVisible: (v: boolean) => void;
   setGlobalSearchVisible: (v: boolean) => void;
-  applyLayoutFromSession: (patch: {
-    leftWidth?: number;
-    bottomHeight?: number;
-    leftOpen?: boolean;
-    leftTab?: LeftToolTab;
-    bottomOpen?: boolean;
-    bottomTab?: BottomToolTab;
-    markdownMode?: MarkdownViewMode;
-    previewCentered?: boolean;
-  }) => void;
+  setSettingsModalTab: (tab: SettingsTab | null) => void;
+  setNewEntryModalMode: (mode: NewEntryMode | null) => void;
+  setLocalHistoryVisible: (v: boolean) => void;
+  setPutLabelVisible: (v: boolean) => void;
+  setInvalidateCachesVisible: (v: boolean) => void;
+  setAboutModalVisible: (v: boolean) => void;
+  closeAllModals: () => void;
+  updateSettings: (patch: Partial<IdeSettings>) => void;
+  resetSettings: () => void;
+  togglePowerSaveMode: () => void;
+  applyLayoutFromSession: (patch: Partial<SessionState>) => void;
 }
 
 export const DEFAULT_LEFT_WIDTH = 240;
@@ -77,7 +139,14 @@ export const useUiStore = create<UiState>((set, get) => ({
   toasts: [],
   quickOpenVisible: false,
   globalSearchVisible: false,
+  settingsModalTab: null,
+  newEntryModalMode: null,
+  localHistoryVisible: false,
+  putLabelVisible: false,
+  invalidateCachesVisible: false,
+  aboutModalVisible: false,
   commitFocusTrigger: 0,
+  ...DEFAULT_IDE_SETTINGS,
 
   setLeftWidth: (w) => {
     const maxW = Math.min(480, Math.max(240, Math.floor(window.innerWidth * 0.45)));
@@ -166,6 +235,69 @@ export const useUiStore = create<UiState>((set, get) => ({
   clearToasts: () => set({ toasts: [] }),
   setQuickOpenVisible: (v) => set({ quickOpenVisible: v }),
   setGlobalSearchVisible: (v) => set({ globalSearchVisible: v }),
+  setSettingsModalTab: (tab) => set({ settingsModalTab: tab }),
+  setNewEntryModalMode: (mode) => set({ newEntryModalMode: mode }),
+  setLocalHistoryVisible: (v) => set({ localHistoryVisible: v }),
+  setPutLabelVisible: (v) => set({ putLabelVisible: v }),
+  setInvalidateCachesVisible: (v) => set({ invalidateCachesVisible: v }),
+  setAboutModalVisible: (v) => set({ aboutModalVisible: v }),
+  closeAllModals: () =>
+    set({
+      quickOpenVisible: false,
+      globalSearchVisible: false,
+      settingsModalTab: null,
+      newEntryModalMode: null,
+      localHistoryVisible: false,
+      putLabelVisible: false,
+      invalidateCachesVisible: false,
+      aboutModalVisible: false,
+    }),
+
+  updateSettings: (patch) =>
+    set((s) => ({
+      theme: patch.theme ?? s.theme,
+      editorFontFamily:
+        patch.editorFontFamily !== undefined && patch.editorFontFamily.trim()
+          ? patch.editorFontFamily.trim()
+          : s.editorFontFamily,
+      editorFontSize:
+        patch.editorFontSize !== undefined && !Number.isNaN(patch.editorFontSize)
+          ? Math.min(28, Math.max(9, Math.round(patch.editorFontSize * 10) / 10))
+          : s.editorFontSize,
+      editorLineHeight:
+        patch.editorLineHeight !== undefined && !Number.isNaN(patch.editorLineHeight)
+          ? Math.min(2.6, Math.max(1.0, Math.round(patch.editorLineHeight * 10) / 10))
+          : s.editorLineHeight,
+      tabSize:
+        patch.tabSize !== undefined
+          ? patch.tabSize === 4
+            ? 4
+            : 2
+          : s.tabSize,
+      wordWrap: patch.wordWrap ?? s.wordWrap,
+      showLineNumbers: patch.showLineNumbers ?? s.showLineNumbers,
+      highlightActiveLine: patch.highlightActiveLine ?? s.highlightActiveLine,
+      autoSaveOnBlur: patch.autoSaveOnBlur ?? s.autoSaveOnBlur,
+      autoSaveDelayMs:
+        patch.autoSaveDelayMs !== undefined
+          ? Math.min(10000, Math.max(300, Math.round(patch.autoSaveDelayMs)))
+          : s.autoSaveDelayMs,
+      defaultEol: patch.defaultEol ?? s.defaultEol,
+      powerSaveMode: patch.powerSaveMode ?? s.powerSaveMode,
+      keybindings: patch.keybindings !== undefined ? { ...patch.keybindings } : s.keybindings,
+    })),
+
+  resetSettings: () => set({ ...DEFAULT_IDE_SETTINGS, keybindings: {} }),
+
+  togglePowerSaveMode: () => {
+    const next = !get().powerSaveMode;
+    set({
+      powerSaveMode: next,
+      statusMessage: next
+        ? "Power Save Mode enabled (auto-save & background refresh paused)"
+        : "Power Save Mode disabled",
+    });
+  },
 
   applyLayoutFromSession: (patch) =>
     set((s) => ({
@@ -177,5 +309,18 @@ export const useUiStore = create<UiState>((set, get) => ({
       bottomTab: patch.bottomTab ?? s.bottomTab,
       markdownMode: patch.markdownMode ?? s.markdownMode,
       previewCentered: patch.previewCentered ?? s.previewCentered,
+      theme: patch.theme ?? s.theme,
+      editorFontFamily: patch.editorFontFamily ?? s.editorFontFamily,
+      editorFontSize: patch.editorFontSize ?? s.editorFontSize,
+      editorLineHeight: patch.editorLineHeight ?? s.editorLineHeight,
+      tabSize: patch.tabSize ?? s.tabSize,
+      wordWrap: patch.wordWrap ?? s.wordWrap,
+      showLineNumbers: patch.showLineNumbers ?? s.showLineNumbers,
+      highlightActiveLine: patch.highlightActiveLine ?? s.highlightActiveLine,
+      autoSaveOnBlur: patch.autoSaveOnBlur ?? s.autoSaveOnBlur,
+      autoSaveDelayMs: patch.autoSaveDelayMs ?? s.autoSaveDelayMs,
+      defaultEol: patch.defaultEol ?? s.defaultEol,
+      powerSaveMode: patch.powerSaveMode ?? s.powerSaveMode,
+      keybindings: patch.keybindings ?? s.keybindings,
     })),
 }));
