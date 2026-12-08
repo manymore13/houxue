@@ -457,11 +457,11 @@ mod tests {
 
     #[tokio::test]
     async fn serves_html_assets_and_blocks_traversal() {
-        let temp_dir = std::env::temp_dir().join(format!("ider-preview-test-{}", Uuid::new_v4()));
+        let temp_dir = std::env::temp_dir().join(format!("houxue-preview-test-{}", Uuid::new_v4()));
         fs::create_dir_all(temp_dir.join("sub")).unwrap();
         fs::write(
             temp_dir.join("index.html"),
-            "<!doctype html><h1>Hello IDER</h1>",
+            "<!doctype html><h1>Hello Houxue</h1>",
         )
         .unwrap();
         fs::write(temp_dir.join("sub").join("中文 页面.html"), "<p>中文</p>").unwrap();
@@ -482,7 +482,7 @@ mod tests {
         assert!(resp.starts_with("HTTP/1.1 200 OK"));
         assert!(resp.contains("Content-Type: text/html; charset=utf-8"));
         assert!(resp.contains("Cache-Control: no-store"));
-        assert!(resp.contains("<h1>Hello IDER</h1>"));
+        assert!(resp.contains("<h1>Hello Houxue</h1>"));
 
         // Serve JS with query string
         let js_resp =

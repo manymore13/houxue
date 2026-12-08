@@ -1,7 +1,29 @@
 {
-  "name": "ider",
-  "private": true,
+  "name": "houxue",
   "version": "0.1.0",
+  "description": "Houxue (厚雪) — A lightweight, native desktop workbench for Markdown, Code, Git & Terminal.",
+  "license": "Apache-2.0",
+  "author": "manymore13 <manymore13@qq.com>",
+  "homepage": "https://github.com/manymore13/houxue",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/manymore13/houxue.git"
+  },
+  "bugs": {
+    "url": "https://github.com/manymore13/houxue/issues"
+  },
+  "keywords": [
+    "houxue",
+    "markdown",
+    "git",
+    "editor",
+    "workbench",
+    "tauri",
+    "rust",
+    "codemirror",
+    "desktop",
+    "classic-ui"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite",

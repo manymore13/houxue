@@ -78,7 +78,7 @@ mod imp {
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{MINMAXINFO, WM_GETMINMAXINFO};
 
-    const SUBCLASS_ID: usize = 0x4944_4552; // "IDER"
+    const SUBCLASS_ID: usize = 0x4858_5545; // "HXUE"
 
     unsafe extern "system" fn window_subclass_proc(
         hwnd: HWND,

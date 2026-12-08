@@ -124,7 +124,7 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
 }
 
 /* 经典 1px 硬朗分割线（5px 热区易拖拽），150ms 悬停延迟防闪烁，拖拽时立即高亮为 #4083C9 */
-.ider-splitter-v {
+.houxue-splitter-v {
   width: 5px;
   cursor: col-resize;
   background-color: transparent;
@@ -133,7 +133,7 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   margin: 0 -2px;
   z-index: 10;
 }
-.ider-splitter-v::after {
+.houxue-splitter-v::after {
   content: "";
   position: absolute;
   top: 0;
@@ -143,19 +143,19 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   background-color: var(--border-subtle);
   transition: background-color 100ms ease 150ms, width 100ms ease 150ms;
 }
-.ider-splitter-v:hover::after {
+.houxue-splitter-v:hover::after {
   left: 1.5px;
   width: 2px;
   background-color: var(--accent-blue);
 }
-.ider-splitter-v.dragging::after {
+.houxue-splitter-v.dragging::after {
   left: 1.5px;
   width: 2px;
   background-color: var(--accent-blue);
   transition-delay: 0ms;
 }
 
-.ider-splitter-h {
+.houxue-splitter-h {
   height: 5px;
   cursor: row-resize;
   background-color: transparent;
@@ -164,7 +164,7 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   margin: -2px 0;
   z-index: 10;
 }
-.ider-splitter-h::after {
+.houxue-splitter-h::after {
   content: "";
   position: absolute;
   left: 0;
@@ -174,12 +174,12 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   background-color: var(--border-subtle);
   transition: background-color 100ms ease 150ms, height 100ms ease 150ms;
 }
-.ider-splitter-h:hover::after {
+.houxue-splitter-h:hover::after {
   top: 1.5px;
   height: 2px;
   background-color: var(--accent-blue);
 }
-.ider-splitter-h.dragging::after {
+.houxue-splitter-h.dragging::after {
   top: 1.5px;
   height: 2px;
   background-color: var(--accent-blue);
@@ -187,14 +187,14 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
 }
 
 /* 拖拽分割条时禁止全文选区并锁定光标 */
-body.ider-resizing-col,
-body.ider-resizing-col * {
+body.houxue-resizing-col,
+body.houxue-resizing-col * {
   cursor: col-resize !important;
   user-select: none !important;
   -webkit-user-select: none !important;
 }
-body.ider-resizing-row,
-body.ider-resizing-row * {
+body.houxue-resizing-row,
+body.houxue-resizing-row * {
   cursor: row-resize !important;
   user-select: none !important;
   -webkit-user-select: none !important;
@@ -285,65 +285,65 @@ body.window-blurred .titlebar-title {
 }
 
 /* @codemirror/merge 词级 Diff IntelliJ Classic Light 样式 */
-.ider-diff-cm .cm-mergeView,
-.ider-diff-cm .cm-mergeViewEditors {
+.houxue-diff-cm .cm-mergeView,
+.houxue-diff-cm .cm-mergeViewEditors {
   height: 100%;
   min-width: 0;
 }
-.ider-diff-cm .cm-mergeViewEditor {
+.houxue-diff-cm .cm-mergeViewEditor {
   min-width: 0;
   overflow: auto;
 }
-.ider-diff-cm .cm-editor {
+.houxue-diff-cm .cm-editor {
   font-size: 12.5px;
   line-height: 1.48;
 }
-.ider-diff-cm .cm-gutters {
+.houxue-diff-cm .cm-gutters {
   background-color: #F2F2F2;
   border-right: 1px solid #D1D1D1;
   color: #8C8C8C;
 }
-.ider-diff-cm .cm-changedLine {
+.houxue-diff-cm .cm-changedLine {
   background-color: var(--diff-add-line) !important;
 }
-.ider-diff-cm .cm-changedText {
+.houxue-diff-cm .cm-changedText {
   background-color: var(--diff-add-word) !important;
   border-radius: 1px;
 }
 /* Side-by-side left (original/old) pane uses deletion palette */
-.ider-diff-cm .cm-merge-a .cm-changedLine {
+.houxue-diff-cm .cm-merge-a .cm-changedLine {
   background-color: var(--diff-del-line) !important;
 }
-.ider-diff-cm .cm-merge-a .cm-changedText {
+.houxue-diff-cm .cm-merge-a .cm-changedText {
   background-color: var(--diff-del-word) !important;
 }
-.ider-diff-cm .cm-merge-a .cm-changedLineGutter {
+.houxue-diff-cm .cm-merge-a .cm-changedLineGutter {
   background-color: #E8A8A8 !important;
 }
-.ider-diff-cm .cm-deletedChunk {
+.houxue-diff-cm .cm-deletedChunk {
   background-color: var(--diff-del-line) !important;
   border-top: 1px solid #E8C5C5;
   border-bottom: 1px solid #E8C5C5;
 }
-.ider-diff-cm .cm-deletedText {
+.houxue-diff-cm .cm-deletedText {
   background-color: var(--diff-del-word) !important;
   border-radius: 1px;
 }
-.ider-diff-cm .cm-insertedLine {
+.houxue-diff-cm .cm-insertedLine {
   background-color: var(--diff-add-line) !important;
 }
-.ider-diff-cm .cm-deletedLine {
+.houxue-diff-cm .cm-deletedLine {
   background-color: var(--diff-del-line) !important;
 }
-.ider-diff-cm .cm-changeGutter .cm-gutterElement {
+.houxue-diff-cm .cm-changeGutter .cm-gutterElement {
   width: 4px;
 }
-.ider-diff-cm .cm-changedLineGutter {
+.houxue-diff-cm .cm-changedLineGutter {
   background-color: var(--diff-add-gutter) !important;
 }
 /* Highlight lines mode: keep line-level diff backgrounds, suppress inner word-level highlights */
-.ider-diff-cm.ider-diff-highlight-lines .cm-changedText,
-.ider-diff-cm.ider-diff-highlight-lines .cm-deletedText {
+.houxue-diff-cm.houxue-diff-highlight-lines .cm-changedText,
+.houxue-diff-cm.houxue-diff-highlight-lines .cm-deletedText {
   background-color: transparent !important;
 }
 
@@ -513,7 +513,7 @@ body.window-blurred .titlebar-title {
 }
 
 @media print {
-  .ider-no-print {
+  .houxue-no-print {
     display: none !important;
   }
   html,
@@ -786,23 +786,23 @@ html[data-theme="darcula"] .cm-editor .cm-panels button {
   border-color: #5E6060;
 }
 /* DiffViewer Darcula overrides */
-html[data-theme="darcula"] .ider-diff-cm .cm-editor {
+html[data-theme="darcula"] .houxue-diff-cm .cm-editor {
   background-color: #2B2B2B;
   color: #A9B7C6;
 }
-html[data-theme="darcula"] .ider-diff-cm .cm-gutters {
+html[data-theme="darcula"] .houxue-diff-cm .cm-gutters {
   background-color: #313335;
   border-right: 1px solid #3C3F41;
   color: #606366;
 }
-html[data-theme="darcula"] .ider-diff-cm .cm-deletedChunk {
+html[data-theme="darcula"] .houxue-diff-cm .cm-deletedChunk {
   border-top-color: #55585A;
   border-bottom-color: #55585A;
 }
-html[data-theme="darcula"] .ider-diff-cm .cm-merge-a .cm-changedLineGutter {
+html[data-theme="darcula"] .houxue-diff-cm .cm-merge-a .cm-changedLineGutter {
   background-color: #656E76 !important;
 }
-html[data-theme="darcula"] .ider-diff-cm .cm-collapsedLines {
+html[data-theme="darcula"] .houxue-diff-cm .cm-collapsedLines {
   background: #313335;
   color: #808080;
   border-color: #4B4D4F;

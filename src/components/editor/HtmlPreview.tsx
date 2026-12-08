@@ -105,7 +105,7 @@ export function HtmlPreview({
   };
 
   if (baseUrl) {
-    const src = reloadToken > 0 ? `${baseUrl}?_ider_r=${reloadToken}` : baseUrl;
+    const src = reloadToken > 0 ? `${baseUrl}?_houxue_r=${reloadToken}` : baseUrl;
     return (
       <div
         onContextMenu={handleContextMenu}

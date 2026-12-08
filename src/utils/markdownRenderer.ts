@@ -208,7 +208,7 @@ export async function hydrateMermaidBlocks(container: HTMLElement): Promise<void
     const code = decodeURIComponent(el.dataset.mermaid || "");
     if (!code.trim()) continue;
     try {
-      const { svg } = await mermaid.render(`ider-mermaid-${Date.now()}-${i}`, code);
+      const { svg } = await mermaid.render(`houxue-mermaid-${Date.now()}-${i}`, code);
       el.innerHTML = svg;
     } catch {
       el.innerHTML = `<pre class="text-[#C93B3B] text-[12px]">Mermaid 语法解析失败</pre>`;

@@ -123,8 +123,8 @@ export function ProjectTree() {
       setDeleteConfirm(null);
       setSpeedSearch("");
     };
-    window.addEventListener("ider:escape", onEscape);
-    return () => window.removeEventListener("ider:escape", onEscape);
+    window.addEventListener("houxue:escape", onEscape);
+    return () => window.removeEventListener("houxue:escape", onEscape);
   }, []);
 
   // Measure scroll viewport height for virtualization

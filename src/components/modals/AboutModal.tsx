@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useUiStore } from "../../stores/uiStore";
-import { IdeaLogoIcon } from "../icons/IdeaIcons";
+import { HouxueLogoIcon } from "../icons/IdeaIcons";
 
 export function AboutModal() {
   const visible = useUiStore((s) => s.aboutModalVisible);
@@ -15,9 +15,9 @@ export function AboutModal() {
       }}
       className="fixed inset-0 z-50 bg-black/25 flex items-center justify-center p-4 select-none"
     >
-      <div className="w-[420px] max-w-[92vw] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl text-[12px] text-[#000000]">
+      <div className="w-[430px] max-w-[92vw] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl text-[12px] text-[#000000]">
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
-          <span className="font-semibold">About IDER</span>
+          <span className="font-semibold">About Houxue</span>
           <button
             type="button"
             onClick={() => setVisible(false)}
@@ -29,19 +29,20 @@ export function AboutModal() {
 
         <div className="p-5 bg-white flex items-start gap-4">
           <div className="shrink-0 mt-0.5">
-            <IdeaLogoIcon size={44} />
+            <HouxueLogoIcon size={48} />
           </div>
           <div className="space-y-1.5 min-w-0">
             <div className="text-[15px] font-semibold text-[#000000]">
-              IDER · IntelliJ IDEA Classic Light
+              Houxue · 厚雪
             </div>
             <div className="text-[12px] text-[#595959]">
-              Version 0.1.0 (2024.3.1.1 Classic Light Edition)
+              Version 0.1.0 · Classic Desktop Workbench
             </div>
             <div className="pt-1 text-[11px] text-[#6E6E6E] space-y-0.5">
-              <div>Runtime: Tauri 2 + Rust + WebView2</div>
+              <div>Runtime: Tauri 2 + Rust + Native WebView</div>
               <div>Editor: CodeMirror 6 + @codemirror/merge</div>
               <div>Markdown: markdown-it + KaTeX + Mermaid</div>
+              <div>License: Apache-2.0 · github.com/manymore13/houxue</div>
             </div>
           </div>
         </div>

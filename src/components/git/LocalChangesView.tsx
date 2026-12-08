@@ -90,7 +90,7 @@ export function LocalChangesView() {
   const [amend, setAmend] = useState(false);
   const [leftWidth, setLeftWidth] = useState(() => {
     try {
-      const raw = localStorage.getItem("ider_git_changes_left_width_v1");
+      const raw = localStorage.getItem("houxue_git_changes_left_width_v1");
       const n = raw ? Number(raw) : NaN;
       if (!Number.isNaN(n) && n >= 180) return n;
     } catch {
@@ -167,7 +167,7 @@ export function LocalChangesView() {
 
   useEffect(() => {
     try {
-      localStorage.setItem("ider_git_changes_left_width_v1", String(leftWidth));
+      localStorage.setItem("houxue_git_changes_left_width_v1", String(leftWidth));
     } catch {
       // ignore
     }
@@ -178,8 +178,8 @@ export function LocalChangesView() {
       setConfirmRollback(null);
       setConfirmDelete(null);
     };
-    window.addEventListener("ider:escape", onEscape);
-    return () => window.removeEventListener("ider:escape", onEscape);
+    window.addEventListener("houxue:escape", onEscape);
+    return () => window.removeEventListener("houxue:escape", onEscape);
   }, []);
 
   useEffect(() => {
@@ -720,7 +720,7 @@ export function LocalChangesView() {
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingSplit(true);
-    document.body.classList.add("ider-resizing-col");
+    document.body.classList.add("houxue-resizing-col");
     const startX = e.clientX;
     const startW = leftWidth;
     const onMove = (ev: MouseEvent) => {
@@ -730,7 +730,7 @@ export function LocalChangesView() {
     };
     const onUp = () => {
       setDraggingSplit(false);
-      document.body.classList.remove("ider-resizing-col");
+      document.body.classList.remove("houxue-resizing-col");
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       window.removeEventListener("blur", onUp);
@@ -1125,7 +1125,7 @@ export function LocalChangesView() {
       <div
         onMouseDown={startResize}
         onDoubleClick={() => setLeftWidth(340)}
-        className={`ider-splitter-v ${draggingSplit ? "dragging" : ""}`}
+        className={`houxue-splitter-v ${draggingSplit ? "dragging" : ""}`}
         title="Drag to resize, double-click to reset"
       />
 

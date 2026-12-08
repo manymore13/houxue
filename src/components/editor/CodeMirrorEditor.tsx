@@ -408,8 +408,8 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
       else if (action === "selectAll") selectAll(view);
       else if (action === "find") openSearchPanel(view);
     };
-    window.addEventListener("ider:editor-action", onEditorAction);
-    return () => window.removeEventListener("ider:editor-action", onEditorAction);
+    window.addEventListener("houxue:editor-action", onEditorAction);
+    return () => window.removeEventListener("houxue:editor-action", onEditorAction);
   }, []);
 
   // Cancel pending auto-save timer if Power Save Mode is toggled on
@@ -657,12 +657,12 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
       className="h-full w-full flex flex-col bg-editor"
     >
       {tab.isLarge && (
-        <div className="ider-no-print px-3 py-1 bg-[#FFFBEB] border-b border-[#FDE68A] text-[11px] text-[#92400E] shrink-0">
+        <div className="houxue-no-print px-3 py-1 bg-[#FFFBEB] border-b border-[#FDE68A] text-[11px] text-[#92400E] shrink-0">
           Large file ({(tab.size / (1024 * 1024)).toFixed(2)} MB) — lightweight edit mode (syntax highlighting, folding, wrap &amp; local history disabled for performance).
         </div>
       )}
       {tab.isReadOnly && (
-        <div className="ider-no-print px-3 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11px] text-[#595959] flex items-center justify-between shrink-0">
+        <div className="houxue-no-print px-3 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11px] text-[#595959] flex items-center justify-between shrink-0">
           <span>This file is currently in Read-Only mode.</span>
           <button
             type="button"

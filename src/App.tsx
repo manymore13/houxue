@@ -288,7 +288,7 @@ export default function App() {
   const startLeftDrag = (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingLeft(true);
-    document.body.classList.add("ider-resizing-col");
+    document.body.classList.add("houxue-resizing-col");
     const startX = e.clientX;
     const startW = leftWidth;
     const onMove = (ev: MouseEvent) => {
@@ -296,7 +296,7 @@ export default function App() {
     };
     const onUp = () => {
       setDraggingLeft(false);
-      document.body.classList.remove("ider-resizing-col");
+      document.body.classList.remove("houxue-resizing-col");
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       window.removeEventListener("blur", onUp);
@@ -309,7 +309,7 @@ export default function App() {
   const startBottomDrag = (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingBottom(true);
-    document.body.classList.add("ider-resizing-row");
+    document.body.classList.add("houxue-resizing-row");
     const startY = e.clientY;
     const startH = bottomHeight;
     const onMove = (ev: MouseEvent) => {
@@ -317,7 +317,7 @@ export default function App() {
     };
     const onUp = () => {
       setDraggingBottom(false);
-      document.body.classList.remove("ider-resizing-row");
+      document.body.classList.remove("houxue-resizing-row");
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       window.removeEventListener("blur", onUp);
@@ -334,7 +334,7 @@ export default function App() {
 
       {/* 区域 2：面包屑 + Git 微胶囊工具栏 (28px)，Zen 模式隐藏 */}
       {!zenMode && (
-        <div className="ider-no-print">
+        <div className="houxue-no-print">
           <BreadcrumbToolbar />
         </div>
       )}
@@ -343,7 +343,7 @@ export default function App() {
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* 区域 3：22px 竖排 Tool Window 条 */}
         {!zenMode && (
-          <div className="ider-no-print flex">
+          <div className="houxue-no-print flex">
             <ToolWindowRail />
           </div>
         )}
@@ -353,7 +353,7 @@ export default function App() {
           <>
             <aside
               style={{ width: `${leftWidth}px` }}
-              className="ider-no-print h-full shrink-0 overflow-hidden"
+              className="houxue-no-print h-full shrink-0 overflow-hidden"
             >
               {leftTab === "project" ? <ProjectTree /> : <OutlinePanel />}
             </aside>
@@ -361,7 +361,7 @@ export default function App() {
               onMouseDown={startLeftDrag}
               onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
               title="Drag to resize sidebar, double-click to reset"
-              className={`ider-no-print ider-splitter-v ${draggingLeft ? "dragging" : ""}`}
+              className={`houxue-no-print houxue-splitter-v ${draggingLeft ? "dragging" : ""}`}
             />
           </>
         )}
@@ -376,11 +376,11 @@ export default function App() {
                 onMouseDown={startBottomDrag}
                 onDoubleClick={() => setBottomHeight(DEFAULT_BOTTOM_HEIGHT)}
                 title="Drag to resize panel height, double-click to reset"
-                className={`ider-no-print ider-splitter-h ${draggingBottom ? "dragging" : ""}`}
+                className={`houxue-no-print houxue-splitter-h ${draggingBottom ? "dragging" : ""}`}
               />
               <section
                 style={{ height: `${bottomHeight}px` }}
-                className="ider-no-print w-full shrink-0 overflow-hidden border-t border-[#D1D1D1]"
+                className="houxue-no-print w-full shrink-0 overflow-hidden border-t border-[#D1D1D1]"
               >
                 <div className={bottomTab === "git" ? "h-full" : "hidden"}>
                   <GitPanel />
@@ -397,7 +397,7 @@ export default function App() {
 
         {/* 右侧 22px 竖排 Tool Window 条（IntelliJ IDEA Classic 标配） */}
         {!zenMode && (
-          <div className="ider-no-print flex">
+          <div className="houxue-no-print flex">
             <RightToolWindowRail />
           </div>
         )}
@@ -405,7 +405,7 @@ export default function App() {
 
       {/* 区域 7a：底部工具窗口切换条 (22px) */}
       {!zenMode && (
-        <div className="ider-no-print">
+        <div className="houxue-no-print">
           <BottomToolBar />
         </div>
       )}

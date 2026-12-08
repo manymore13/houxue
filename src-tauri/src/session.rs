@@ -73,7 +73,7 @@ impl Default for SessionState {
 
 fn session_file_path() -> Result<PathBuf, String> {
     let base = dirs::config_dir().ok_or("无法定位系统配置目录")?;
-    Ok(base.join("com.ider.app").join("session.json"))
+    Ok(base.join("com.houxue.app").join("session.json"))
 }
 
 pub fn load_session_from_path(path: &Path) -> Result<Option<SessionState>, String> {
@@ -121,7 +121,7 @@ mod tests {
 
     fn temp_session_path(label: &str) -> PathBuf {
         std::env::temp_dir()
-            .join(format!("ider-test-session-{label}-{}", Uuid::new_v4()))
+            .join(format!("houxue-test-session-{label}-{}", Uuid::new_v4()))
             .join("session.json")
     }
 

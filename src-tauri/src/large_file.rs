@@ -747,7 +747,7 @@ mod tests {
     use uuid::Uuid;
 
     fn make_temp_file(label: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ider-test-lf-{label}-{}", Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("houxue-test-lf-{label}-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir.join("sample.log")
     }

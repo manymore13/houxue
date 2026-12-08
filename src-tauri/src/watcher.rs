@@ -171,7 +171,7 @@ mod tests {
     fn ignores_heavy_and_git_object_dirs() {
         assert!(should_ignore_path(Path::new(r"D:\repo\node_modules\pkg\index.js")));
         assert!(should_ignore_path(Path::new(r"D:\repo\node_modules")));
-        assert!(should_ignore_path(Path::new(r"D:\repo\src-tauri\target\debug\ider.exe")));
+        assert!(should_ignore_path(Path::new(r"D:\repo\src-tauri\target\debug\houxue.exe")));
         assert!(should_ignore_path(Path::new(r"D:\repo\dist\index.html")));
         assert!(should_ignore_path(Path::new(r"D:\repo\.vite\deps\chunk.js")));
         assert!(should_ignore_path(Path::new(r"D:\repo\.git\objects\aa\bb")));

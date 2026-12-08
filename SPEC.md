@@ -1,15 +1,15 @@
-# IDER 技术与产品规格说明书（SPEC.md）
+# Houxue 技术与产品规格说明书（SPEC.md）
 
 > **版本**：v1.0
 > **目标平台**：Windows 10 / Windows 11（64-bit，系统原生 WebView2）
-> **工作区根目录**：`d:\dev\IDER`
+> **工作区根目录**：`d:\dev\houxue`
 
 ---
 
 ## 1. 项目概述与核心目标
 
 ### 1.1 产品定位
-**IDER** 是一款面向文档写作、笔记沉淀与本地代码仓审阅的**极度轻量桌面端 Markdown 文档与 Git 管理工具**。
+**Houxue** 是一款面向文档写作、笔记沉淀与本地代码仓审阅的**极度轻量桌面端 Markdown 文档与 Git 管理工具**。
 界面骨架 1:1 复刻 JetBrains **Classic UI（经典老 UI）** 的高密度、零废话桌面交互手感（精简与文档/Git 无关的数据库、AI 助手等冗余按钮），配色全面采用清爽统一的 **IntelliJ Light** 浅色主题。
 
 ### 1.2 性能与内存硬指标
@@ -98,7 +98,7 @@
 
 ```text
 +----------------------------------------------------------------------------------+
-| [1] File  Edit  View  Navigate  Git  Help     ider - 02-wechat.md       [_][□][×]| 28px
+| [1] File  Edit  View  Navigate  Git  Help     houxue - 02-wechat.md       [_][□][×]| 28px
 +----------------------------------------------------------------------------------+
 | [2] wx-card > notes > 02-wechat.md        Git: [↓][✓][↗][↶] [main ▾] | [🔍]     | 28px
 +--+-------------------------+-----------------------------------------------------+
@@ -162,7 +162,7 @@
   - Rust 侧使用 `notify` + `notify-debouncer-mini`（300ms 防抖）监听工作区根目录，默认过滤 `node_modules`、`target`、`dist`、`.vite` 等高频大目录；单独监听 `.git/HEAD` 与 `.git/index` 以触发 Git 状态增量刷新。
   - 维护最近写入文件的哈希/时间戳窗口（如 800ms 内同路径自触发事件忽略），防止自动保存触发“外部变更”误报；确认为外部编辑器或 `git checkout` 导致的变更时，自动热更新标签页内容（若未处于编辑冲突中）。
 - **会话持久化（`session.json`）**：
-  - 存储于 Windows `%APPDATA%\com.ider.app\session.json`，记录：上次工作区路径、最近项目列表、已打开标签页列表与激活路径、左右/底部面板宽度与折叠状态、Markdown 默认视图模式（`edit`/`split`/`preview`）。
+  - 存储于 Windows `%APPDATA%\com.houxue.app\session.json`，记录：上次工作区路径、最近项目列表、已打开标签页列表与激活路径、左右/底部面板宽度与折叠状态、Markdown 默认视图模式（`edit`/`split`/`preview`）。
 
 ### 4.2 编辑器与保存策略
 - **CodeMirror 6 核心能力**：
@@ -234,7 +234,7 @@
 ### 5.1 工程目录结构
 
 ```text
-d:\dev\IDER\
+d:\dev\houxue\
 ├── SPEC.md
 ├── package.json
 ├── vite.config.ts

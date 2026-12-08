@@ -26,7 +26,7 @@ import { IdeaFolderIcon, IdeaRefreshIcon, IdeaSearchIcon } from "../icons/IdeaIc
 import { DiffViewer } from "./DiffViewer";
 import { LogBranchTree } from "./LogBranchTree";
 
-const LOG_LAYOUT_KEY = "ider_git_log_layout_v2";
+const LOG_LAYOUT_KEY = "houxue_git_log_layout_v2";
 const DEFAULT_BRANCH_WIDTH = 185;
 const DEFAULT_RIGHT_WIDTH = 340;
 const DEFAULT_DETAILS_HEIGHT = 135;
@@ -301,7 +301,7 @@ export function LogView() {
   const startResizeCol = (pane: "branch" | "right" | "author") => (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingPane(pane);
-    document.body.classList.add("ider-resizing-col");
+    document.body.classList.add("houxue-resizing-col");
     const startX = e.clientX;
     const startLayout = { ...layout };
 
@@ -330,7 +330,7 @@ export function LogView() {
 
     const onUp = () => {
       setDraggingPane(null);
-      document.body.classList.remove("ider-resizing-col");
+      document.body.classList.remove("houxue-resizing-col");
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       window.removeEventListener("blur", onUp);
@@ -344,7 +344,7 @@ export function LogView() {
   const startResizeDetails = (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingPane("details");
-    document.body.classList.add("ider-resizing-row");
+    document.body.classList.add("houxue-resizing-row");
     const startY = e.clientY;
     const startHeight = layout.detailsHeight;
 
@@ -359,7 +359,7 @@ export function LogView() {
 
     const onUp = () => {
       setDraggingPane(null);
-      document.body.classList.remove("ider-resizing-row");
+      document.body.classList.remove("houxue-resizing-row");
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       window.removeEventListener("blur", onUp);
@@ -514,7 +514,7 @@ export function LogView() {
           <div
             onMouseDown={startResizeCol("branch")}
             onDoubleClick={() => setLayout((p) => ({ ...p, branchWidth: DEFAULT_BRANCH_WIDTH }))}
-            className={`ider-splitter-v ${draggingPane === "branch" ? "dragging" : ""}`}
+            className={`houxue-splitter-v ${draggingPane === "branch" ? "dragging" : ""}`}
             title="Drag to resize branch panel, double-click to reset"
           />
         </>
@@ -762,7 +762,7 @@ export function LogView() {
       <div
         onMouseDown={startResizeCol("right")}
         onDoubleClick={() => setLayout((p) => ({ ...p, rightWidth: DEFAULT_RIGHT_WIDTH }))}
-        className={`ider-splitter-v ${draggingPane === "right" ? "dragging" : ""}`}
+        className={`houxue-splitter-v ${draggingPane === "right" ? "dragging" : ""}`}
         title="Drag to resize commit details panel, double-click to reset"
       />
 
@@ -938,7 +938,7 @@ export function LogView() {
         <div
           onMouseDown={startResizeDetails}
           onDoubleClick={() => setLayout((p) => ({ ...p, detailsHeight: DEFAULT_DETAILS_HEIGHT }))}
-          className={`ider-splitter-h ${draggingPane === "details" ? "dragging" : ""}`}
+          className={`houxue-splitter-h ${draggingPane === "details" ? "dragging" : ""}`}
           title="Drag to resize commit details, double-click to reset"
         />
 

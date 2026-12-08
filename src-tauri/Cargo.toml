@@ -1,14 +1,17 @@
 [package]
-name = "ider"
+name = "houxue"
 version = "0.1.0"
-description = "Lightweight Classic UI Markdown & Git Desktop Workspace"
-authors = ["IDER"]
+description = "Houxue (厚雪) — A lightweight, native desktop workbench for Markdown, Code, Git & Terminal."
+authors = ["manymore13 <manymore13@qq.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/manymore13/houxue"
+homepage = "https://github.com/manymore13/houxue"
 edition = "2021"
 rust-version = "1.85.0"
 resolver = "3"
 
 [lib]
-name = "ider_lib"
+name = "houxue_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

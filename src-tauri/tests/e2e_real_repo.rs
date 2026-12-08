@@ -1,17 +1,17 @@
-use ider_lib::fs::{
+use houxue_lib::fs::{
     create_entry_inner, read_dir, read_file_sync, rename_entry, trash_entry, write_file_inner,
     SelfWriteGuard,
 };
-use ider_lib::git::{
+use houxue_lib::git::{
     git_branches, git_checkout, git_commit, git_commit_files, git_create_branch, git_diff_content,
     git_init, git_last_commit_message, git_log, git_rollback, git_stage, git_status, git_unstage,
 };
-use ider_lib::pty::PtyManager;
-use ider_lib::search::{
+use houxue_lib::pty::PtyManager;
+use houxue_lib::search::{
     search_in_files_sync, search_workspace_files_sync, SearchCancelState, WorkspaceIndexState,
 };
-use ider_lib::session::{load_session_from_path, save_session_to_path, SessionState};
-use ider_lib::watcher::WatcherState;
+use houxue_lib::session::{load_session_from_path, save_session_to_path, SessionState};
+use houxue_lib::watcher::WatcherState;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -35,7 +35,7 @@ struct TempSandbox {
 
 impl TempSandbox {
     fn new(label: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("ider-e2e-{label}-{}", Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("houxue-e2e-{label}-{}", Uuid::new_v4()));
         fs::create_dir_all(&path).expect("failed to create temp sandbox");
         Self { path }
     }
@@ -100,7 +100,7 @@ fn verify_and_purge_from_recycle_bin(original_path: &Path) -> bool {
         .find_map(|p| {
             p.file_name()
                 .and_then(|n| n.to_str())
-                .filter(|n| n.starts_with("ider-e2e-"))
+                .filter(|n| n.starts_with("houxue-e2e-"))
                 .map(|n| n.to_lowercase())
         });
 
@@ -141,8 +141,8 @@ async fn create_rich_git_fixture(label: &str) -> (TempSandbox, String) {
     let root_str = sandbox.root_str();
 
     git_init(root_str.clone()).await.expect("git init failed");
-    run_git_sync(root, &["config", "user.name", "IDER E2E Tester"]);
-    run_git_sync(root, &["config", "user.email", "e2e@ider.local"]);
+    run_git_sync(root, &["config", "user.name", "Houxue E2E Tester"]);
+    run_git_sync(root, &["config", "user.email", "e2e@houxue.local"]);
 
     // .gitignore ignoring ignored_dir/
     fs::write(root.join(".gitignore"), "ignored_dir/\n").unwrap();
@@ -721,7 +721,7 @@ fn e2e_4_windows_conpty_spawn_exec_and_zero_zombies() {
 
     manager.resize(&cmd_id, 100, 25).expect("resize cmd ConPTY failed");
     manager
-        .write(&cmd_id, "echo IDER_CMD_CONPTY_OK_2026\r\n")
+        .write(&cmd_id, "echo HOUXUE_CMD_CONPTY_OK_2026\r\n")
         .expect("write to cmd ConPTY failed");
 
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -730,7 +730,7 @@ fn e2e_4_windows_conpty_spawn_exec_and_zero_zombies() {
         if cmd_out
             .lock()
             .unwrap()
-            .contains("IDER_CMD_CONPTY_OK_2026")
+            .contains("HOUXUE_CMD_CONPTY_OK_2026")
         {
             saw_cmd_marker = true;
             break;
@@ -781,7 +781,7 @@ fn e2e_4_windows_conpty_spawn_exec_and_zero_zombies() {
         .expect("powershell ConPTY must have an OS PID");
 
     manager
-        .write(&ps_id, "Write-Output 'IDER_PS_CONPTY_OK_2026'\r\n")
+        .write(&ps_id, "Write-Output 'HOUXUE_PS_CONPTY_OK_2026'\r\n")
         .expect("write to powershell ConPTY failed");
 
     let ps_deadline = Instant::now() + Duration::from_secs(15);
@@ -790,7 +790,7 @@ fn e2e_4_windows_conpty_spawn_exec_and_zero_zombies() {
         if ps_out
             .lock()
             .unwrap()
-            .contains("IDER_PS_CONPTY_OK_2026")
+            .contains("HOUXUE_PS_CONPTY_OK_2026")
         {
             saw_ps_marker = true;
             break;

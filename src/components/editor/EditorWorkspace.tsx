@@ -79,7 +79,7 @@ export function EditorWorkspace() {
   const startSplitDrag = (e: React.MouseEvent) => {
     e.preventDefault();
     setDraggingSplit(true);
-    document.body.classList.add("ider-resizing-col");
+    document.body.classList.add("houxue-resizing-col");
     const onMove = (ev: MouseEvent) => {
       if (!splitBoxRef.current) return;
       const rect = splitBoxRef.current.getBoundingClientRect();
@@ -88,7 +88,7 @@ export function EditorWorkspace() {
     };
     const onUp = () => {
       setDraggingSplit(false);
-      document.body.classList.remove("ider-resizing-col");
+      document.body.classList.remove("houxue-resizing-col");
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       window.removeEventListener("blur", onUp);
@@ -147,7 +147,7 @@ export function EditorWorkspace() {
   return (
     <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#FFFFFF]">
       {tabs.length > 0 && (
-        <div className="ider-no-print">
+        <div className="houxue-no-print">
           <TabBar />
         </div>
       )}
@@ -155,7 +155,7 @@ export function EditorWorkspace() {
       <div ref={splitBoxRef} className="flex-1 min-h-0 flex relative overflow-hidden">
         {/* IntelliJ IDEA 2024.3 经典右上角悬浮 Markdown 三态切换工具条 */}
         {isMarkdown && (
-          <div className="ider-no-print absolute top-2.5 right-4 z-20 flex items-center gap-0.5 bg-[#F2F2F2]/95 border border-[#D1D1D1] rounded-[3px] p-0.5 shadow-sm select-none">
+          <div className="houxue-no-print absolute top-2.5 right-4 z-20 flex items-center gap-0.5 bg-[#F2F2F2]/95 border border-[#D1D1D1] rounded-[3px] p-0.5 shadow-sm select-none">
             <button
               type="button"
               onClick={() => setMarkdownMode("edit")}
@@ -216,7 +216,7 @@ export function EditorWorkspace() {
 
         {/* IntelliJ IDEA 2024.3 经典右上角悬浮 HTML 三态切换 + 刷新 + 外部浏览器工具条 */}
         {isHtml && (
-          <div className="ider-no-print absolute top-2.5 right-4 z-20 flex items-center gap-0.5 bg-[#F2F2F2]/95 border border-[#D1D1D1] rounded-[3px] p-0.5 shadow-sm select-none">
+          <div className="houxue-no-print absolute top-2.5 right-4 z-20 flex items-center gap-0.5 bg-[#F2F2F2]/95 border border-[#D1D1D1] rounded-[3px] p-0.5 shadow-sm select-none">
             <button
               type="button"
               onClick={() => setHtmlPreviewMode("edit")}
@@ -292,12 +292,12 @@ export function EditorWorkspace() {
               <IdeaLogoIcon size={40} />
             </div>
             <div className="text-[14px] font-semibold text-[#1D1D1D] mb-1">
-              IntelliJ IDEA 2024.3.1.1 (
+              Houxue · 厚雪 (
               {theme === "darcula"
-                ? "IDER Darcula"
+                ? "Darcula"
                 : theme === "high-contrast-light"
-                  ? "IDER High Contrast"
-                  : "IDER Classic Light"}
+                  ? "High Contrast"
+                  : "Classic Light"}
               )
             </div>
             <p className="text-[12px] text-[#787878] mb-5 text-center max-w-md">
@@ -396,7 +396,7 @@ export function EditorWorkspace() {
                 onMouseDown={startSplitDrag}
                 onDoubleClick={() => setSplitRatio(0.5)}
                 title="Drag to resize split, double-click to reset 50/50"
-                className={`ider-splitter-v ${draggingSplit ? "dragging" : ""}`}
+                className={`houxue-splitter-v ${draggingSplit ? "dragging" : ""}`}
               />
             )}
 

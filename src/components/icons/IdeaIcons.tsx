@@ -2,32 +2,61 @@ import type { SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
-/** IntelliJ IDEA Classic multi-color square logo (16x16) */
-export function IdeaLogoIcon({ size = 16, ...props }: IconProps) {
+/** Houxue (厚雪) geometric snowflake × Git-node emblem */
+export function HouxueLogoIcon({ size = 16, ...props }: IconProps) {
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...props}>
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" {...props}>
       <defs>
-        <linearGradient id="ij-a" x1="0" y1="0" x2="16" y2="16" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FE315D" />
-          <stop offset="45%" stopColor="#CB38A0" />
-          <stop offset="100%" stopColor="#087CFA" />
+        <linearGradient id="hx-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#162847" />
+          <stop offset="55%" stopColor="#0D192E" />
+          <stop offset="100%" stopColor="#070E1B" />
         </linearGradient>
-        <linearGradient id="ij-b" x1="0" y1="16" x2="14" y2="0" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#F97A12" />
-          <stop offset="55%" stopColor="#FE315D" />
-          <stop offset="100%" stopColor="#087CFA" />
+        <linearGradient id="hx-crystal" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="50%" stopColor="#BAE6FD" />
+          <stop offset="100%" stopColor="#38BDF8" />
+        </linearGradient>
+        <linearGradient id="hx-accent" x1="32" y1="14" x2="32" y2="50" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E0F2FE" />
+          <stop offset="100%" stopColor="#0EA5E9" />
         </linearGradient>
       </defs>
-      <rect x="0.5" y="0.5" width="15" height="15" rx="2" fill="url(#ij-a)" />
-      <path d="M0.5 11.5L11.5 0.5H14.5C15.05 0.5 15.5 0.95 15.5 1.5V14.5C15.5 15.05 15.05 15.5 14.5 15.5H1.5C0.95 15.5 0.5 15.05 0.5 14.5V11.5Z" fill="url(#ij-b)" opacity="0.65" />
-      <rect x="3" y="3" width="10" height="10" rx="0.5" fill="#000000" />
-      {/* Classic IJ / ID bar */}
-      <rect x="4.5" y="10.8" width="4.2" height="1" fill="#FFFFFF" />
-      <path d="M5.5 4.8H7.3V5.6H6.85V8.4H7.3V9.2H5.5V8.4H5.95V5.6H5.5V4.8Z" fill="#FFFFFF" />
-      <path d="M8.3 8.1C8.55 8.38 8.85 8.5 9.18 8.5C9.55 8.5 9.8 8.26 9.8 7.75V4.8H10.75V7.78C10.75 8.82 10.12 9.35 9.22 9.35C8.6 9.35 8.15 9.08 7.82 8.7L8.3 8.1Z" fill="#FFFFFF" />
+      {/* Rounded deep-space badge */}
+      <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#hx-bg)" stroke="#38BDF8" strokeOpacity="0.32" strokeWidth="1.5" />
+      {/* Subtle layered hexagonal snow aura */}
+      <polygon
+        points="32,12 49.3,22 49.3,42 32,52 14.7,42 14.7,22"
+        fill="#38BDF8"
+        fillOpacity="0.08"
+        stroke="url(#hx-accent)"
+        strokeOpacity="0.38"
+        strokeWidth="1.5"
+      />
+      {/* 3 crisp crystalline axes (snowflake + Git branch paths) */}
+      <g stroke="url(#hx-crystal)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+        <line x1="32" y1="13" x2="32" y2="51" />
+        <line x1="15.5" y1="22.5" x2="48.5" y2="41.5" />
+        <line x1="48.5" y1="22.5" x2="15.5" y2="41.5" />
+        {/* Crystalline chevrons on vertical & diagonal branches */}
+        <polyline points="27.5,18.5 32,22.5 36.5,18.5" strokeWidth="2.4" />
+        <polyline points="27.5,45.5 32,41.5 36.5,45.5" strokeWidth="2.4" />
+      </g>
+      {/* 6 Git-node crystal tips */}
+      <circle cx="32" cy="13" r="3" fill="#FFFFFF" />
+      <circle cx="32" cy="51" r="3" fill="#7DD3FC" />
+      <circle cx="15.5" cy="22.5" r="2.8" fill="#E0F2FE" />
+      <circle cx="48.5" cy="22.5" r="2.8" fill="#E0F2FE" />
+      <circle cx="15.5" cy="41.5" r="2.8" fill="#38BDF8" />
+      <circle cx="48.5" cy="41.5" r="2.8" fill="#38BDF8" />
+      {/* Core crystal diamond */}
+      <polygon points="32,25.5 37.6,32 32,38.5 26.4,32" fill="#0D192E" stroke="#FFFFFF" strokeWidth="2.4" />
     </svg>
   );
 }
+
+/** @deprecated Alias kept for compatibility */
+export const IdeaLogoIcon = HouxueLogoIcon;
 
 /** Classic IntelliJ filled gray folder */
 export function IdeaFolderIcon({ size = 16, open = false, excluded = false, ...props }: IconProps & { open?: boolean; excluded?: boolean }) {

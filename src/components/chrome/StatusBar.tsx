@@ -27,7 +27,7 @@ export function StatusBar() {
   const busyAction = useGitStore((s) => s.busyAction);
 
   return (
-    <footer className="ider-no-print h-[22px] bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between px-3 text-[11px] text-[#595959] shrink-0 select-none">
+    <footer className="houxue-no-print h-[22px] bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between px-3 text-[11px] text-[#595959] shrink-0 select-none">
       <div className="flex items-center gap-2 min-w-0 truncate">
         <span className="truncate text-[#1D1D1D]">{busyAction || statusMessage}</span>
       </div>

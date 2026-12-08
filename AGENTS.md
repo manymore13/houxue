@@ -1,9 +1,9 @@
-# AGENTS.md — IDER 项目地图与协作记忆
+# AGENTS.md — Houxue 项目地图与协作记忆
 
 > 供 AI 编程助手快速定位模块、遵守架构约束与验证标准的精简项目记忆。
 
 ## 1. 项目概览与技术栈
-- **项目定位**：IDER —— 高密度、轻量级 IntelliJ IDEA 2024.3 Classic 风格桌面文档与 Git 工作台（Windows 优先，目标运行时内存 150–250MB）。
+- **项目定位**：Houxue —— 高密度、轻量级 IntelliJ IDEA 2024.3 Classic 风格桌面文档与 Git 工作台（Windows 优先，目标运行时内存 150–250MB）。
 - **前端（`src/`）**：React 19 + TypeScript + Vite 6 + Tailwind CSS + Zustand 5 + CodeMirror 6（`@codemirror/merge`）+ `markdown-it` / KaTeX / Mermaid + `xterm.js`。
 - **后端（`src-tauri/`）**：Tauri 2 + Rust（`notify` 防抖监听、Git CLI 封装、Windows ConPTY、原子写回 `session.json`）。
 
@@ -24,7 +24,7 @@
 1. **双后端同步**：新增 Tauri 命令时，必须同步更新 `src-tauri/src/lib.rs`、`src/services/backend.ts`、`src/services/tauriBackend.ts` 和 `src/services/mockBackend.ts`，保证浏览器与桌面端一致可用。
 2. **Zustand v5 + React 19 选择器禁忌**：禁止 `useXxxStore((s) => ({ a: s.a, b: s.b }))` 返回新对象字面量（会触发 `Maximum update depth exceeded`）；应拆分为原子 selector 或在事件/Effect 内用 `getState()`。
 3. **会话持久化与向后兼容**：
-   - 本地配置与工作区会话统一保存在 `%APPDATA%\com.ider.app\session.json`（浏览器模式降级到 `localStorage`）。
+   - 本地配置与工作区会话统一保存在 `%APPDATA%\com.houxue.app\session.json`（浏览器模式降级到 `localStorage`）。
    - Rust `SessionState` 必须保留 `#[serde(rename_all = "camelCase", default)]`，新增字段须提供 `Default`，避免旧配置反序列化失败。
    - 关键变更（Settings OK/Apply、打开/清理项目、关闭窗口）调用 `persistSessionNow()` 立即落盘，避免 500ms 防抖未触发即关闭窗口。
 4. **主题与编辑器动态配置**：

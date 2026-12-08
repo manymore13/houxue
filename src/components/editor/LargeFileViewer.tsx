@@ -267,10 +267,10 @@ export function LargeFileViewer({ tab }: Props) {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("ider:editor-action", onEditorAction);
+    window.addEventListener("houxue:editor-action", onEditorAction);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("ider:editor-action", onEditorAction);
+      window.removeEventListener("houxue:editor-action", onEditorAction);
     };
   }, [searchOpen]);
 
@@ -368,7 +368,7 @@ export function LargeFileViewer({ tab }: Props) {
     >
       {/* Top Info & Control Bar */}
       <div
-        className={`ider-no-print px-3 py-1 border-b text-[11px] flex items-center gap-2.5 flex-wrap shrink-0 select-none ${
+        className={`houxue-no-print px-3 py-1 border-b text-[11px] flex items-center gap-2.5 flex-wrap shrink-0 select-none ${
           isDark
             ? "bg-[#3C3F41] border-[#515151] text-[#BBBBBB]"
             : "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]"
@@ -470,7 +470,7 @@ export function LargeFileViewer({ tab }: Props) {
       {/* Streaming Search Bar */}
       {searchOpen && (
         <div
-          className={`ider-no-print px-3 py-1.5 border-b flex items-center gap-1.5 text-[12px] shrink-0 ${
+          className={`houxue-no-print px-3 py-1.5 border-b flex items-center gap-1.5 text-[12px] shrink-0 ${
             isDark
               ? "bg-[#313335] border-[#515151] text-[#BBBBBB]"
               : "bg-[#F2F2F2] border-[#D1D1D1] text-[#1D1D1D]"

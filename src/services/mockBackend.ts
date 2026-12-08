@@ -112,7 +112,7 @@ const INITIAL_FILES: Record<string, string> = {
 - [x] 确认按需读取策略不会全量扫描构建产物目录
 - [ ] 补充实测前后的内存与响应对比表格
 
-| 维度 | 传统重型 IDE | IDER（Tauri 2 + CM6） |
+| 维度 | 传统重型 IDE | Houxue（Tauri 2 + CM6） |
 | --- | --- | --- |
 | 常规内存占用 | 650MB – 1.2GB | **150MB – 250MB** |
 | 冷启动耗时 | 4.5s+ | **< 1.2s** |
@@ -272,7 +272,7 @@ let commitLog: CommitEntry[] = [
     hash: "a1b2c3d4e5f60001",
     shortHash: "a1b2c3d",
     author: "leiyanlian",
-    email: "leiyanlian@ider.local",
+    email: "leiyanlian@houxue.local",
     date: "2 hours ago",
     timestamp: Math.floor(Date.now() / 1000) - 2 * 3600,
     message: "docs(notes): polish 02-wechat draft and add AGENTS.md map",
@@ -282,7 +282,7 @@ let commitLog: CommitEntry[] = [
     hash: "9f8e7d6c5b4a0002",
     shortHash: "9f8e7d6",
     author: "leiyanlian",
-    email: "leiyanlian@ider.local",
+    email: "leiyanlian@houxue.local",
     date: "yesterday",
     timestamp: Math.floor(Date.now() / 1000) - 26 * 3600,
     message: "feat(editor): integrate CodeMirror 6 and markdown-it line sync",
@@ -292,7 +292,7 @@ let commitLog: CommitEntry[] = [
     hash: "7c6b5a4938270003",
     shortHash: "7c6b5a4",
     author: "leiyanlian",
-    email: "leiyanlian@ider.local",
+    email: "leiyanlian@houxue.local",
     date: "3 days ago",
     timestamp: Math.floor(Date.now() / 1000) - 72 * 3600,
     message: "chore: initialize wx-card workspace structure",
@@ -317,7 +317,7 @@ const ptyOutputListeners = new Map<string, Set<(data: string) => void>>();
 const ptyBuffers = new Map<string, string>();
 let ptyCounter = 1;
 
-const SESSION_KEY = "ider_mock_session_v1";
+const SESSION_KEY = "houxue_mock_session_v1";
 
 function toRel(fullPath: string, root: string): string {
   const normRoot = root.replace(/\//g, "\\").replace(/\\+$/, "");

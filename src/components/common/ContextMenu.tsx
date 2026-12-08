@@ -400,13 +400,13 @@ export function ContextMenuHost() {
     window.addEventListener("mousedown", onMouseDown, true);
     window.addEventListener("blur", onDismiss);
     window.addEventListener("resize", onDismiss);
-    window.addEventListener("ider:escape", onDismiss);
+    window.addEventListener("houxue:escape", onDismiss);
     window.addEventListener("wheel", onWheel, true);
     return () => {
       window.removeEventListener("mousedown", onMouseDown, true);
       window.removeEventListener("blur", onDismiss);
       window.removeEventListener("resize", onDismiss);
-      window.removeEventListener("ider:escape", onDismiss);
+      window.removeEventListener("houxue:escape", onDismiss);
       window.removeEventListener("wheel", onWheel, true);
     };
   }, [open]);

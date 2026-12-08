@@ -81,7 +81,7 @@ pub fn run() {
             pty::pty_kill,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building IDER application");
+        .expect("error while building Houxue application");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {

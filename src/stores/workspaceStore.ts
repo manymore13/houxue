@@ -37,7 +37,7 @@ export function extractBaseName(p: string): string {
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   rootPath: null,
-  projectName: "IDER",
+  projectName: "Houxue",
   recentWorkspaces: [],
   expandedDirs: {},
   dirChildren: {},
@@ -98,7 +98,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     set((s) => ({
       rootPath: null,
-      projectName: "IDER",
+      projectName: "Houxue",
       expandedDirs: {},
       dirChildren: {},
       selectedPath: null,

@@ -14,7 +14,7 @@ export function useGlobalShortcuts() {
       // Escape: close all modals, menus, popups, and dialogs globally
       if (e.key === "Escape") {
         useUiStore.getState().closeAllModals();
-        window.dispatchEvent(new CustomEvent("ider:escape"));
+        window.dispatchEvent(new CustomEvent("houxue:escape"));
         return;
       }
 

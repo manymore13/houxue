@@ -308,8 +308,8 @@ export function DiffViewer({
       {/* @codemirror/merge Diff 主体 */}
       <div
         ref={hostRef}
-        className={`ider-diff-cm flex-1 min-h-0 overflow-auto ${
-          highlightMode === "lines" ? "ider-diff-highlight-lines" : ""
+        className={`houxue-diff-cm flex-1 min-h-0 overflow-auto ${
+          highlightMode === "lines" ? "houxue-diff-highlight-lines" : ""
         }`}
       />
     </div>

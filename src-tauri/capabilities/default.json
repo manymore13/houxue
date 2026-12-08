@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for IDER main window",
+  "description": "Capability for Houxue main window",
   "windows": ["main"],
   "permissions": [
     "core:default",

@@ -29,7 +29,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { extractBaseName, useWorkspaceStore } from "../../stores/workspaceStore";
 import { exportMarkdownToHtml } from "../../utils/exportHtml";
 import { getActiveShortcut, type KeymapActionId } from "../../utils/keymap";
-import { IdeaLogoIcon } from "../icons/IdeaIcons";
+import { HouxueLogoIcon } from "../icons/IdeaIcons";
 
 interface MenuItemDef {
   id?: string;
@@ -237,10 +237,10 @@ export function TitleMenuBar() {
     };
     const onEscape = () => setOpenMenu(null);
     window.addEventListener("mousedown", onDown);
-    window.addEventListener("ider:escape", onEscape);
+    window.addEventListener("houxue:escape", onEscape);
     return () => {
       window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("ider:escape", onEscape);
+      window.removeEventListener("houxue:escape", onEscape);
     };
   }, [openMenu]);
 
@@ -286,7 +286,7 @@ export function TitleMenuBar() {
   };
 
   const dispatchEditorAction = (action: string) => {
-    window.dispatchEvent(new CustomEvent("ider:editor-action", { detail: { action } }));
+    window.dispatchEvent(new CustomEvent("houxue:editor-action", { detail: { action } }));
   };
 
   const isTextTab = !!(activeTab && !activeTab.isBinary && !activeTab.isImage);
@@ -742,21 +742,21 @@ export function TitleMenuBar() {
       },
       { label: "", divider: true },
       {
-        label: "About IDER",
+        label: "About Houxue",
         onClick: () => setAboutModalVisible(true),
       },
     ],
   };
 
   return (
-    <header className="ider-no-print h-[28px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between text-[12px] shrink-0 select-none">
-      {/* 左侧 IntelliJ IDEA 2024.3 Classic Logo + 完整菜单栏 */}
+    <header className="houxue-no-print h-[28px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between text-[12px] shrink-0 select-none">
+      {/* 左侧 Houxue (厚雪) Logo + 完整菜单栏 */}
       <div ref={menuRef} className="flex items-center pl-2 gap-0 h-full">
         <div
           className="mr-1.5 flex items-center shrink-0"
-          title="IDER · IntelliJ IDEA 2024.3.1.1 Classic"
+          title="Houxue (厚雪)"
         >
-          <IdeaLogoIcon size={16} />
+          <HouxueLogoIcon size={16} />
         </div>
         {Object.keys(menus).map((name) => (
           <div key={name} className="relative h-full flex items-center">

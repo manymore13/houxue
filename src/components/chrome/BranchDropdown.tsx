@@ -38,10 +38,10 @@ export function BranchDropdown({
       setCreating(false);
     };
     window.addEventListener("mousedown", onDown);
-    window.addEventListener("ider:escape", onEscape);
+    window.addEventListener("houxue:escape", onEscape);
     return () => {
       window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("ider:escape", onEscape);
+      window.removeEventListener("houxue:escape", onEscape);
     };
   }, [open, rootPath, refreshBranches]);
 

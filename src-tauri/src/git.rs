@@ -864,7 +864,7 @@ mod tests {
     use uuid::Uuid;
 
     fn make_temp_dir(label: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ider-test-git-{label}-{}", Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("houxue-test-git-{label}-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -937,10 +937,10 @@ mod tests {
         let root = dir.to_string_lossy().to_string();
 
         git_init(root.clone()).await.unwrap();
-        run_git(&root, &["config", "user.name", "IDER Tester"])
+        run_git(&root, &["config", "user.name", "Houxue Tester"])
             .await
             .unwrap();
-        run_git(&root, &["config", "user.email", "tester@ider.local"])
+        run_git(&root, &["config", "user.email", "tester@houxue.local"])
             .await
             .unwrap();
 

@@ -456,7 +456,7 @@ export function SettingsModal() {
                         style={{ color: previewIsDark ? "#9A9A9A" : "#787878" }}
                         className="ml-auto"
                       >
-                        IDER · 界面文字预览
+                        Houxue · 界面文字预览
                       </span>
                     </div>
                     <div

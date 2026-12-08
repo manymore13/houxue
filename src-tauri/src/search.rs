@@ -901,7 +901,7 @@ mod tests {
     use uuid::Uuid;
 
     fn make_temp_dir(label: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ider-test-search-{label}-{}", Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("houxue-test-search-{label}-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -915,23 +915,23 @@ mod tests {
         fs::create_dir_all(root.join("中文目录")).unwrap();
         fs::write(
             root.join("中文目录").join("笔记 01.md"),
-            "第一行\nHello IDER-2026 世界\n",
+            "第一行\nHello HOUXUE-2026 世界\n",
         )
         .unwrap();
 
         // TypeScript file for mask testing
         fs::create_dir_all(root.join("src")).unwrap();
-        fs::write(root.join("src").join("CodeMirrorEditor.tsx"), "export const tag = 'IDER-2026';\n")
+        fs::write(root.join("src").join("CodeMirrorEditor.tsx"), "export const tag = 'HOUXUE-2026';\n")
             .unwrap();
 
         // Binary file with null byte in first 8KB
-        let mut bin_data = b"IDER-2026".to_vec();
+        let mut bin_data = b"HOUXUE-2026".to_vec();
         bin_data.push(0);
         bin_data.extend_from_slice(b"binary payload");
         fs::write(root.join("sample.bin"), bin_data).unwrap();
 
         // Large file > 10MB
-        let mut large_data = "IDER-2026\n".as_bytes().to_vec();
+        let mut large_data = "HOUXUE-2026\n".as_bytes().to_vec();
         large_data.resize((DEFAULT_MAX_SEARCH_FILE_BYTES as usize) + 1024, b'a');
         fs::write(root.join("huge.txt"), large_data).unwrap();
 
@@ -939,7 +939,7 @@ mod tests {
         fs::create_dir_all(root.join("node_modules").join("pkg")).unwrap();
         fs::write(
             root.join("node_modules").join("pkg").join("index.js"),
-            "const x = 'IDER-2026';",
+            "const x = 'HOUXUE-2026';",
         )
         .unwrap();
 
@@ -956,7 +956,7 @@ mod tests {
         // Literal case-insensitive search skips >10MB by default and reports skipped count
         let res = search_in_files_sync(
             &root_str,
-            "ider-2026",
+            "houxue-2026",
             false,
             false,
             false,
@@ -972,7 +972,7 @@ mod tests {
         // File mask filter *.md matches only markdown
         let md_only = search_in_files_sync(
             &root_str,
-            "ider-2026",
+            "houxue-2026",
             false,
             false,
             false,
@@ -989,7 +989,7 @@ mod tests {
         // Include large files toggle finds huge.txt via streaming
         let with_large = search_in_files_sync(
             &root_str,
-            "IDER-2026",
+            "HOUXUE-2026",
             true,
             false,
             false,
@@ -1005,7 +1005,7 @@ mod tests {
         // Regex search
         let re_res = search_in_files_sync(
             &root_str,
-            r"IDER-\d{4}",
+            r"HOUXUE-\d{4}",
             true,
             true,
             false,
@@ -1017,7 +1017,7 @@ mod tests {
         .unwrap();
         assert_eq!(re_res.files.len(), 1);
         assert_eq!(re_res.files[0].matches[0].match_start, 6);
-        assert_eq!(re_res.files[0].matches[0].match_end, 15);
+        assert_eq!(re_res.files[0].matches[0].match_end, 17);
 
         // Invalid regex returns clean Err
         let err = search_in_files_sync(
