@@ -32,6 +32,7 @@ interface GitState {
   logBranch: string | null;
   selectedCommit: CommitEntry | null;
   commitFiles: CommitFileEntry[];
+  commitBranches: string[];
   selectedCommitFile: CommitFileEntry | null;
 
   busyAction: string | null;
@@ -85,6 +86,7 @@ export const useGitStore = create<GitState>((set, get) => ({
   logBranch: null,
   selectedCommit: null,
   commitFiles: [],
+  commitBranches: [],
   selectedCommitFile: null,
   busyAction: null,
 
@@ -118,6 +120,7 @@ export const useGitStore = create<GitState>((set, get) => ({
       logBranch: null,
       selectedCommit: null,
       commitFiles: [],
+      commitBranches: [],
       selectedCommitFile: null,
       busyAction: null,
     });
@@ -303,7 +306,7 @@ export const useGitStore = create<GitState>((set, get) => ({
       if (reset && list.length > 0 && get().subTab === "log") {
         await get().selectCommit(root, list[0]);
       } else if (reset && list.length === 0) {
-        set({ selectedCommit: null, commitFiles: [], selectedCommitFile: null, selectedDiff: null });
+        set({ selectedCommit: null, commitFiles: [], commitBranches: [], selectedCommitFile: null, selectedDiff: null });
       }
     } catch {
       if (seq !== workspaceSyncSeq) return;
@@ -313,12 +316,15 @@ export const useGitStore = create<GitState>((set, get) => ({
 
   selectCommit: async (root, commit) => {
     const seq = workspaceSyncSeq;
-    set({ selectedCommit: commit, commitFiles: [], selectedCommitFile: null });
+    set({ selectedCommit: commit, commitFiles: [], commitBranches: [], selectedCommitFile: null });
     try {
-      const files = await backend.gitCommitFiles(root, commit.hash);
+      const [files, commitBranches] = await Promise.all([
+        backend.gitCommitFiles(root, commit.hash),
+        backend.gitCommitBranches(root, commit.hash).catch(() => [] as string[]),
+      ]);
       if (seq !== workspaceSyncSeq) return;
       const first = files[0] ?? null;
-      set({ commitFiles: files, selectedCommitFile: first });
+      set({ commitFiles: files, commitBranches, selectedCommitFile: first });
       if (first) {
         await get().selectCommitFile(root, first);
       } else {
@@ -326,7 +332,7 @@ export const useGitStore = create<GitState>((set, get) => ({
       }
     } catch {
       if (seq !== workspaceSyncSeq) return;
-      set({ commitFiles: [], selectedDiff: null });
+      set({ commitFiles: [], commitBranches: [], selectedDiff: null });
     }
   },
 

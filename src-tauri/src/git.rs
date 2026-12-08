@@ -54,8 +54,11 @@ pub struct CommitEntry {
     pub hash: String,
     pub short_hash: String,
     pub author: String,
+    pub email: Option<String>,
     pub date: String,
+    pub timestamp: Option<i64>,
     pub message: String,
+    pub body: Option<String>,
     pub refs: Option<String>,
 }
 
@@ -281,12 +284,26 @@ pub fn parse_git_log_records(raw: &str) -> Vec<CommitEntry> {
                 .get(5)
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
+            let email = cols
+                .get(6)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let timestamp = cols
+                .get(7)
+                .and_then(|s| s.trim().parse::<i64>().ok());
+            let body = cols
+                .get(8)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
             commits.push(CommitEntry {
                 hash: cols[0].trim().to_string(),
                 short_hash: cols[1].trim().to_string(),
                 author: cols[2].trim().to_string(),
+                email,
                 date: cols[3].trim().to_string(),
+                timestamp,
                 message: cols[4].trim().to_string(),
+                body,
                 refs,
             });
         }
@@ -599,7 +616,7 @@ pub async fn git_log(
         "log",
         skip_str.as_str(),
         limit_str.as_str(),
-        "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%D%x1e",
+        "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%D%x1f%ae%x1f%at%x1f%b%x1e",
     ];
     let branch_ref = branch
         .as_deref()
@@ -680,6 +697,47 @@ pub async fn git_commit_files(root: String, hash: String) -> Result<Vec<CommitFi
         i += 2;
     }
     Ok(files)
+}
+
+#[tauri::command]
+pub async fn git_commit_branches(root: String, hash: String) -> Result<Vec<String>, String> {
+    let clean_hash = hash.trim();
+    if clean_hash.is_empty() || clean_hash.starts_with('-') {
+        return Err("无效的提交哈希".to_string());
+    }
+    let bytes = run_git(
+        &root,
+        &[
+            "branch",
+            "-a",
+            "--contains",
+            clean_hash,
+            "--format=%(HEAD)%1f%(refname:short)",
+        ],
+    )
+    .await
+    .unwrap_or_default();
+    let raw = String::from_utf8_lossy(&bytes);
+    let mut branches = Vec::new();
+    let mut has_head = false;
+    for line in raw.lines() {
+        let cols: Vec<&str> = line.split('\x1f').collect();
+        if cols.len() >= 2 {
+            let head = cols[0].trim();
+            let name = cols[1].trim();
+            if name.is_empty() || name.ends_with("/HEAD") || name.starts_with("(HEAD detached") {
+                continue;
+            }
+            if head == "*" {
+                has_head = true;
+            }
+            branches.push(name.to_string());
+        }
+    }
+    if has_head {
+        branches.insert(0, "HEAD".to_string());
+    }
+    Ok(branches)
 }
 
 pub fn parse_upstream_track(track: &str) -> (u32, u32) {
@@ -837,12 +895,15 @@ mod tests {
     #[test]
     fn parses_git_log_records_cleanly() {
         let raw =
-            "abc123\x1fabc\x1fAlice\x1f2 hours ago\x1ffeat: 支持中文 | 管道符\x1fHEAD -> main\x1e";
+            "abc123\x1fabc\x1fAlice\x1f2 hours ago\x1ffeat: 支持中文 | 管道符\x1fHEAD -> main\x1falice@example.com\x1f1733400000\x1fDetail line 1\x1e";
         let list = parse_git_log_records(raw);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].short_hash, "abc");
         assert_eq!(list[0].message, "feat: 支持中文 | 管道符");
         assert_eq!(list[0].refs.as_deref(), Some("HEAD -> main"));
+        assert_eq!(list[0].email.as_deref(), Some("alice@example.com"));
+        assert_eq!(list[0].timestamp, Some(1733400000));
+        assert_eq!(list[0].body.as_deref(), Some("Detail line 1"));
     }
 
     #[tokio::test]
@@ -944,6 +1005,11 @@ mod tests {
             .unwrap();
         assert_eq!(commit_files.len(), 1);
         assert_eq!(commit_files[0].path, rel);
+
+        let commit_branches = git_commit_branches(root.clone(), filtered[0].hash.clone())
+            .await
+            .unwrap();
+        assert!(commit_branches.iter().any(|b| b == "HEAD"));
 
         // Large file (>1MB) diff guard
         let big_path = dir.join("big.txt");
