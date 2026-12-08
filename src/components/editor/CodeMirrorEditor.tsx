@@ -9,7 +9,15 @@ import {
   drawSelection,
   dropCursor,
 } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+  undo,
+  redo,
+  selectAll,
+} from "@codemirror/commands";
 import {
   HighlightStyle,
   syntaxHighlighting,
@@ -18,7 +26,7 @@ import {
   foldKeymap,
   indentUnit,
 } from "@codemirror/language";
-import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+import { searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { tags } from "@lezer/highlight";
 import { markdown } from "@codemirror/lang-markdown";
@@ -57,6 +65,59 @@ export const intellijLightHighlight = HighlightStyle.define([
   { tag: tags.invalid, color: "#C93B3B" },
 ]);
 
+// IntelliJ Darcula 经典暗色高亮配色
+export const intellijDarculaHighlight = HighlightStyle.define([
+  { tag: tags.keyword, color: "#CC7832", fontWeight: "500" },
+  { tag: [tags.name, tags.deleted, tags.character, tags.macroName], color: "#A9B7C6" },
+  { tag: [tags.propertyName, tags.attributeName], color: "#9876AA" },
+  { tag: [tags.function(tags.variableName), tags.labelName], color: "#FFC66D" },
+  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: "#9876AA" },
+  { tag: [tags.definition(tags.name), tags.separator], color: "#A9B7C6" },
+  { tag: [tags.typeName, tags.className], color: "#A9B7C6" },
+  { tag: [tags.number, tags.changed, tags.annotation, tags.modifier, tags.self, tags.namespace], color: "#6897BB" },
+  { tag: [tags.operator, tags.operatorKeyword], color: "#A9B7C6" },
+  { tag: [tags.url, tags.escape, tags.regexp, tags.link], color: "#287BDE" },
+  { tag: [tags.meta, tags.comment], color: "#808080", fontStyle: "italic" },
+  { tag: tags.strong, fontWeight: "700", color: "#E0E0E0" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through", color: "#808080" },
+  { tag: tags.heading, fontWeight: "700", color: "#FFC66D" },
+  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: "#CC7832" },
+  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: "#6A8759" },
+  { tag: tags.invalid, color: "#FF6B68" },
+]);
+
+const darculaEditorTheme = EditorView.theme(
+  {
+    "&": {
+      backgroundColor: "#2B2B2B",
+      color: "#A9B7C6",
+    },
+    ".cm-content": {
+      caretColor: "#BBBBBB",
+    },
+    ".cm-cursor, .cm-dropCursor": {
+      borderLeftColor: "#BBBBBB",
+    },
+    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
+      backgroundColor: "#214283",
+    },
+    ".cm-activeLine": {
+      backgroundColor: "#323232",
+    },
+    ".cm-gutters": {
+      backgroundColor: "#313335",
+      color: "#606366",
+      borderRight: "1px solid #3C3F41",
+    },
+    ".cm-activeLineGutter": {
+      backgroundColor: "#323232",
+      color: "#A4A3A3",
+    },
+  },
+  { dark: true },
+);
+
 function getLanguageExtension(filename: string, isLarge: boolean): Extension {
   if (isLarge) return [];
   const lower = filename.toLowerCase();
@@ -87,40 +148,105 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
   const activePathRef = useRef<string>(tab.path);
   const saveTimerRef = useRef<number | null>(null);
   const langCompartmentRef = useRef(new Compartment());
+  const themeCompartmentRef = useRef(new Compartment());
+  const fontSizeCompartmentRef = useRef(new Compartment());
+  const tabSizeCompartmentRef = useRef(new Compartment());
+  const wrapCompartmentRef = useRef(new Compartment());
+  const lineNumCompartmentRef = useRef(new Compartment());
+  const activeLineCompartmentRef = useRef(new Compartment());
+  const readOnlyCompartmentRef = useRef(new Compartment());
 
   const updateContent = useEditorStore((s) => s.updateContent);
   const updateCursor = useEditorStore((s) => s.updateCursor);
   const saveTab = useEditorStore((s) => s.saveTab);
+  const toggleReadOnly = useEditorStore((s) => s.toggleReadOnly);
   const jumpRequest = useEditorStore((s) => s.jumpRequest);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
+
+  const theme = useUiStore((s) => s.theme);
+  const editorFontFamily = useUiStore((s) => s.editorFontFamily);
+  const editorFontSize = useUiStore((s) => s.editorFontSize);
+  const editorLineHeight = useUiStore((s) => s.editorLineHeight);
+  const tabSize = useUiStore((s) => s.tabSize);
+  const wordWrap = useUiStore((s) => s.wordWrap);
+  const showLineNumbers = useUiStore((s) => s.showLineNumbers);
+  const highlightActiveLineOpt = useUiStore((s) => s.highlightActiveLine);
+  const autoSaveDelayMs = useUiStore((s) => s.autoSaveDelayMs);
+  const powerSaveMode = useUiStore((s) => s.powerSaveMode);
 
   activePathRef.current = tab.path;
 
   const scheduleAutoSave = (path: string) => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    const ui = useUiStore.getState();
+    if (ui.powerSaveMode) return;
     saveTimerRef.current = window.setTimeout(() => {
       void saveTab(path);
-    }, 1000);
+    }, ui.autoSaveDelayMs);
   };
 
+  const buildTypographyExt = (fontFamily: string, size: number, lineHeight: number) => {
+    const stack =
+      fontFamily === "System Monospace"
+        ? `ui-monospace, "Cascadia Mono", Consolas, monospace`
+        : `"${fontFamily}", "JetBrains Mono", "Cascadia Mono", Consolas, monospace`;
+    return EditorView.theme({
+      "&": {
+        fontSize: `${size}px`,
+        fontFamily: stack,
+      },
+      ".cm-content": {
+        fontSize: `${size}px`,
+        fontFamily: stack,
+        lineHeight: String(lineHeight),
+      },
+      ".cm-line": {
+        lineHeight: String(lineHeight),
+      },
+      ".cm-gutters": {
+        fontSize: `${Math.max(10, size - 1)}px`,
+        fontFamily: stack,
+        lineHeight: String(lineHeight),
+      },
+    });
+  };
+
+  const buildThemeExt = (themeId: string): Extension =>
+    themeId === "darcula"
+      ? [darculaEditorTheme, syntaxHighlighting(intellijDarculaHighlight)]
+      : [syntaxHighlighting(intellijLightHighlight)];
+
+  const buildTabSizeExt = (size: number) => [
+    indentUnit.of(" ".repeat(size)),
+    EditorState.tabSize.of(size),
+  ];
+
   const buildEditorState = (t: TabItem) => {
+    const ui = useUiStore.getState();
     return EditorState.create({
       doc: t.content,
       extensions: [
-        lineNumbers(),
-        highlightActiveLineGutter(),
-        highlightActiveLine(),
+        lineNumCompartmentRef.current.of(
+          ui.showLineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : [],
+        ),
+        activeLineCompartmentRef.current.of(
+          ui.highlightActiveLine ? highlightActiveLine() : [],
+        ),
         history(),
         foldGutter(),
         drawSelection(),
         dropCursor(),
         EditorState.allowMultipleSelections.of(true),
-        indentUnit.of("  "),
+        tabSizeCompartmentRef.current.of(buildTabSizeExt(ui.tabSize)),
         bracketMatching(),
         closeBrackets(),
         highlightSelectionMatches(),
-        EditorView.lineWrapping,
-        syntaxHighlighting(intellijLightHighlight),
+        wrapCompartmentRef.current.of(ui.wordWrap ? EditorView.lineWrapping : []),
+        fontSizeCompartmentRef.current.of(
+          buildTypographyExt(ui.editorFontFamily, ui.editorFontSize, ui.editorLineHeight),
+        ),
+        readOnlyCompartmentRef.current.of(EditorState.readOnly.of(!!t.isReadOnly)),
+        themeCompartmentRef.current.of(buildThemeExt(ui.theme)),
         langCompartmentRef.current.of(getLanguageExtension(t.name, t.isLarge)),
         keymap.of([
           ...closeBracketsKeymap,
@@ -216,6 +342,68 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab.path]);
 
+  // Dynamically reconfigure CodeMirror compartments when settings or read-only change
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: [
+        themeCompartmentRef.current.reconfigure(buildThemeExt(theme)),
+        fontSizeCompartmentRef.current.reconfigure(
+          buildTypographyExt(editorFontFamily, editorFontSize, editorLineHeight),
+        ),
+        tabSizeCompartmentRef.current.reconfigure(buildTabSizeExt(tabSize)),
+        wrapCompartmentRef.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
+        lineNumCompartmentRef.current.reconfigure(
+          showLineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : [],
+        ),
+        activeLineCompartmentRef.current.reconfigure(
+          highlightActiveLineOpt ? highlightActiveLine() : [],
+        ),
+        readOnlyCompartmentRef.current.reconfigure(
+          EditorState.readOnly.of(!!tab.isReadOnly),
+        ),
+      ],
+    });
+    stateCacheRef.current.set(tab.path, view.state);
+  }, [
+    theme,
+    editorFontFamily,
+    editorFontSize,
+    editorLineHeight,
+    tabSize,
+    wordWrap,
+    showLineNumbers,
+    highlightActiveLineOpt,
+    tab.isReadOnly,
+    tab.path,
+  ]);
+
+  // Listen to menu-driven editor actions (Undo, Redo, Select All, Find)
+  useEffect(() => {
+    const onEditorAction = (e: Event) => {
+      const view = viewRef.current;
+      if (!view) return;
+      const action = (e as CustomEvent<{ action?: string }>).detail?.action;
+      if (!action) return;
+      view.focus();
+      if (action === "undo") undo(view);
+      else if (action === "redo") redo(view);
+      else if (action === "selectAll") selectAll(view);
+      else if (action === "find") openSearchPanel(view);
+    };
+    window.addEventListener("ider:editor-action", onEditorAction);
+    return () => window.removeEventListener("ider:editor-action", onEditorAction);
+  }, []);
+
+  // Cancel pending auto-save timer if Power Save Mode is toggled on
+  useEffect(() => {
+    if (powerSaveMode && saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  }, [powerSaveMode, autoSaveDelayMs]);
+
   // Sync external updates (e.g., task checkbox click or disk reload) when content differs
   useEffect(() => {
     const view = viewRef.current;
@@ -280,8 +468,20 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
   return (
     <div onPaste={(e) => void handlePaste(e)} className="h-full w-full flex flex-col bg-editor">
       {tab.isLarge && (
-        <div className="px-3 py-1 bg-[#FFFBEB] border-b border-[#FDE68A] text-[11px] text-[#92400E] shrink-0">
+        <div className="ider-no-print px-3 py-1 bg-[#FFFBEB] border-b border-[#FDE68A] text-[11px] text-[#92400E] shrink-0">
           File exceeds 2 MB ({(tab.size / (1024 * 1024)).toFixed(2)} MB) — syntax highlighting disabled for performance.
+        </div>
+      )}
+      {tab.isReadOnly && (
+        <div className="ider-no-print px-3 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11px] text-[#595959] flex items-center justify-between shrink-0">
+          <span>This file is currently in Read-Only mode.</span>
+          <button
+            type="button"
+            onClick={() => toggleReadOnly(tab.path)}
+            className="text-[#2675BF] hover:underline font-medium"
+          >
+            Make Writable
+          </button>
         </div>
       )}
       <div ref={containerRef} className="flex-1 min-h-0 overflow-hidden" />

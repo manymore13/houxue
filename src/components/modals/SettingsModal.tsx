@@ -1,0 +1,738 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Keyboard, RotateCcw, Search, X } from "lucide-react";
+import { DEFAULT_IDE_SETTINGS, type IdeSettings, useUiStore } from "../../stores/uiStore";
+import { persistSessionNow } from "../../services/sessionPersistence";
+import type { MarkdownViewMode, SettingsTab, ThemeId } from "../../types/models";
+import {
+  formatKeyEvent,
+  getActiveShortcut,
+  KEYMAP_ACTIONS,
+  type KeymapActionId,
+} from "../../utils/keymap";
+
+const NAV_ITEMS: Array<{ id: SettingsTab; label: string }> = [
+  { id: "appearance", label: "Appearance & Behavior" },
+  { id: "editor", label: "Editor" },
+  { id: "markdown", label: "Markdown" },
+  { id: "keymap", label: "Keymap" },
+];
+
+const THEME_OPTIONS: Array<{
+  id: ThemeId;
+  label: string;
+  desc: string;
+  chrome: string;
+  editor: string;
+  accent: string;
+}> = [
+  {
+    id: "intellij-light",
+    label: "IntelliJ Light",
+    desc: "Classic Light UI",
+    chrome: "#F2F2F2",
+    editor: "#FFFFFF",
+    accent: "#2675BF",
+  },
+  {
+    id: "darcula",
+    label: "Darcula",
+    desc: "Classic Dark UI",
+    chrome: "#3C3F41",
+    editor: "#2B2B2B",
+    accent: "#4B6EAF",
+  },
+  {
+    id: "high-contrast-light",
+    label: "High Contrast Light",
+    desc: "Crisp High Contrast",
+    chrome: "#FFFFFF",
+    editor: "#FFFFFF",
+    accent: "#0044AA",
+  },
+];
+
+const FONT_FAMILIES = [
+  "JetBrains Mono",
+  "Cascadia Mono",
+  "Consolas",
+  "Fira Code",
+  "Source Code Pro",
+  "Courier New",
+  "System Monospace",
+];
+
+export function SettingsModal() {
+  const activeTab = useUiStore((s) => s.settingsModalTab);
+  const setActiveTab = useUiStore((s) => s.setSettingsModalTab);
+  const updateSettings = useUiStore((s) => s.updateSettings);
+  const setMarkdownMode = useUiStore((s) => s.setMarkdownMode);
+  const setStatusMessage = useUiStore((s) => s.setStatusMessage);
+  const togglePreviewCentered = useUiStore((s) => s.togglePreviewCentered);
+
+  const [draft, setDraft] = useState<IdeSettings>({ ...DEFAULT_IDE_SETTINGS, keybindings: {} });
+  const [draftMdMode, setDraftMdMode] = useState<MarkdownViewMode>("split");
+  const [draftPreviewCentered, setDraftPreviewCentered] = useState(true);
+  const [keymapQuery, setKeymapQuery] = useState("");
+  const [recordingId, setRecordingId] = useState<KeymapActionId | null>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    const isOpen = activeTab !== null;
+    if (isOpen && !wasOpenRef.current) {
+      const s = useUiStore.getState();
+      setDraft({
+        theme: s.theme,
+        editorFontFamily: s.editorFontFamily,
+        editorFontSize: s.editorFontSize,
+        editorLineHeight: s.editorLineHeight,
+        tabSize: s.tabSize,
+        wordWrap: s.wordWrap,
+        showLineNumbers: s.showLineNumbers,
+        highlightActiveLine: s.highlightActiveLine,
+        autoSaveOnBlur: s.autoSaveOnBlur,
+        autoSaveDelayMs: s.autoSaveDelayMs,
+        defaultEol: s.defaultEol,
+        powerSaveMode: s.powerSaveMode,
+        keybindings: { ...s.keybindings },
+      });
+      setDraftMdMode(s.markdownMode);
+      setDraftPreviewCentered(s.previewCentered);
+      setKeymapQuery("");
+      setRecordingId(null);
+    }
+    wasOpenRef.current = isOpen;
+  }, [activeTab]);
+
+  // Capture keydown while recording a custom shortcut
+  useEffect(() => {
+    if (!recordingId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.key === "Escape") {
+        setRecordingId(null);
+        return;
+      }
+      if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+        setDraft((d) => ({
+          ...d,
+          keybindings: { ...d.keybindings, [recordingId]: "" },
+        }));
+        setRecordingId(null);
+        return;
+      }
+      const combo = formatKeyEvent(e);
+      if (!combo) return;
+
+      setDraft((d) => ({
+        ...d,
+        keybindings: { ...d.keybindings, [recordingId]: combo },
+      }));
+      setRecordingId(null);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [recordingId]);
+
+  const filteredKeymap = useMemo(() => {
+    const q = keymapQuery.trim().toLowerCase();
+    if (!q) return KEYMAP_ACTIONS;
+    return KEYMAP_ACTIONS.filter((row) => {
+      const sc = getActiveShortcut(row.id, draft.keybindings);
+      return (
+        row.label.toLowerCase().includes(q) ||
+        row.category.toLowerCase().includes(q) ||
+        sc.toLowerCase().includes(q)
+      );
+    });
+  }, [keymapQuery, draft.keybindings]);
+
+  // Detect duplicate shortcuts across actions
+  const conflictCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of KEYMAP_ACTIONS) {
+      const sc = getActiveShortcut(row.id, draft.keybindings).toLowerCase();
+      if (!sc) continue;
+      counts.set(sc, (counts.get(sc) ?? 0) + 1);
+    }
+    return counts;
+  }, [draft.keybindings]);
+
+  if (!activeTab) return null;
+
+  const applyChanges = () => {
+    const s = useUiStore.getState();
+    updateSettings(draft);
+    setMarkdownMode(draftMdMode);
+    if (draftPreviewCentered !== s.previewCentered) {
+      togglePreviewCentered();
+    }
+    void persistSessionNow();
+    setStatusMessage("Settings saved");
+  };
+
+  const handleOk = () => {
+    applyChanges();
+    setActiveTab(null);
+  };
+
+  const handleReset = () => {
+    setDraft({ ...DEFAULT_IDE_SETTINGS, keybindings: {} });
+    setDraftMdMode("split");
+    setDraftPreviewCentered(true);
+    setRecordingId(null);
+  };
+
+  const previewFontStack =
+    draft.editorFontFamily === "System Monospace"
+      ? `ui-monospace, "Cascadia Mono", Consolas, monospace`
+      : `"${draft.editorFontFamily}", "JetBrains Mono", "Cascadia Mono", Consolas, monospace`;
+
+  return (
+    <div
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) {
+          setRecordingId(null);
+          setActiveTab(null);
+        }
+      }}
+      className="fixed inset-0 z-50 bg-black/25 flex items-center justify-center p-4 select-none"
+    >
+      <div className="w-[740px] max-w-[95vw] h-[520px] max-h-[88vh] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl flex flex-col text-[12px] text-[#000000]">
+        {/* Title Bar */}
+        <div className="h-[30px] px-3 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
+          <span className="font-semibold text-[12px]">Settings</span>
+          <button
+            type="button"
+            onClick={() => {
+              setRecordingId(null);
+              setActiveTab(null);
+            }}
+            className="w-5 h-5 flex items-center justify-center rounded-[2px] hover:bg-[#DFDFDF] text-[#595959]"
+            title="Close (Esc)"
+          >
+            <X size={13} />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          {/* Left Category Sidebar */}
+          <aside className="w-[185px] bg-[#E8E8E8] border-r border-[#D1D1D1] py-2 shrink-0 flex flex-col gap-0.5">
+            {NAV_ITEMS.map((item) => {
+              const selected = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setRecordingId(null);
+                    setActiveTab(item.id);
+                  }}
+                  className={`mx-1.5 px-2.5 py-1.5 text-left rounded-[2px] text-[12px] ${
+                    selected
+                      ? "bg-[#2675BF] text-white font-medium"
+                      : "text-[#1D1D1D] hover:bg-[#DADADA]"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </aside>
+
+          {/* Right Form Content */}
+          <div className="flex-1 bg-[#FFFFFF] p-5 overflow-y-auto">
+            {activeTab === "appearance" && (
+              <div className="space-y-4">
+                <h3 className="text-[13px] font-semibold pb-1.5 border-b border-[#E5E5E5]">
+                  Appearance &amp; Behavior
+                </h3>
+
+                {/* Theme Selector */}
+                <div className="space-y-2">
+                  <div className="flex items-center gap-3">
+                    <label className="w-[90px] text-[#333333] shrink-0">Theme:</label>
+                    <select
+                      value={draft.theme}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, theme: e.target.value as ThemeId }))
+                      }
+                      className="w-56 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
+                    >
+                      {THEME_OPTIONS.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5 pt-1">
+                    {THEME_OPTIONS.map((t) => {
+                      const active = draft.theme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setDraft((d) => ({ ...d, theme: t.id }))}
+                          className={`p-2 rounded-[3px] border text-left transition-colors ${
+                            active
+                              ? "border-[#2675BF] ring-1 ring-[#2675BF]"
+                              : "border-[#D1D1D1] hover:border-[#999999]"
+                          }`}
+                        >
+                          <div className="h-8 rounded-[2px] border border-[#C4C4C4] overflow-hidden flex mb-1.5">
+                            <div style={{ backgroundColor: t.chrome }} className="w-1/3 h-full" />
+                            <div
+                              style={{ backgroundColor: t.editor }}
+                              className="flex-1 h-full flex items-center justify-center"
+                            >
+                              <span
+                                style={{ backgroundColor: t.accent }}
+                                className="w-6 h-1.5 rounded-[1px]"
+                              />
+                            </div>
+                          </div>
+                          <div className="font-medium text-[11px] truncate">{t.label}</div>
+                          <div className="text-[10px] text-[#787878] truncate">{t.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-[#EEEEEE] space-y-2.5">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.autoSaveOnBlur}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, autoSaveOnBlur: e.target.checked }))
+                      }
+                    />
+                    <span>Save files automatically on window focus loss</span>
+                  </label>
+
+                  <div className="flex items-center gap-3">
+                    <label className="w-[175px] text-[#333333]">Auto-save delay (ms):</label>
+                    <input
+                      type="number"
+                      min={300}
+                      max={10000}
+                      step={100}
+                      value={draft.autoSaveDelayMs}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          autoSaveDelayMs: Number(e.target.value) || 1000,
+                        }))
+                      }
+                      className="w-24 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
+                    />
+                    <span className="text-[11px] text-[#787878]">300 – 10000 ms</span>
+                  </div>
+
+                  <div className="pt-2 border-t border-[#EEEEEE]">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.powerSaveMode}
+                        onChange={(e) =>
+                          setDraft((d) => ({ ...d, powerSaveMode: e.target.checked }))
+                        }
+                      />
+                      <span>Enable Power Save Mode</span>
+                    </label>
+                    <p className="text-[11px] text-[#787878] ml-5 mt-0.5">
+                      Pauses background file watcher refreshes and scheduled auto-save to conserve CPU and battery.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "editor" && (
+              <div className="space-y-4">
+                <h3 className="text-[13px] font-semibold pb-1.5 border-b border-[#E5E5E5]">
+                  Editor · Font
+                </h3>
+
+                {/* IntelliJ IDEA Classic Font / Size / Line height layout */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <label className="w-[52px] text-[#333333] shrink-0">Font:</label>
+                    <select
+                      value={draft.editorFontFamily}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, editorFontFamily: e.target.value }))
+                      }
+                      className="flex-1 max-w-[360px] px-2.5 py-1 border border-[#C4C4C4] rounded-[3px] bg-white focus:outline-none focus:border-[#2675BF]"
+                    >
+                      {FONT_FAMILIES.map((f) => (
+                        <option key={f} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-5">
+                    <div className="flex items-center gap-2.5">
+                      <label className="w-[52px] text-[#333333] shrink-0">Size:</label>
+                      <input
+                        type="number"
+                        min={9}
+                        max={28}
+                        step={0.5}
+                        value={draft.editorFontSize}
+                        onChange={(e) =>
+                          setDraft((d) => ({
+                            ...d,
+                            editorFontSize: parseFloat(e.target.value) || 13.0,
+                          }))
+                        }
+                        className="w-[74px] px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-2.5">
+                      <label className="text-[#333333] shrink-0">Line height:</label>
+                      <input
+                        type="number"
+                        min={1.0}
+                        max={2.6}
+                        step={0.1}
+                        value={draft.editorLineHeight}
+                        onChange={(e) =>
+                          setDraft((d) => ({
+                            ...d,
+                            editorLineHeight: parseFloat(e.target.value) || 1.2,
+                          }))
+                        }
+                        className="w-[74px] px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Live Typography Preview */}
+                  <div
+                    style={{
+                      fontFamily: previewFontStack,
+                      fontSize: `${draft.editorFontSize}px`,
+                      lineHeight: String(draft.editorLineHeight),
+                      backgroundColor: draft.theme === "darcula" ? "#2B2B2B" : "#FFFFFF",
+                      color: draft.theme === "darcula" ? "#A9B7C6" : "#080808",
+                    }}
+                    className="mt-2 p-2.5 border border-[#D1D1D1] rounded-[2px] overflow-x-auto select-text"
+                  >
+                    <div>
+                      <span style={{ color: draft.theme === "darcula" ? "#CC7832" : "#0033B3" }}>
+                        export function
+                      </span>{" "}
+                      <span style={{ color: draft.theme === "darcula" ? "#FFC66D" : "#00627A" }}>
+                        greet
+                      </span>
+                      (name: string) &#123;
+                    </div>
+                    <div className="pl-4">
+                      <span style={{ color: draft.theme === "darcula" ? "#CC7832" : "#0033B3" }}>
+                        return
+                      </span>{" "}
+                      <span style={{ color: draft.theme === "darcula" ? "#6A8759" : "#067D17" }}>
+                        `Hello, $&#123;name&#125;! // 中文排版预览 0123`
+                      </span>
+                      ;
+                    </div>
+                    <div>&#125;</div>
+                  </div>
+                </div>
+
+                {/* General Editor Options */}
+                <div className="pt-2 border-t border-[#EEEEEE] space-y-2.5">
+                  <div className="flex items-center gap-3">
+                    <label className="w-[155px] text-[#333333]">Indent / Tab Size:</label>
+                    <select
+                      value={draft.tabSize}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, tabSize: Number(e.target.value) }))
+                      }
+                      className="w-32 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
+                    >
+                      <option value={2}>2 spaces</option>
+                      <option value={4}>4 spaces</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <label className="w-[155px] text-[#333333]">Default Line Separator:</label>
+                    <select
+                      value={draft.defaultEol}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          defaultEol: e.target.value === "CRLF" ? "CRLF" : "LF",
+                        }))
+                      }
+                      className="w-48 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
+                    >
+                      <option value="LF">LF — Unix and macOS (\n)</option>
+                      <option value="CRLF">CRLF — Windows (\r\n)</option>
+                    </select>
+                  </div>
+
+                  <div className="pt-1 space-y-1.5">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.wordWrap}
+                        onChange={(e) =>
+                          setDraft((d) => ({ ...d, wordWrap: e.target.checked }))
+                        }
+                      />
+                      <span>Soft-wrap long lines</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.showLineNumbers}
+                        onChange={(e) =>
+                          setDraft((d) => ({ ...d, showLineNumbers: e.target.checked }))
+                        }
+                      />
+                      <span>Show line numbers</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.highlightActiveLine}
+                        onChange={(e) =>
+                          setDraft((d) => ({ ...d, highlightActiveLine: e.target.checked }))
+                        }
+                      />
+                      <span>Highlight current active line</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "markdown" && (
+              <div className="space-y-4">
+                <h3 className="text-[13px] font-semibold pb-1.5 border-b border-[#E5E5E5]">
+                  Markdown
+                </h3>
+
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <label className="w-[170px] text-[#333333]">Default Layout:</label>
+                    <select
+                      value={draftMdMode}
+                      onChange={(e) => setDraftMdMode(e.target.value as MarkdownViewMode)}
+                      className="w-48 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
+                    >
+                      <option value="edit">Editor Only</option>
+                      <option value="split">Editor and Preview</option>
+                      <option value="preview">Preview Only</option>
+                    </select>
+                  </div>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftPreviewCentered}
+                      onChange={(e) => setDraftPreviewCentered(e.target.checked)}
+                    />
+                    <span>Center Markdown preview column (780px max width)</span>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "keymap" && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#E5E5E5]">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-[13px] font-semibold">Keymap</h3>
+                    <span className="text-[11px] text-[#787878]">
+                      Click a shortcut to rebind
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="relative">
+                      <Search
+                        size={12}
+                        className="absolute left-2 top-1/2 -translate-y-1/2 text-[#787878]"
+                      />
+                      <input
+                        type="text"
+                        value={keymapQuery}
+                        onChange={(e) => setKeymapQuery(e.target.value)}
+                        placeholder="Filter actions..."
+                        className="pl-6 pr-2 py-0.5 w-40 text-[11px] border border-[#C4C4C4] rounded-[2px] focus:outline-none focus:border-[#2675BF]"
+                      />
+                    </div>
+                    {Object.keys(draft.keybindings).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraft((d) => ({ ...d, keybindings: {} }));
+                          setRecordingId(null);
+                        }}
+                        className="px-2 py-0.5 text-[11px] border border-[#C4C4C4] rounded-[2px] hover:bg-[#EAEAEA]"
+                        title="Reset all custom shortcuts"
+                      >
+                        Reset All
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="border border-[#D9D9D9] rounded-[2px] overflow-hidden">
+                  <table className="w-full text-[11px] border-collapse">
+                    <thead>
+                      <tr className="bg-[#F2F2F2] border-b border-[#D9D9D9] text-[#595959]">
+                        <th className="py-1.5 px-2.5 text-left font-medium w-24">Category</th>
+                        <th className="py-1.5 px-2.5 text-left font-medium">Action</th>
+                        <th className="py-1.5 px-2.5 text-right font-medium w-44">Shortcut</th>
+                        <th className="py-1.5 px-1.5 w-7" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredKeymap.map((row) => {
+                        const isRecording = recordingId === row.id;
+                        const activeShortcut = getActiveShortcut(row.id, draft.keybindings);
+                        const isCustomized = draft.keybindings[row.id] !== undefined;
+                        const hasConflict =
+                          !!activeShortcut &&
+                          (conflictCounts.get(activeShortcut.toLowerCase()) ?? 0) > 1;
+
+                        return (
+                          <tr
+                            key={row.id}
+                            className="border-b border-[#F0F0F0] last:border-b-0 hover:bg-[#EDF5FC]"
+                          >
+                            <td className="py-1.5 px-2.5 text-[#787878]">{row.category}</td>
+                            <td className="py-1.5 px-2.5 text-[#000000]">
+                              <span>{row.label}</span>
+                              {hasConflict && (
+                                <span
+                                  className="ml-1.5 text-[10px] text-[#C93B3B] font-medium"
+                                  title="This shortcut is assigned to multiple actions"
+                                >
+                                  (Conflict)
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-1 px-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => setRecordingId(isRecording ? null : row.id)}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] font-mono text-[11px] border transition-colors ${
+                                  isRecording
+                                    ? "bg-[#2675BF] text-white border-[#2675BF]"
+                                    : hasConflict
+                                      ? "border-[#C93B3B] text-[#C93B3B] bg-[#FFF5F5]"
+                                      : isCustomized
+                                        ? "border-[#2675BF] text-[#2675BF] bg-[#EDF5FC]"
+                                        : "border-[#D1D1D1] text-[#333333] hover:border-[#2675BF]"
+                                }`}
+                                title={
+                                  isRecording
+                                    ? "Press key combination, Backspace to clear, Esc to cancel"
+                                    : "Click to change shortcut"
+                                }
+                              >
+                                {isRecording ? (
+                                  <>
+                                    <Keyboard size={11} />
+                                    <span>Press keys...</span>
+                                  </>
+                                ) : (
+                                  <span>{activeShortcut || "Unassigned"}</span>
+                                )}
+                              </button>
+                            </td>
+                            <td className="py-1 px-1.5 text-center">
+                              {isCustomized && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDraft((d) => {
+                                      const next = { ...d.keybindings };
+                                      delete next[row.id];
+                                      return { ...d, keybindings: next };
+                                    });
+                                  }}
+                                  className="p-0.5 text-[#787878] hover:text-[#000000] rounded-[2px] hover:bg-[#DFDFDF]"
+                                  title={`Reset to default (${row.defaultShortcut})`}
+                                >
+                                  <RotateCcw size={11} />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredKeymap.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="py-4 text-center text-[#787878]">
+                            No matching shortcuts
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[11px] text-[#787878]">
+                  Tip: Click any shortcut badge and press a new key combination (e.g. Ctrl+Alt+K). Press Backspace to unbind or Esc to cancel.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div className="h-[40px] px-3 bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between shrink-0">
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#595959] hover:text-[#000000] hover:bg-[#E2E2E2] rounded-[2px]"
+            title="Restore all settings to defaults"
+          >
+            <RotateCcw size={12} />
+            <span>Reset Defaults</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleOk}
+              className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] font-medium"
+            >
+              OK
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRecordingId(null);
+                setActiveTab(null);
+              }}
+              className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={applyChanges}
+              className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
+            >
+              Apply
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -103,12 +103,16 @@ export function EditorWorkspace() {
 
   return (
     <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#FFFFFF]">
-      {tabs.length > 0 && <TabBar />}
+      {tabs.length > 0 && (
+        <div className="ider-no-print">
+          <TabBar />
+        </div>
+      )}
 
       <div ref={splitBoxRef} className="flex-1 min-h-0 flex relative overflow-hidden">
         {/* IntelliJ IDEA 2024.3 经典右上角悬浮 Markdown 三态切换工具条 */}
         {isMarkdown && (
-          <div className="absolute top-2.5 right-4 z-20 flex items-center gap-0.5 bg-[#F2F2F2]/95 border border-[#D1D1D1] rounded-[3px] p-0.5 shadow-sm select-none">
+          <div className="ider-no-print absolute top-2.5 right-4 z-20 flex items-center gap-0.5 bg-[#F2F2F2]/95 border border-[#D1D1D1] rounded-[3px] p-0.5 shadow-sm select-none">
             <button
               type="button"
               onClick={() => setMarkdownMode("edit")}

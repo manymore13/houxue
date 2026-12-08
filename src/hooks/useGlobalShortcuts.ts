@@ -1,8 +1,10 @@
 import { useEffect } from "react";
 import { backend } from "../services/backend";
 import { useEditorStore } from "../stores/editorStore";
+import { useGitStore } from "../stores/gitStore";
 import { useUiStore } from "../stores/uiStore";
 import { useWorkspaceStore } from "../stores/workspaceStore";
+import { getActiveShortcut, matchesShortcut, type KeymapActionId } from "../utils/keymap";
 
 export function useGlobalShortcuts() {
   useEffect(() => {
@@ -11,9 +13,7 @@ export function useGlobalShortcuts() {
 
       // Escape: close all modals, menus, popups, and dialogs globally
       if (e.key === "Escape") {
-        const ui = useUiStore.getState();
-        if (ui.quickOpenVisible) ui.setQuickOpenVisible(false);
-        if (ui.globalSearchVisible) ui.setGlobalSearchVisible(false);
+        useUiStore.getState().closeAllModals();
         window.dispatchEvent(new CustomEvent("ider:escape"));
         return;
       }
@@ -34,71 +34,92 @@ export function useGlobalShortcuts() {
         }
       }
 
-      // Alt+1: Project, Alt+2: Outline, Alt+9: Git, Alt+F12: Terminal
-      if (e.altKey && !ctrl && !e.shiftKey) {
-        if (e.key === "1") {
-          e.preventDefault();
-          useUiStore.getState().toggleLeftTab("project");
-          return;
+      const overrides = useUiStore.getState().keybindings;
+      const hit = (id: KeymapActionId) =>
+        matchesShortcut(e, getActiveShortcut(id, overrides));
+
+      if (hit("settings")) {
+        e.preventDefault();
+        useUiStore.getState().setSettingsModalTab("appearance");
+        return;
+      }
+
+      if (hit("reloadAll")) {
+        e.preventDefault();
+        const count = await useEditorStore.getState().reloadAllFromDisk();
+        const root = useWorkspaceStore.getState().rootPath;
+        if (root) {
+          await useWorkspaceStore.getState().refreshExpandedDirs();
+          await useGitStore.getState().refreshStatus(root);
         }
-        if (e.key === "2") {
+        useUiStore.getState().setStatusMessage(`Reloaded ${count} open file(s) from disk`);
+        return;
+      }
+
+      if (hit("newFile")) {
+        if (useWorkspaceStore.getState().rootPath) {
           e.preventDefault();
-          useUiStore.getState().toggleLeftTab("outline");
-          return;
-        }
-        if (e.key === "9") {
-          e.preventDefault();
-          useUiStore.getState().toggleBottomTab("git");
-          return;
-        }
-        if (e.key === "F12") {
-          e.preventDefault();
-          useUiStore.getState().toggleBottomTab("terminal");
+          useUiStore.getState().setNewEntryModalMode("file");
           return;
         }
       }
 
-      // Ctrl+Shift+Enter: Zen Mode
-      if (ctrl && e.shiftKey && e.key === "Enter") {
+      if (hit("toggleProject")) {
+        e.preventDefault();
+        useUiStore.getState().toggleLeftTab("project");
+        return;
+      }
+
+      if (hit("toggleOutline")) {
+        e.preventDefault();
+        useUiStore.getState().toggleLeftTab("outline");
+        return;
+      }
+
+      if (hit("toggleGit")) {
+        e.preventDefault();
+        useUiStore.getState().toggleBottomTab("git");
+        return;
+      }
+
+      if (hit("toggleTerminal")) {
+        e.preventDefault();
+        useUiStore.getState().toggleBottomTab("terminal");
+        return;
+      }
+
+      if (hit("toggleZenMode")) {
         e.preventDefault();
         useUiStore.getState().toggleZenMode();
         return;
       }
 
-      // Ctrl+Shift+F: Global Search
-      if (ctrl && e.shiftKey && (e.key === "F" || e.key === "f")) {
+      if (hit("globalSearch")) {
         e.preventDefault();
         useUiStore.getState().setGlobalSearchVisible(true);
         return;
       }
 
-      // Ctrl+P: Quick Open
-      if (ctrl && !e.shiftKey && (e.key === "p" || e.key === "P")) {
+      if (hit("quickOpen")) {
         e.preventDefault();
         useUiStore.getState().setQuickOpenVisible(true);
         return;
       }
 
-      // Ctrl+K: Open Git & focus Commit box
-      if (ctrl && !e.shiftKey && (e.key === "k" || e.key === "K")) {
+      if (hit("commit")) {
         e.preventDefault();
         useUiStore.getState().openGitAndFocusCommit();
         return;
       }
 
-      // Ctrl+S: Immediate Save
-      if (ctrl && !e.shiftKey && (e.key === "s" || e.key === "S")) {
+      if (hit("saveAll")) {
         e.preventDefault();
-        const active = useEditorStore.getState().activeTabPath;
-        if (active) {
-          await useEditorStore.getState().saveTab(active);
-          useUiStore.getState().setStatusMessage(`Saved · ${new Date().toTimeString().slice(0, 8)}`);
-        }
+        await useEditorStore.getState().saveAllDirty();
+        useUiStore.getState().setStatusMessage(`Saved all · ${new Date().toTimeString().slice(0, 8)}`);
         return;
       }
 
-      // Ctrl+W: Close active tab
-      if (ctrl && !e.shiftKey && (e.key === "w" || e.key === "W")) {
+      if (hit("closeTab")) {
         e.preventDefault();
         const active = useEditorStore.getState().activeTabPath;
         if (active) {
@@ -107,8 +128,7 @@ export function useGlobalShortcuts() {
         return;
       }
 
-      // Ctrl+O: Open Workspace Folder
-      if (ctrl && !e.shiftKey && (e.key === "o" || e.key === "O")) {
+      if (hit("openFolder")) {
         e.preventDefault();
         const chosen = await backend.pickFolder();
         if (chosen) {

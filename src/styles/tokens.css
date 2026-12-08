@@ -59,3 +59,74 @@
 body.window-blurred {
   --selection-active: var(--bg-selected-unfocused);
 }
+
+/* IntelliJ IDEA Darcula (Classic Dark) */
+:root[data-theme="darcula"] {
+  --bg-chrome: #3C3F41;
+  --bg-chrome-alt: #313335;
+  --bg-editor: #2B2B2B;
+  --bg-hover: #4C5052;
+  --bg-row-hover: #3A3D41;
+  --bg-rail-active: #2D2F30;
+  --bg-selected-focused: #2F65CA;
+  --bg-selected-focused-text: #FFFFFF;
+  --bg-selected-unfocused: #0D293E;
+  --bg-selected-unfocused-text: #BBBBBB;
+
+  --border-subtle: #323232;
+  --border-inner: #4B4D4F;
+  --border-strong: #55585A;
+
+  --text-primary: #BBBBBB;
+  --text-secondary: #9A9A9A;
+  --text-muted: #808080;
+
+  --accent-blue: #4B6EAF;
+  --accent-blue-btn: #365880;
+  --accent-blue-border: #4C708C;
+  --accent-focus: #3D6185;
+
+  --git-modified: #6897BB;
+  --git-added: #629755;
+  --git-unversioned: #D1675A;
+  --git-deleted: #808080;
+  --git-conflict: #FF6B68;
+  --git-ignored: #848504;
+
+  --diff-add-line: #294436;
+  --diff-add-word: #385570;
+  --diff-add-gutter: #294436;
+  --diff-del-line: #484A4A;
+  --diff-del-word: #656E76;
+  --diff-change-marker: #385570;
+
+  --editor-gutter-bg: #313335;
+  --editor-gutter-text: #606366;
+  --editor-selection: #214283;
+  --md-quote-bg: #313335;
+  --md-quote-border: #4B6EAF;
+  --md-code-pill-bg: #3C3F41;
+  --md-code-pill-border: #515151;
+}
+
+/* High Contrast Light */
+:root[data-theme="high-contrast-light"] {
+  --bg-chrome: #FFFFFF;
+  --bg-chrome-alt: #F5F5F5;
+  --bg-editor: #FFFFFF;
+  --bg-hover: #E0E0E0;
+  --bg-row-hover: #E6F0FF;
+  --bg-rail-active: #D0D0D0;
+  --bg-selected-focused: #0044AA;
+  --bg-selected-focused-text: #FFFFFF;
+  --bg-selected-unfocused: #CCCCCC;
+  --bg-selected-unfocused-text: #000000;
+
+  --border-subtle: #8C8C8C;
+  --border-inner: #B3B3B3;
+  --border-strong: #666666;
+
+  --text-primary: #000000;
+  --text-secondary: #222222;
+  --text-muted: #444444;
+}
