@@ -51,7 +51,7 @@ impl Default for SessionState {
             bottom_tab: "git".to_string(),
             markdown_mode: "split".to_string(),
             html_preview_mode: "split".to_string(),
-            preview_centered: true,
+            preview_centered: false,
             theme: "intellij-light".to_string(),
             ui_font_family: "System UI".to_string(),
             ui_font_size: 12.0,

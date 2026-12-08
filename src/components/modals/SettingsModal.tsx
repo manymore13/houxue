@@ -79,7 +79,7 @@ export function SettingsModal() {
 
   const [draft, setDraft] = useState<IdeSettings>({ ...DEFAULT_IDE_SETTINGS, keybindings: {} });
   const [draftMdMode, setDraftMdMode] = useState<MarkdownViewMode>("split");
-  const [draftPreviewCentered, setDraftPreviewCentered] = useState(true);
+  const [draftPreviewCentered, setDraftPreviewCentered] = useState(false);
   const [keymapQuery, setKeymapQuery] = useState("");
   const [recordingId, setRecordingId] = useState<KeymapActionId | null>(null);
   const wasOpenRef = useRef(false);
@@ -190,7 +190,7 @@ export function SettingsModal() {
   const handleReset = () => {
     setDraft({ ...DEFAULT_IDE_SETTINGS, keybindings: {} });
     setDraftMdMode("split");
-    setDraftPreviewCentered(true);
+    setDraftPreviewCentered(false);
     setRecordingId(null);
   };
 

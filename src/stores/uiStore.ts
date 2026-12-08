@@ -145,7 +145,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   markdownMode: "split",
   htmlPreviewMode: "split",
   htmlPreviewVersion: 0,
-  previewCentered: true,
+  previewCentered: false,
   zenMode: false,
   zenSnapshot: null,
   windowFocused: true,
