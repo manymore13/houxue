@@ -266,23 +266,29 @@ let commitLog: CommitEntry[] = [
     hash: "a1b2c3d4e5f60001",
     shortHash: "a1b2c3d",
     author: "leiyanlian",
+    email: "leiyanlian@ider.local",
     date: "2 hours ago",
+    timestamp: Math.floor(Date.now() / 1000) - 2 * 3600,
     message: "docs(notes): polish 02-wechat draft and add AGENTS.md map",
-    refs: "HEAD -> main",
+    refs: "HEAD -> dev, main",
   },
   {
     hash: "9f8e7d6c5b4a0002",
     shortHash: "9f8e7d6",
     author: "leiyanlian",
+    email: "leiyanlian@ider.local",
     date: "yesterday",
+    timestamp: Math.floor(Date.now() / 1000) - 26 * 3600,
     message: "feat(editor): integrate CodeMirror 6 and markdown-it line sync",
-    refs: "origin/main",
+    refs: "origin/main, origin/dev",
   },
   {
     hash: "7c6b5a4938270003",
     shortHash: "7c6b5a4",
     author: "leiyanlian",
+    email: "leiyanlian@ider.local",
     date: "3 days ago",
+    timestamp: Math.floor(Date.now() / 1000) - 72 * 3600,
     message: "chore: initialize wx-card workspace structure",
   },
 ];
@@ -492,6 +498,19 @@ export const mockBackend: BackendAdapter = {
     // Browser mock no-op
   },
 
+  async startPreviewServer() {
+    // Browser preview mode falls back to iframe srcdoc
+    return null;
+  },
+
+  async stopPreviewServer() {
+    // Browser mock no-op
+  },
+
+  async openExternalUrl(url) {
+    window.open(url, "_blank", "noopener,noreferrer");
+  },
+
   resolveAssetUrl(docPath, relSrc) {
     if (/^(https?:|data:)/i.test(relSrc)) return relSrc;
     const resolved = resolveDocRelative(docPath, relSrc);
@@ -651,6 +670,12 @@ export const mockBackend: BackendAdapter = {
 
   async gitCommitFiles(_root, hash) {
     return commitFilesMap[hash] ?? [{ path: "README.md", name: "README.md", dir: "", status: "M" }];
+  },
+
+  async gitCommitBranches() {
+    return ["HEAD", currentBranch, "main", "origin/main", "origin/dev"].filter(
+      (v, i, arr) => arr.indexOf(v) === i,
+    );
   },
 
   async gitBranches() {

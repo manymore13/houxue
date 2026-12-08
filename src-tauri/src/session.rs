@@ -17,6 +17,7 @@ pub struct SessionState {
     pub bottom_open: bool,
     pub bottom_tab: String,
     pub markdown_mode: String,
+    pub html_preview_mode: String,
     pub preview_centered: bool,
     pub theme: String,
     pub ui_font_family: String,
@@ -49,6 +50,7 @@ impl Default for SessionState {
             bottom_open: false,
             bottom_tab: "git".to_string(),
             markdown_mode: "split".to_string(),
+            html_preview_mode: "split".to_string(),
             preview_centered: true,
             theme: "intellij-light".to_string(),
             ui_font_family: "System UI".to_string(),
@@ -138,6 +140,7 @@ mod tests {
             bottom_open: true,
             bottom_tab: "terminal".to_string(),
             markdown_mode: "preview".to_string(),
+            html_preview_mode: "edit".to_string(),
             preview_centered: false,
             theme: "darcula".to_string(),
             ui_font_family: "Segoe UI".to_string(),
@@ -179,6 +182,7 @@ mod tests {
         assert_eq!(partial.last_workspace.as_deref(), Some(r"C:\demo"));
         assert_eq!(partial.left_width, 240.0);
         assert_eq!(partial.markdown_mode, "split");
+        assert_eq!(partial.html_preview_mode, "split");
         assert_eq!(partial.ui_font_family, "System UI");
         assert_eq!(partial.ui_font_size, 12.0);
 

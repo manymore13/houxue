@@ -28,6 +28,9 @@ export interface BackendAdapter {
   renameEntry: (oldPath: string, newName: string) => Promise<string>;
   trashEntry: (path: string) => Promise<void>;
   revealInExplorer: (path: string) => Promise<void>;
+  startPreviewServer: (root: string | null, filePath: string) => Promise<string | null>;
+  stopPreviewServer: () => Promise<void>;
+  openExternalUrl: (url: string) => Promise<void>;
   resolveAssetUrl: (docPath: string, relSrc: string) => string;
 
   listWorkspaceFiles: (root: string) => Promise<string[]>;
@@ -59,6 +62,7 @@ export interface BackendAdapter {
     branch?: string,
   ) => Promise<CommitEntry[]>;
   gitCommitFiles: (root: string, hash: string) => Promise<CommitFileEntry[]>;
+  gitCommitBranches: (root: string, hash: string) => Promise<string[]>;
   gitBranches: (root: string) => Promise<BranchInfo[]>;
   gitTags: (root: string) => Promise<string[]>;
   gitCheckout: (root: string, branch: string) => Promise<void>;

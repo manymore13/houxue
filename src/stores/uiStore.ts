@@ -61,6 +61,8 @@ interface UiState {
   bottomOpen: boolean;
   bottomTab: BottomToolTab;
   markdownMode: MarkdownViewMode;
+  htmlPreviewMode: MarkdownViewMode;
+  htmlPreviewVersion: number;
   previewCentered: boolean;
   zenMode: boolean;
   zenSnapshot: { leftOpen: boolean; bottomOpen: boolean } | null;
@@ -102,6 +104,8 @@ interface UiState {
   setBottomOpen: (open: boolean) => void;
   openGitAndFocusCommit: () => void;
   setMarkdownMode: (mode: MarkdownViewMode) => void;
+  setHtmlPreviewMode: (mode: MarkdownViewMode) => void;
+  bumpHtmlPreviewVersion: () => void;
   togglePreviewCentered: () => void;
   toggleZenMode: () => void;
   setWindowFocused: (focused: boolean) => void;
@@ -139,6 +143,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   bottomOpen: true,
   bottomTab: "git",
   markdownMode: "split",
+  htmlPreviewMode: "split",
+  htmlPreviewVersion: 0,
   previewCentered: true,
   zenMode: false,
   zenSnapshot: null,
@@ -205,6 +211,9 @@ export const useUiStore = create<UiState>((set, get) => ({
     })),
 
   setMarkdownMode: (mode) => set({ markdownMode: mode }),
+  setHtmlPreviewMode: (mode) => set({ htmlPreviewMode: mode }),
+  bumpHtmlPreviewVersion: () =>
+    set((s) => ({ htmlPreviewVersion: s.htmlPreviewVersion + 1 })),
   togglePreviewCentered: () => set((s) => ({ previewCentered: !s.previewCentered })),
 
   toggleZenMode: () => {
@@ -339,6 +348,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       bottomOpen: patch.bottomOpen ?? s.bottomOpen,
       bottomTab: patch.bottomTab ?? s.bottomTab,
       markdownMode: patch.markdownMode ?? s.markdownMode,
+      htmlPreviewMode: patch.htmlPreviewMode ?? s.htmlPreviewMode,
       previewCentered: patch.previewCentered ?? s.previewCentered,
       theme: patch.theme ?? s.theme,
       uiFontFamily: patch.uiFontFamily ?? s.uiFontFamily,

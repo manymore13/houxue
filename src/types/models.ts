@@ -101,8 +101,11 @@ export interface CommitEntry {
   hash: string;
   shortHash: string;
   author: string;
+  email?: string;
   date: string;
+  timestamp?: number;
   message: string;
+  body?: string;
   refs?: string;
 }
 
@@ -147,6 +150,7 @@ export interface SessionState {
   bottomOpen: boolean;
   bottomTab: BottomToolTab;
   markdownMode: MarkdownViewMode;
+  htmlPreviewMode?: MarkdownViewMode;
   previewCentered: boolean;
   theme?: ThemeId;
   uiFontFamily?: string;

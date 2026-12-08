@@ -1,5 +1,6 @@
 pub mod fs;
 pub mod git;
+pub mod preview_server;
 pub mod pty;
 pub mod search;
 pub mod session;
@@ -7,6 +8,7 @@ pub mod watcher;
 pub mod window_fix;
 
 use fs::SelfWriteGuard;
+use preview_server::PreviewServerState;
 use pty::PtyManager;
 use tauri::{Manager, RunEvent};
 use watcher::WatcherState;
@@ -24,6 +26,7 @@ pub fn run() {
         .manage(SelfWriteGuard::default())
         .manage(WatcherState::default())
         .manage(PtyManager::default())
+        .manage(PreviewServerState::default())
         .invoke_handler(tauri::generate_handler![
             fs::read_dir,
             fs::read_file,
@@ -33,6 +36,9 @@ pub fn run() {
             fs::rename_entry,
             fs::trash_entry,
             fs::reveal_in_explorer,
+            preview_server::start_preview_server,
+            preview_server::stop_preview_server,
+            preview_server::open_external_url,
             watcher::watch_workspace,
             watcher::unwatch_workspace,
             session::load_session,
@@ -49,6 +55,7 @@ pub fn run() {
             git::git_last_commit_message,
             git::git_log,
             git::git_commit_files,
+            git::git_commit_branches,
             git::git_branches,
             git::git_tags,
             git::git_checkout,
@@ -68,6 +75,8 @@ pub fn run() {
             watcher_state.stop();
             let pty_mgr = app_handle.state::<PtyManager>();
             pty_mgr.kill_all();
+            let preview_srv = app_handle.state::<PreviewServerState>();
+            preview_srv.stop();
         }
     });
 }

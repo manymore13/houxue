@@ -95,6 +95,18 @@ export const tauriBackend: BackendAdapter = {
     await invoke("reveal_in_explorer", { path });
   },
 
+  async startPreviewServer(root, filePath) {
+    return invoke<string>("start_preview_server", { root, filePath });
+  },
+
+  async stopPreviewServer() {
+    await invoke("stop_preview_server");
+  },
+
+  async openExternalUrl(url) {
+    await invoke("open_external_url", { url });
+  },
+
   resolveAssetUrl(docPath, relSrc) {
     if (/^(https?:|data:|asset:|https?:\/\/asset\.localhost)/i.test(relSrc)) {
       return relSrc;
@@ -166,6 +178,10 @@ export const tauriBackend: BackendAdapter = {
 
   async gitCommitFiles(root, hash) {
     return invoke<CommitFileEntry[]>("git_commit_files", { root, hash });
+  },
+
+  async gitCommitBranches(root, hash) {
+    return invoke<string[]>("git_commit_branches", { root, hash });
   },
 
   async gitBranches(root) {
