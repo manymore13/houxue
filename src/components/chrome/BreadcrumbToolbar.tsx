@@ -249,7 +249,7 @@ export function BreadcrumbToolbar() {
             </button>
             <button
               type="button"
-              onClick={() => rootPath && void remoteOp(rootPath, "push")}
+              onClick={() => rootPath && useUiStore.getState().setGitPushModalOpen(true)}
               className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
               title="Push... (Ctrl+Shift+K)"
             >

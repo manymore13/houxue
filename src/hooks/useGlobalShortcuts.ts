@@ -112,6 +112,14 @@ export function useGlobalShortcuts() {
         return;
       }
 
+      if (hit("push")) {
+        if (useWorkspaceStore.getState().rootPath && useGitStore.getState().isRepo) {
+          e.preventDefault();
+          useUiStore.getState().setGitPushModalOpen(true);
+          return;
+        }
+      }
+
       if (hit("saveAll")) {
         e.preventDefault();
         await useEditorStore.getState().saveAllDirty();

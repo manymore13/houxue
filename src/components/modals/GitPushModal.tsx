@@ -1,0 +1,432 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  ChevronDown,
+  GitBranch,
+  RefreshCw,
+  Tag,
+  Upload,
+  X,
+} from "lucide-react";
+import { backend } from "../../services/backend";
+import type { CommitEntry, CommitFileEntry, GitPushPreview, GitPushTagMode } from "../../types/models";
+import { useGitStore } from "../../stores/gitStore";
+import { useUiStore } from "../../stores/uiStore";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
+
+const PUSH_TAGS_PREF_KEY = "houxue_git_push_tags_pref_v1";
+
+interface PushTagsPref {
+  enabled: boolean;
+  scope: "current" | "all";
+}
+
+function loadPushTagsPref(): PushTagsPref {
+  try {
+    const raw = localStorage.getItem(PUSH_TAGS_PREF_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PushTagsPref>;
+      return {
+        enabled: Boolean(parsed.enabled),
+        scope: parsed.scope === "all" ? "all" : "current",
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { enabled: false, scope: "current" };
+}
+
+function savePushTagsPref(pref: PushTagsPref) {
+  try {
+    localStorage.setItem(PUSH_TAGS_PREF_KEY, JSON.stringify(pref));
+  } catch {
+    // ignore
+  }
+}
+
+export function GitPushModal() {
+  const open = useUiStore((s) => s.gitPushModalOpen);
+  const setOpen = useUiStore((s) => s.setGitPushModalOpen);
+  const rootPath = useWorkspaceStore((s) => s.rootPath);
+  const pushWithOptions = useGitStore((s) => s.pushWithOptions);
+
+  const [preview, setPreview] = useState<GitPushPreview | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedCommit, setSelectedCommit] = useState<CommitEntry | null>(null);
+  const [commitFiles, setCommitFiles] = useState<CommitFileEntry[]>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
+
+  const [tagPref, setTagPref] = useState<PushTagsPref>(loadPushTagsPref);
+  const [pushing, setPushing] = useState(false);
+  const [splitMenuOpen, setSplitMenuOpen] = useState(false);
+  const splitMenuRef = useRef<HTMLDivElement>(null);
+
+  const loadCommitFiles = useCallback(
+    async (commit: CommitEntry | null) => {
+      if (!rootPath || !commit) {
+        setCommitFiles([]);
+        return;
+      }
+      setFilesLoading(true);
+      try {
+        const files = await backend.gitCommitFiles(rootPath, commit.hash);
+        setCommitFiles(files);
+      } catch {
+        setCommitFiles([]);
+      } finally {
+        setFilesLoading(false);
+      }
+    },
+    [rootPath],
+  );
+
+  const refreshPreview = useCallback(async () => {
+    if (!rootPath) return;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const data = await backend.gitPushPreview(rootPath);
+      setPreview(data);
+      const first = data.commits[0] ?? null;
+      setSelectedCommit(first);
+      if (first) {
+        void loadCommitFiles(first);
+      } else {
+        setCommitFiles([]);
+      }
+    } catch (err) {
+      setLoadError(String(err));
+      setPreview(null);
+      setSelectedCommit(null);
+      setCommitFiles([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [rootPath, loadCommitFiles]);
+
+  useEffect(() => {
+    if (open && rootPath) {
+      setSplitMenuOpen(false);
+      void refreshPreview();
+    }
+  }, [open, rootPath, refreshPreview]);
+
+  useEffect(() => {
+    if (!splitMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (splitMenuRef.current && !splitMenuRef.current.contains(e.target as Node)) {
+        setSplitMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [splitMenuOpen]);
+
+  if (!open || !rootPath) return null;
+
+  const updateTagPref = (next: PushTagsPref) => {
+    setTagPref(next);
+    savePushTagsPref(next);
+  };
+
+  const previewTags = preview
+    ? tagPref.scope === "all"
+      ? preview.allTags
+      : preview.currentBranchTags
+    : [];
+
+  const outgoingCount = preview?.commits.length ?? 0;
+  const hasAnythingToPush =
+    Boolean(preview?.hasRemote) &&
+    (outgoingCount > 0 || !preview?.hasUpstream || (tagPref.enabled && previewTags.length > 0));
+
+  const handlePush = async (force: boolean) => {
+    if (!preview?.hasRemote || pushing) return;
+    setSplitMenuOpen(false);
+    setPushing(true);
+    const mode: GitPushTagMode = tagPref.enabled ? tagPref.scope : "none";
+    const ok = await pushWithOptions(rootPath, mode, force);
+    setPushing(false);
+    if (ok) {
+      setOpen(false);
+    }
+  };
+
+  const repoName = rootPath.replace(/\\/g, "/").split("/").filter(Boolean).pop() || "Repository";
+
+  return (
+    <div
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !pushing) setOpen(false);
+      }}
+      className="fixed inset-0 z-50 bg-black/25 flex items-center justify-center p-4 select-none"
+    >
+      <div className="w-[760px] max-w-[94vw] h-[460px] max-h-[85vh] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl flex flex-col text-[12px] text-[#000000]">
+        {/* 标题栏 */}
+        <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <Upload size={13} className="text-[#389FD6]" strokeWidth={1.8} />
+            <span>Push Commits to {repoName}</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={loading || pushing}
+              onClick={() => void refreshPreview()}
+              className="w-5 h-5 flex items-center justify-center rounded-[2px] hover:bg-[#DFDFDF] text-[#595959]"
+              title="Refresh outgoing commits"
+            >
+              <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
+            </button>
+            <button
+              type="button"
+              disabled={pushing}
+              onClick={() => setOpen(false)}
+              className="w-5 h-5 flex items-center justify-center rounded-[2px] hover:bg-[#DFDFDF] text-[#595959]"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+
+        {/* 主体双栏 */}
+        <div className="flex-1 min-h-0 flex bg-white overflow-hidden">
+          {/* 左栏：分支映射 + 待推送 Commits + 待推送 Tags */}
+          <div className="w-[56%] min-w-[260px] border-r border-[#D1D1D1] flex flex-col min-h-0">
+            {/* 分支映射头 */}
+            <div className="px-2.5 py-2 bg-[#F7F7F7] border-b border-[#E0E0E0] shrink-0">
+              {loading && !preview ? (
+                <div className="text-[#6E6E6E]">Loading push preview...</div>
+              ) : loadError ? (
+                <div className="text-[#C7222D] truncate" title={loadError}>
+                  {loadError}
+                </div>
+              ) : preview ? (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <GitBranch size={13} className="text-[#4083C9] shrink-0" />
+                  <span className="font-semibold text-[#000000]">{preview.branch}</span>
+                  <ArrowRight size={12} className="text-[#6E6E6E] shrink-0" />
+                  {preview.hasRemote ? (
+                    <>
+                      <span className="font-mono text-[11.5px] text-[#0032A0]">
+                        {preview.remote}/{preview.remoteBranch}
+                      </span>
+                      {!preview.hasUpstream && (
+                        <span className="px-1 py-[0.5px] rounded-[2px] bg-[#E6F4EA] text-[#1E7E34] border border-[#A8D5B5] text-[10px]">
+                          new
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[#B45309]">
+                      <AlertTriangle size={12} />
+                      No remote configured
+                    </span>
+                  )}
+                  <span className="ml-auto text-[11px] text-[#6E6E6E]">
+                    {outgoingCount} {outgoingCount === 1 ? "commit" : "commits"}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+
+            {/* 待推送 Commits 列表 */}
+            <div className="flex-1 min-h-0 overflow-y-auto py-1">
+              {!loading && preview && preview.commits.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center px-4 text-center text-[#787878]">
+                  <p className="text-[12px]">No outgoing commits to push</p>
+                  <p className="text-[11px] mt-1">
+                    {tagPref.enabled && previewTags.length > 0
+                      ? `Will push ${previewTags.length} tag(s) to ${preview.remote || "remote"}.`
+                      : "Branch is up to date with remote. Check \"Push tags\" below if you want to push tags."}
+                  </p>
+                </div>
+              ) : (
+                preview?.commits.map((c) => {
+                  const active = selectedCommit?.hash === c.hash;
+                  return (
+                    <div
+                      key={c.hash}
+                      onClick={() => {
+                        setSelectedCommit(c);
+                        void loadCommitFiles(c);
+                      }}
+                      className={`idea-tree-row px-2.5 py-1 flex items-center gap-2 cursor-pointer text-[12px] ${
+                        active ? "selected" : "hover:bg-[#EDF5FC]"
+                      }`}
+                    >
+                      <span className="font-mono text-[11px] text-[#6E6E6E] shrink-0">
+                        {c.shortHash}
+                      </span>
+                      <span className="truncate flex-1">{c.message}</span>
+                      <span className="text-[11px] text-[#787878] shrink-0 max-w-[90px] truncate">
+                        {c.author}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* 待推送 Tags 预览区（仅在勾选 Push tags 时展示） */}
+            {tagPref.enabled && preview && (
+              <div className="border-t border-[#E0E0E0] bg-[#FAFAFA] px-2.5 py-2 shrink-0 max-h-[108px] overflow-y-auto">
+                <div className="flex items-center gap-1.5 text-[11px] text-[#595959] mb-1.5">
+                  <Tag size={11} className="text-[#92400E]" />
+                  <span>
+                    Tags to push ({tagPref.scope === "all" ? "All" : "Current Branch"} ·{" "}
+                    {previewTags.length}):
+                  </span>
+                </div>
+                {previewTags.length === 0 ? (
+                  <div className="text-[11px] text-[#787878]">
+                    No local tags {tagPref.scope === "current" ? "on current branch" : "found"}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1">
+                    {previewTags.map((t) => (
+                      <span
+                        key={t}
+                        className="px-1.5 py-[0.5px] rounded-[2px] bg-[#FEF3C7] text-[#92400E] border border-[#E7C675] font-mono text-[10.5px]"
+                      >
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 右栏：选中 Commit 的变更文件列表 */}
+          <div className="flex-1 min-w-0 flex flex-col min-h-0">
+            <div className="px-2.5 py-2 bg-[#F7F7F7] border-b border-[#E0E0E0] flex items-center justify-between shrink-0 text-[11.5px]">
+              <span className="font-medium text-[#333333] truncate">
+                {selectedCommit
+                  ? `Changed Files (${selectedCommit.shortHash})`
+                  : "Changed Files"}
+              </span>
+              {selectedCommit && (
+                <span className="text-[11px] text-[#6E6E6E] shrink-0">
+                  {commitFiles.length} {commitFiles.length === 1 ? "file" : "files"}
+                </span>
+              )}
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto py-1">
+              {!selectedCommit ? (
+                <div className="h-full flex items-center justify-center text-[#787878] text-[11.5px] px-4 text-center">
+                  Select a commit on the left to inspect its changed files
+                </div>
+              ) : filesLoading ? (
+                <div className="p-3 text-[#787878] text-[11.5px]">Loading changed files...</div>
+              ) : commitFiles.length === 0 ? (
+                <div className="p-3 text-[#787878] text-[11.5px]">No changed files</div>
+              ) : (
+                commitFiles.map((f) => (
+                  <div
+                    key={f.path}
+                    title={f.path}
+                    className="h-[22px] px-2.5 flex items-center gap-1.5 text-[12px] hover:bg-[#EDF5FC]"
+                  >
+                    <FileTypeIcon name={f.name} size={14} />
+                    <span className={`truncate ${gitStatusTextClass(f.status)}`}>{f.name}</span>
+                    {f.dir && (
+                      <span className="text-[11px] text-[#787878] truncate ml-1">{f.dir}</span>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* 底部控制栏（仿 IDEA Push Commits） */}
+        <div className="px-3 py-2 bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between gap-3 shrink-0">
+          {/* 左侧：Push tags 选项 */}
+          <div className="flex items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer text-[12px]">
+              <input
+                type="checkbox"
+                checked={tagPref.enabled}
+                onChange={(e) => updateTagPref({ ...tagPref, enabled: e.target.checked })}
+                className="accent-[#3672B8]"
+              />
+              <span>Push tags:</span>
+            </label>
+            <select
+              value={tagPref.scope}
+              disabled={!tagPref.enabled}
+              onChange={(e) =>
+                updateTagPref({
+                  ...tagPref,
+                  scope: e.target.value === "all" ? "all" : "current",
+                })
+              }
+              className="h-[22px] px-1.5 bg-white border border-[#C4C4C4] rounded-[2px] text-[11.5px] text-[#000000] disabled:opacity-50 focus:outline-none focus:border-[#4F9EE3]"
+            >
+              <option value="current">Current Branch</option>
+              <option value="all">All</option>
+            </select>
+          </div>
+
+          {/* 右侧：Cancel + Push / Force Push Split Button */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={pushing}
+              onClick={() => setOpen(false)}
+              className="px-3 py-1 idea-btn-default"
+            >
+              Cancel
+            </button>
+
+            <div ref={splitMenuRef} className="relative inline-flex">
+              <button
+                type="button"
+                disabled={pushing || loading || !hasAnythingToPush}
+                onClick={() => void handlePush(false)}
+                className="px-3 py-1 idea-btn-primary rounded-r-none disabled:opacity-50"
+              >
+                {pushing ? "Pushing..." : "Push"}
+              </button>
+              <button
+                type="button"
+                disabled={pushing || loading || !preview?.hasRemote}
+                onClick={() => setSplitMenuOpen((v) => !v)}
+                className="px-1.5 py-1 idea-btn-primary rounded-l-none border-l border-white/25 disabled:opacity-50 flex items-center"
+                title="More Push Actions"
+              >
+                <ChevronDown size={12} />
+              </button>
+
+              {splitMenuOpen && (
+                <div className="absolute right-0 bottom-full mb-1 w-[210px] bg-white border border-[#A0A0A0] shadow-lg py-1 z-20">
+                  <button
+                    type="button"
+                    onClick={() => void handlePush(false)}
+                    className="w-full px-3 py-1.5 text-left text-[12px] hover:bg-[#2675BF] hover:text-white flex items-center justify-between"
+                  >
+                    <span>Push</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handlePush(true)}
+                    className="w-full px-3 py-1.5 text-left text-[12px] hover:bg-[#2675BF] hover:text-white flex items-center justify-between"
+                  >
+                    <span>Force Push</span>
+                    <span className="text-[10px] opacity-75">--force-with-lease</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

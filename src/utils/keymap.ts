@@ -8,6 +8,7 @@ export type KeymapActionId =
   | "quickOpen"
   | "globalSearch"
   | "commit"
+  | "push"
   | "toggleProject"
   | "toggleOutline"
   | "toggleGit"
@@ -31,6 +32,7 @@ export const KEYMAP_ACTIONS: KeymapActionDef[] = [
   { id: "quickOpen", category: "Navigate", label: "Search Everywhere / Quick Open", defaultShortcut: "Ctrl+P" },
   { id: "globalSearch", category: "Navigate", label: "Find in Files...", defaultShortcut: "Ctrl+Shift+F" },
   { id: "commit", category: "Git", label: "Commit Changes", defaultShortcut: "Ctrl+K" },
+  { id: "push", category: "Git", label: "Push Commits...", defaultShortcut: "Ctrl+Shift+K" },
   { id: "toggleProject", category: "Tool Windows", label: "Project Tool Window", defaultShortcut: "Alt+1" },
   { id: "toggleOutline", category: "Tool Windows", label: "Structure / Outline", defaultShortcut: "Alt+2" },
   { id: "toggleGit", category: "Tool Windows", label: "Git Tool Window", defaultShortcut: "Alt+9" },

@@ -30,6 +30,9 @@ import { NewEntryModal } from "./components/modals/NewEntryModal";
 import { LocalHistoryModal } from "./components/modals/LocalHistoryModal";
 import { InvalidateCachesModal } from "./components/modals/InvalidateCachesModal";
 import { AboutModal } from "./components/modals/AboutModal";
+import { GitNewTagModal } from "./components/modals/GitNewTagModal";
+import { GitDeleteTagModal } from "./components/modals/GitDeleteTagModal";
+import { GitPushModal } from "./components/modals/GitPushModal";
 import { ToastContainer } from "./components/chrome/ToastContainer";
 import { ContextMenuHost } from "./components/common/ContextMenu";
 
@@ -128,9 +131,11 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     const init = async () => {
+      let loadSucceeded = false;
       try {
         const session = await backend.loadSession();
         if (!mounted) return;
+        loadSucceeded = true;
         if (session) {
           useUiStore.getState().applyLayoutFromSession(session);
           useWorkspaceStore.getState().setRecentWorkspaces(session.recentWorkspaces ?? []);
@@ -154,9 +159,9 @@ export default function App() {
           }
         }
       } catch {
-        // Fresh startup without prior session
+        // Do not mark hydrated on IPC/IO read failure, avoiding overwriting existing session.json with empty defaults
       } finally {
-        if (mounted) {
+        if (mounted && loadSucceeded) {
           sessionReadyRef.current = true;
           markSessionHydrated();
         }
@@ -421,6 +426,9 @@ export default function App() {
       <LocalHistoryModal />
       <InvalidateCachesModal />
       <AboutModal />
+      <GitNewTagModal />
+      <GitDeleteTagModal />
+      <GitPushModal />
       <ToastContainer />
       <ContextMenuHost />
     </div>

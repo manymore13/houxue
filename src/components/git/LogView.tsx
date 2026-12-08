@@ -12,11 +12,14 @@ import {
   FolderTree,
   GitBranch,
   RefreshCw,
+  Tag,
+  Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { backend } from "../../services/backend";
 import type { CommitFileEntry } from "../../types/models";
-import { openContextMenu } from "../../stores/contextMenuStore";
+import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -620,7 +623,74 @@ export function LogView() {
                     e.preventDefault();
                     e.stopPropagation();
                     if (rootPath) void selectCommit(rootPath, c);
+                    const commitTags = badges.filter((b) => b.kind === "tag").map((b) => b.label);
+                    const tagItems: ContextMenuItem[] = [
+                      {
+                        label: "New Tag...",
+                        icon: <Tag size={13} strokeWidth={1.6} />,
+                        disabled: !rootPath,
+                        onClick: () => {
+                          useUiStore.getState().setGitNewTagTarget({
+                            hash: c.hash,
+                            shortHash: c.shortHash,
+                            message: c.message,
+                          });
+                        },
+                      },
+                    ];
+                    if (commitTags.length === 1) {
+                      const t = commitTags[0];
+                      tagItems.push(
+                        {
+                          label: `Push Tag '${t}'`,
+                          icon: <Upload size={13} strokeWidth={1.6} />,
+                          disabled: !rootPath,
+                          onClick: () => {
+                            if (rootPath) void useGitStore.getState().pushTag(rootPath, t);
+                          },
+                        },
+                        {
+                          label: `Delete Tag '${t}'...`,
+                          icon: <Trash2 size={13} strokeWidth={1.6} />,
+                          danger: true,
+                          disabled: !rootPath,
+                          onClick: () => {
+                            useUiStore.getState().setGitDeleteTagName(t);
+                          },
+                        },
+                      );
+                    } else if (commitTags.length > 1) {
+                      tagItems.push(
+                        {
+                          label: "Push Tag",
+                          icon: <Upload size={13} strokeWidth={1.6} />,
+                          disabled: !rootPath,
+                          children: commitTags.map((t) => ({
+                            label: t,
+                            onClick: () => {
+                              if (rootPath) void useGitStore.getState().pushTag(rootPath, t);
+                            },
+                          })),
+                        },
+                        {
+                          label: "Delete Tag",
+                          icon: <Trash2 size={13} strokeWidth={1.6} />,
+                          danger: true,
+                          disabled: !rootPath,
+                          children: commitTags.map((t) => ({
+                            label: `${t}...`,
+                            danger: true,
+                            onClick: () => {
+                              useUiStore.getState().setGitDeleteTagName(t);
+                            },
+                          })),
+                        },
+                      );
+                    }
+
                     openContextMenu(e.clientX, e.clientY, [
+                      ...tagItems,
+                      { divider: true },
                       {
                         label: "Copy Revision Hash",
                         icon: <Copy size={13} strokeWidth={1.6} />,

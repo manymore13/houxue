@@ -9,6 +9,8 @@ import {
   GitBranch,
   Star,
   Tag,
+  Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import type { BranchInfo } from "../../types/models";
@@ -365,6 +367,14 @@ export function LogBranchTree({ width }: { width: number }) {
                             icon: <Filter size={13} strokeWidth={1.6} />,
                             onClick: () => handleSelectRef(tag),
                           },
+                          {
+                            label: `Push Tag '${tag}'`,
+                            icon: <Upload size={13} strokeWidth={1.6} />,
+                            disabled: !rootPath,
+                            onClick: () => {
+                              if (rootPath) void useGitStore.getState().pushTag(rootPath, tag);
+                            },
+                          },
                           { divider: true },
                           {
                             label: "Copy Tag Name",
@@ -372,6 +382,16 @@ export function LogBranchTree({ width }: { width: number }) {
                             onClick: () => {
                               void navigator.clipboard?.writeText(tag);
                               useUiStore.getState().setStatusMessage(`Copied tag: ${tag}`);
+                            },
+                          },
+                          { divider: true },
+                          {
+                            label: "Delete Tag...",
+                            icon: <Trash2 size={13} strokeWidth={1.6} />,
+                            danger: true,
+                            disabled: !rootPath,
+                            onClick: () => {
+                              useUiStore.getState().setGitDeleteTagName(tag);
                             },
                           },
                         ]);

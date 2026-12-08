@@ -713,9 +713,28 @@ export function TitleMenuBar() {
       },
       {
         label: "Push...",
+        shortcut: sc("push"),
         disabled: !rootPath,
         onClick: () => {
-          if (rootPath) void remoteOp(rootPath, "push");
+          if (rootPath) useUiStore.getState().setGitPushModalOpen(true);
+        },
+      },
+      { label: "", divider: true },
+      {
+        label: "New Tag...",
+        disabled: !rootPath,
+        onClick: () => {
+          if (!rootPath) return;
+          const headCommit = useGitStore.getState().commits[0];
+          useUiStore.getState().setGitNewTagTarget(
+            headCommit
+              ? {
+                  hash: headCommit.hash,
+                  shortHash: headCommit.shortHash,
+                  message: headCommit.message,
+                }
+              : { shortHash: "HEAD" },
+          );
         },
       },
       { label: "", divider: true },
