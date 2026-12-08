@@ -1,6 +1,8 @@
 <p align="center">
-  <img src="docs/assets/houxue-banner.svg" alt="Houxue (厚雪)" width="100%" />
+  <img src="docs/assets/houxue-icon-1024.png" alt="Houxue (厚雪)" width="128" height="128" />
 </p>
+
+<h1 align="center">Houxue · 厚雪</h1>
 
 <p align="center">
   <strong>A lightweight, native desktop workbench for Markdown, Code, Git &amp; Terminal — inspired by IntelliJ Classic UI.</strong>

@@ -7,7 +7,7 @@ Houxue source code is licensed under the [Apache License 2.0](./LICENSE). Under 
 The following marks belong exclusively to the Houxue project (`manymore13/houxue`):
 
 - The names **"Houxue"** and **"厚雪"**
-- The Houxue geometric snowflake emblem, application icons (`src-tauri/icons/*`, `public/houxue-logo.svg`, `docs/assets/houxue-*`)
+- The Houxue mascot, logos, and official application icons (`src-tauri/icons/*`, `public/houxue-logo.png`, `docs/assets/houxue-*`)
 - Official store identities and listings (including Microsoft Store, Mac App Store, Winget, Scoop, and Homebrew official packages)
 
 ## What You May Do

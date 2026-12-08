@@ -2,56 +2,18 @@ import type { SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
-/** Houxue (厚雪) geometric snowflake × Git-node emblem */
-export function HouxueLogoIcon({ size = 16, ...props }: IconProps) {
+/** Houxue (厚雪) mascot app logo */
+export function HouxueLogoIcon({ size = 16, className = "" }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" {...props}>
-      <defs>
-        <linearGradient id="hx-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#162847" />
-          <stop offset="55%" stopColor="#0D192E" />
-          <stop offset="100%" stopColor="#070E1B" />
-        </linearGradient>
-        <linearGradient id="hx-crystal" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="50%" stopColor="#BAE6FD" />
-          <stop offset="100%" stopColor="#38BDF8" />
-        </linearGradient>
-        <linearGradient id="hx-accent" x1="32" y1="14" x2="32" y2="50" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#E0F2FE" />
-          <stop offset="100%" stopColor="#0EA5E9" />
-        </linearGradient>
-      </defs>
-      {/* Rounded deep-space badge */}
-      <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#hx-bg)" stroke="#38BDF8" strokeOpacity="0.32" strokeWidth="1.5" />
-      {/* Subtle layered hexagonal snow aura */}
-      <polygon
-        points="32,12 49.3,22 49.3,42 32,52 14.7,42 14.7,22"
-        fill="#38BDF8"
-        fillOpacity="0.08"
-        stroke="url(#hx-accent)"
-        strokeOpacity="0.38"
-        strokeWidth="1.5"
-      />
-      {/* 3 crisp crystalline axes (snowflake + Git branch paths) */}
-      <g stroke="url(#hx-crystal)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
-        <line x1="32" y1="13" x2="32" y2="51" />
-        <line x1="15.5" y1="22.5" x2="48.5" y2="41.5" />
-        <line x1="48.5" y1="22.5" x2="15.5" y2="41.5" />
-        {/* Crystalline chevrons on vertical & diagonal branches */}
-        <polyline points="27.5,18.5 32,22.5 36.5,18.5" strokeWidth="2.4" />
-        <polyline points="27.5,45.5 32,41.5 36.5,45.5" strokeWidth="2.4" />
-      </g>
-      {/* 6 Git-node crystal tips */}
-      <circle cx="32" cy="13" r="3" fill="#FFFFFF" />
-      <circle cx="32" cy="51" r="3" fill="#7DD3FC" />
-      <circle cx="15.5" cy="22.5" r="2.8" fill="#E0F2FE" />
-      <circle cx="48.5" cy="22.5" r="2.8" fill="#E0F2FE" />
-      <circle cx="15.5" cy="41.5" r="2.8" fill="#38BDF8" />
-      <circle cx="48.5" cy="41.5" r="2.8" fill="#38BDF8" />
-      {/* Core crystal diamond */}
-      <polygon points="32,25.5 37.6,32 32,38.5 26.4,32" fill="#0D192E" stroke="#FFFFFF" strokeWidth="2.4" />
-    </svg>
+    <img
+      src="/houxue-logo.png"
+      width={size}
+      height={size}
+      alt="Houxue"
+      draggable={false}
+      style={{ width: size, height: size }}
+      className={`rounded-[3px] object-cover select-none shrink-0 ${className}`}
+    />
   );
 }
 
