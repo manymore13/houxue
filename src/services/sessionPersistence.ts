@@ -20,6 +20,7 @@ export function buildSessionSnapshot(): SessionState {
     bottomOpen: ui.bottomOpen,
     bottomTab: ui.bottomTab,
     markdownMode: ui.markdownMode,
+    htmlPreviewMode: ui.htmlPreviewMode,
     previewCentered: ui.previewCentered,
     theme: ui.theme,
     uiFontFamily: ui.uiFontFamily,
@@ -39,6 +40,23 @@ export function buildSessionSnapshot(): SessionState {
   };
 }
 
-export async function persistSessionNow(): Promise<void> {
+let sessionHydrated = Boolean(import.meta.hot?.data?.sessionHydrated);
+
+export function markSessionHydrated(): void {
+  sessionHydrated = true;
+}
+
+export function isSessionHydrated(): boolean {
+  return sessionHydrated;
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose((data) => {
+    data.sessionHydrated = sessionHydrated;
+  });
+}
+
+export async function persistSessionNow(opts?: { force?: boolean }): Promise<void> {
+  if (!sessionHydrated && !opts?.force) return;
   await backend.saveSession(buildSessionSnapshot());
 }

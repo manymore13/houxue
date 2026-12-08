@@ -289,7 +289,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             : t,
         ),
       }));
-      useUiStore.getState().setStatusMessage(`Autosaved · ${savedAt}`);
+      const ui = useUiStore.getState();
+      ui.setStatusMessage(`Autosaved · ${savedAt}`);
+      if (!ui.powerSaveMode) {
+        ui.bumpHtmlPreviewVersion();
+      }
     } catch (err) {
       useUiStore.getState().pushToast("error", `Save failed (${tab.name}): ${String(err)}`);
     }
@@ -513,3 +517,21 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   clearTabs: () => set({ tabs: [], activeTabPath: null, lruOrder: [] }),
 }));
+
+if (import.meta.hot) {
+  const prev = import.meta.hot.data?.editorSnapshot as
+    | Pick<EditorState, "tabs" | "activeTabPath" | "recentFiles" | "lruOrder">
+    | undefined;
+  if (prev) {
+    useEditorStore.setState(prev);
+  }
+  import.meta.hot.dispose((data) => {
+    const s = useEditorStore.getState();
+    data.editorSnapshot = {
+      tabs: s.tabs,
+      activeTabPath: s.activeTabPath,
+      recentFiles: s.recentFiles,
+      lruOrder: s.lruOrder,
+    };
+  });
+}

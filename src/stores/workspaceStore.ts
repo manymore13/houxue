@@ -14,7 +14,7 @@ interface WorkspaceState {
   loadingDirs: Record<string, boolean>;
   treeVersion: number;
 
-  openWorkspace: (path: string) => Promise<void>;
+  openWorkspace: (path: string, opts?: { skipPersist?: boolean }) => Promise<void>;
   closeWorkspace: () => Promise<void>;
   setRecentWorkspaces: (list: string[]) => void;
   clearRecentWorkspaces: () => void;
@@ -45,7 +45,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   loadingDirs: {},
   treeVersion: 0,
 
-  openWorkspace: async (path) => {
+  openWorkspace: async (path, opts) => {
     const cleanRoot = path.replace(/[\\/]+$/, "");
     const name = extractBaseName(cleanRoot);
     const prevRecent = get().recentWorkspaces.filter(
@@ -63,13 +63,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     });
 
     try {
+      await backend.stopPreviewServer();
+    } catch {
+      // ignore
+    }
+
+    try {
       await backend.watchWorkspace(cleanRoot);
       const children = await backend.readDir(cleanRoot, cleanRoot);
       set((s) => ({
         dirChildren: { ...s.dirChildren, [cleanRoot]: children },
         treeVersion: s.treeVersion + 1,
       }));
-      void persistSessionNow();
+      if (!opts?.skipPersist) {
+        void persistSessionNow();
+      }
     } catch (err) {
       useUiStore.getState().pushToast("error", `Failed to open folder: ${String(err)}`);
     }
@@ -78,6 +86,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   closeWorkspace: async () => {
     try {
       await backend.unwatchWorkspace();
+    } catch {
+      // ignore
+    }
+    try {
+      await backend.stopPreviewServer();
     } catch {
       // ignore
     }
@@ -231,3 +244,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ selectedPath: normTarget });
   },
 }));
+
+if (import.meta.hot) {
+  const prev = import.meta.hot.data?.workspaceSnapshot as
+    | Pick<
+        WorkspaceState,
+        "rootPath" | "projectName" | "recentWorkspaces" | "expandedDirs" | "dirChildren" | "selectedPath"
+      >
+    | undefined;
+  if (prev) {
+    useWorkspaceStore.setState(prev);
+  }
+  import.meta.hot.dispose((data) => {
+    const s = useWorkspaceStore.getState();
+    data.workspaceSnapshot = {
+      rootPath: s.rootPath,
+      projectName: s.projectName,
+      recentWorkspaces: s.recentWorkspaces,
+      expandedDirs: s.expandedDirs,
+      dirChildren: s.dirChildren,
+      selectedPath: s.selectedPath,
+    };
+  });
+}
