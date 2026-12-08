@@ -76,6 +76,10 @@ fn session_file_path() -> Result<PathBuf, String> {
     Ok(base.join("com.houxue.app").join("session.json"))
 }
 
+fn legacy_session_file_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|base| base.join("com.ider.app").join("session.json"))
+}
+
 pub fn load_session_from_path(path: &Path) -> Result<Option<SessionState>, String> {
     if !path.exists() {
         return Ok(None);
@@ -105,7 +109,16 @@ pub fn save_session_to_path(path: &Path, state: &SessionState) -> Result<(), Str
 #[tauri::command]
 pub fn load_session() -> Result<Option<SessionState>, String> {
     let path = session_file_path()?;
-    load_session_from_path(&path)
+    if path.exists() {
+        return load_session_from_path(&path);
+    }
+    if let Some(legacy_path) = legacy_session_file_path() {
+        if let Ok(Some(state)) = load_session_from_path(&legacy_path) {
+            let _ = save_session_to_path(&path, &state);
+            return Ok(Some(state));
+        }
+    }
+    Ok(None)
 }
 
 #[tauri::command]
