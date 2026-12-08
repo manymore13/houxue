@@ -39,10 +39,28 @@ export function LocalChangesView() {
   const [unversionedOpen, setUnversionedOpen] = useState(true);
   const [commitMessage, setCommitMessage] = useState("");
   const [amend, setAmend] = useState(false);
-  const [leftWidth, setLeftWidth] = useState(340);
+  const [leftWidth, setLeftWidth] = useState(() => {
+    try {
+      const raw = localStorage.getItem("ider_git_changes_left_width_v1");
+      const n = raw ? Number(raw) : NaN;
+      if (!Number.isNaN(n) && n >= 180) return n;
+    } catch {
+      // ignore
+    }
+    return 340;
+  });
   const [draggingSplit, setDraggingSplit] = useState(false);
   const [confirmRollback, setConfirmRollback] = useState<GitFileEntry | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const msgInputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("ider_git_changes_left_width_v1", String(leftWidth));
+    } catch {
+      // ignore
+    }
+  }, [leftWidth]);
 
   useEffect(() => {
     const onEscape = () => setConfirmRollback(null);
@@ -93,8 +111,9 @@ export function LocalChangesView() {
     const startX = e.clientX;
     const startW = leftWidth;
     const onMove = (ev: MouseEvent) => {
-      const maxW = Math.min(560, Math.max(260, Math.floor(window.innerWidth * 0.55)));
-      setLeftWidth(Math.min(maxW, Math.max(220, startW + (ev.clientX - startX))));
+      const totalWidth = containerRef.current?.clientWidth || window.innerWidth;
+      const maxW = Math.max(260, totalWidth - 220);
+      setLeftWidth(Math.round(Math.min(maxW, Math.max(180, startW + (ev.clientX - startX)))));
     };
     const onUp = () => {
       setDraggingSplit(false);
@@ -181,7 +200,7 @@ export function LocalChangesView() {
   };
 
   return (
-    <div className="h-full flex min-h-0 overflow-hidden bg-[#F2F2F2]">
+    <div ref={containerRef} className="h-full flex min-h-0 overflow-hidden bg-[#F2F2F2]">
       {/* 最左侧竖排经典 IntelliJ 工具条 */}
       <div className="w-[26px] border-r border-[#D1D1D1] flex flex-col items-center py-1 gap-1 shrink-0 bg-[#F2F2F2]">
         <button
@@ -249,7 +268,7 @@ export function LocalChangesView() {
       <div
         style={{ width: `${leftWidth}px` }}
         tabIndex={0}
-        className="idea-tree flex flex-col min-w-[240px] shrink-0 bg-[#FFFFFF] border-r border-[#D1D1D1] focus:outline-none"
+        className="idea-tree flex flex-col min-w-[180px] shrink-0 bg-[#FFFFFF] focus:outline-none overflow-hidden"
       >
         <div className="flex-1 min-h-0 overflow-y-auto py-0.5 select-none">
           {/* Staged Changes */}

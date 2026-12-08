@@ -99,8 +99,6 @@ export default function App() {
           useWorkspaceStore.getState().setRecentWorkspaces(session.recentWorkspaces ?? []);
           if (session.lastWorkspace) {
             await useWorkspaceStore.getState().openWorkspace(session.lastWorkspace);
-            await useGitStore.getState().refreshStatus(session.lastWorkspace);
-            await useGitStore.getState().loadLog(session.lastWorkspace, true);
             for (const p of session.openTabs ?? []) {
               try {
                 await useEditorStore.getState().openFile(p, session.lastWorkspace);
@@ -124,6 +122,11 @@ export default function App() {
       mounted = false;
     };
   }, []);
+
+  // Always reset & reload Git state whenever workspace rootPath changes
+  useEffect(() => {
+    void useGitStore.getState().syncWorkspace(rootPath);
+  }, [rootPath]);
 
   // Debounced session persistence
   useEffect(() => {
@@ -177,7 +180,11 @@ export default function App() {
     void backend
       .onGitDirty(() => {
         const root = useWorkspaceStore.getState().rootPath;
-        if (root) void useGitStore.getState().refreshStatus(root);
+        if (root) {
+          void useGitStore.getState().refreshStatus(root);
+          void useGitStore.getState().refreshBranches(root);
+          void useGitStore.getState().refreshTags(root);
+        }
       })
       .then((fn) => {
         unlistenGit = fn;

@@ -298,13 +298,12 @@ pub fn read_file(path: String) -> Result<FileContentPayload, String> {
     })
 }
 
-#[tauri::command]
-pub fn write_file(
-    path: String,
-    content: String,
-    guard: tauri::State<'_, SelfWriteGuard>,
+pub fn write_file_inner(
+    path: &str,
+    content: &str,
+    guard: &SelfWriteGuard,
 ) -> Result<(), String> {
-    let file_path = PathBuf::from(&path);
+    let file_path = PathBuf::from(path);
     if let Some(parent) = file_path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
     }
@@ -315,12 +314,20 @@ pub fn write_file(
 }
 
 #[tauri::command]
-pub fn save_pasted_image(
-    doc_path: String,
-    base64_png: String,
+pub fn write_file(
+    path: String,
+    content: String,
     guard: tauri::State<'_, SelfWriteGuard>,
+) -> Result<(), String> {
+    write_file_inner(&path, &content, guard.inner())
+}
+
+pub fn save_pasted_image_inner(
+    doc_path: &str,
+    base64_png: &str,
+    guard: &SelfWriteGuard,
 ) -> Result<String, String> {
-    let doc = PathBuf::from(&doc_path);
+    let doc = PathBuf::from(doc_path);
     let parent = doc.parent().ok_or("无效的文档路径")?;
     let assets_dir = parent.join("assets");
     fs::create_dir_all(&assets_dir).map_err(|e| format!("创建 assets 目录失败: {e}"))?;
@@ -360,7 +367,7 @@ pub fn save_pasted_image(
     let b64_clean = base64_png
         .split_once(',')
         .map(|(_, data)| data)
-        .unwrap_or(&base64_png);
+        .unwrap_or(base64_png);
     let decoded = STANDARD
         .decode(b64_clean.trim())
         .map_err(|e| format!("解码图片数据失败: {e}"))?;
@@ -371,7 +378,16 @@ pub fn save_pasted_image(
     Ok(format!("assets/{filename}"))
 }
 
-pub(crate) fn create_entry_inner(
+#[tauri::command]
+pub fn save_pasted_image(
+    doc_path: String,
+    base64_png: String,
+    guard: tauri::State<'_, SelfWriteGuard>,
+) -> Result<String, String> {
+    save_pasted_image_inner(&doc_path, &base64_png, guard.inner())
+}
+
+pub fn create_entry_inner(
     parent_dir: &str,
     name: &str,
     is_dir: bool,

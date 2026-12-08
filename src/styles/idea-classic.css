@@ -122,14 +122,14 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   color: inherit !important;
 }
 
-/* 经典 1px 硬朗分割线，150ms 悬停延迟防闪烁，拖拽时立即高亮为 #4083C9 */
+/* 经典 1px 硬朗分割线（5px 热区易拖拽），150ms 悬停延迟防闪烁，拖拽时立即高亮为 #4083C9 */
 .ider-splitter-v {
-  width: 3px;
+  width: 5px;
   cursor: col-resize;
   background-color: transparent;
   position: relative;
   flex-shrink: 0;
-  margin: 0 -1px;
+  margin: 0 -2px;
   z-index: 10;
 }
 .ider-splitter-v::after {
@@ -137,28 +137,30 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 1px;
+  left: 2px;
   width: 1px;
   background-color: var(--border-subtle);
   transition: background-color 100ms ease 150ms, width 100ms ease 150ms;
 }
 .ider-splitter-v:hover::after {
+  left: 1.5px;
   width: 2px;
   background-color: var(--accent-blue);
 }
 .ider-splitter-v.dragging::after {
+  left: 1.5px;
   width: 2px;
   background-color: var(--accent-blue);
   transition-delay: 0ms;
 }
 
 .ider-splitter-h {
-  height: 3px;
+  height: 5px;
   cursor: row-resize;
   background-color: transparent;
   position: relative;
   flex-shrink: 0;
-  margin: -1px 0;
+  margin: -2px 0;
   z-index: 10;
 }
 .ider-splitter-h::after {
@@ -166,16 +168,18 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
   position: absolute;
   left: 0;
   right: 0;
-  top: 1px;
+  top: 2px;
   height: 1px;
   background-color: var(--border-subtle);
   transition: background-color 100ms ease 150ms, height 100ms ease 150ms;
 }
 .ider-splitter-h:hover::after {
+  top: 1.5px;
   height: 2px;
   background-color: var(--accent-blue);
 }
 .ider-splitter-h.dragging::after {
+  top: 1.5px;
   height: 2px;
   background-color: var(--accent-blue);
   transition-delay: 0ms;

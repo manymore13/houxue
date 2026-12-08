@@ -91,6 +91,171 @@ impl PtyManager {
             terminate_session(session);
         }
     }
+
+    pub fn pid(&self, pty_id: &str) -> Option<u32> {
+        self.sessions
+            .lock()
+            .ok()
+            .and_then(|map| map.get(pty_id).and_then(|s| s.child.process_id()))
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.sessions.lock().map(|map| map.len()).unwrap_or(0)
+    }
+
+    pub fn spawn_with_callbacks<FOut, FExit>(
+        &self,
+        shell: &str,
+        cwd: &str,
+        cols: u16,
+        rows: u16,
+        on_output: FOut,
+        on_exit: FExit,
+    ) -> Result<String, String>
+    where
+        FOut: Fn(&str, String) + Send + 'static,
+        FExit: Fn(&str, i32) + Send + 'static,
+    {
+        let pty_system = native_pty_system();
+        let pair = pty_system
+            .openpty(PtySize {
+                rows: rows.max(4),
+                cols: cols.max(10),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| format!("无法打开 PTY: {e}"))?;
+
+        let program = if shell == "cmd" {
+            "cmd.exe"
+        } else {
+            "powershell.exe"
+        };
+        let mut cmd = CommandBuilder::new(program);
+        if program == "powershell.exe" {
+            cmd.arg("-NoLogo");
+        }
+        if !cwd.trim().is_empty() && Path::new(cwd).is_dir() {
+            cmd.cwd(cwd);
+        }
+
+        let mut child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|e| format!("启动终端失败 ({program}): {e}"))?;
+        drop(pair.slave);
+
+        let mut reader = match pair.master.try_clone_reader() {
+            Ok(r) => r,
+            Err(e) => {
+                kill_process_tree(child.process_id());
+                let _ = child.kill();
+                return Err(format!("克隆 PTY reader 失败: {e}"));
+            }
+        };
+        let writer = match pair.master.take_writer() {
+            Ok(w) => w,
+            Err(e) => {
+                kill_process_tree(child.process_id());
+                let _ = child.kill();
+                return Err(format!("获取 PTY writer 失败: {e}"));
+            }
+        };
+
+        let id = Uuid::new_v4().to_string();
+        {
+            let mut map = self.sessions.lock().map_err(|_| "PTY 锁异常")?;
+            map.insert(
+                id.clone(),
+                PtySession {
+                    master: pair.master,
+                    writer,
+                    child,
+                },
+            );
+        }
+
+        let pty_id = id.clone();
+        let sessions_arc = self.sessions.clone();
+
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            let mut pending = Vec::new();
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let chunk = decode_utf8_stream(&mut pending, &buf[..n]);
+                        if !chunk.is_empty() {
+                            on_output(&pty_id, chunk);
+                        }
+                    }
+                }
+            }
+            if !pending.is_empty() {
+                let tail = String::from_utf8_lossy(&pending).to_string();
+                on_output(&pty_id, tail);
+            }
+
+            let removed = sessions_arc
+                .lock()
+                .ok()
+                .and_then(|mut map| map.remove(&pty_id));
+            let exit_code = if let Some(mut session) = removed {
+                session
+                    .child
+                    .try_wait()
+                    .ok()
+                    .flatten()
+                    .map(|s| s.exit_code() as i32)
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+            on_exit(&pty_id, exit_code);
+        });
+
+        Ok(id)
+    }
+
+    pub fn write(&self, pty_id: &str, data: &str) -> Result<(), String> {
+        let mut map = self.sessions.lock().map_err(|_| "PTY 锁异常")?;
+        if let Some(session) = map.get_mut(pty_id) {
+            session
+                .writer
+                .write_all(data.as_bytes())
+                .map_err(|e| format!("写入终端失败: {e}"))?;
+            let _ = session.writer.flush();
+        }
+        Ok(())
+    }
+
+    pub fn resize(&self, pty_id: &str, cols: u16, rows: u16) -> Result<(), String> {
+        let map = self.sessions.lock().map_err(|_| "PTY 锁异常")?;
+        if let Some(session) = map.get(pty_id) {
+            session
+                .master
+                .resize(PtySize {
+                    rows: rows.max(4),
+                    cols: cols.max(10),
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })
+                .map_err(|e| format!("调整终端尺寸失败: {e}"))?;
+        }
+        Ok(())
+    }
+
+    pub fn kill(&self, pty_id: &str) -> Result<(), String> {
+        let removed = {
+            let mut map = self.sessions.lock().map_err(|_| "PTY 锁异常")?;
+            map.remove(pty_id)
+        };
+        if let Some(session) = removed {
+            terminate_session(session);
+        }
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -102,107 +267,21 @@ pub fn pty_spawn(
     app: AppHandle,
     manager: tauri::State<'_, PtyManager>,
 ) -> Result<String, String> {
-    let pty_system = native_pty_system();
-    let pair = pty_system
-        .openpty(PtySize {
-            rows: rows.max(4),
-            cols: cols.max(10),
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .map_err(|e| format!("无法打开 PTY: {e}"))?;
+    let app_out = app.clone();
+    let app_exit = app.clone();
 
-    let program = if shell == "cmd" {
-        "cmd.exe"
-    } else {
-        "powershell.exe"
-    };
-    let mut cmd = CommandBuilder::new(program);
-    if program == "powershell.exe" {
-        cmd.arg("-NoLogo");
-    }
-    if !cwd.trim().is_empty() && Path::new(&cwd).is_dir() {
-        cmd.cwd(&cwd);
-    }
-
-    let mut child = pair
-        .slave
-        .spawn_command(cmd)
-        .map_err(|e| format!("启动终端失败 ({program}): {e}"))?;
-    drop(pair.slave);
-
-    let mut reader = match pair.master.try_clone_reader() {
-        Ok(r) => r,
-        Err(e) => {
-            kill_process_tree(child.process_id());
-            let _ = child.kill();
-            return Err(format!("克隆 PTY reader 失败: {e}"));
-        }
-    };
-    let writer = match pair.master.take_writer() {
-        Ok(w) => w,
-        Err(e) => {
-            kill_process_tree(child.process_id());
-            let _ = child.kill();
-            return Err(format!("获取 PTY writer 失败: {e}"));
-        }
-    };
-
-    let id = Uuid::new_v4().to_string();
-    {
-        let mut map = manager.sessions.lock().map_err(|_| "PTY 锁异常")?;
-        map.insert(
-            id.clone(),
-            PtySession {
-                master: pair.master,
-                writer,
-                child,
-            },
-        );
-    }
-
-    let app_handle = app.clone();
-    let pty_id = id.clone();
-    let sessions_arc = manager.sessions.clone();
-
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 4096];
-        let mut pending = Vec::new();
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    let chunk = decode_utf8_stream(&mut pending, &buf[..n]);
-                    if !chunk.is_empty() {
-                        let _ = app_handle.emit(&format!("pty:output:{pty_id}"), chunk);
-                    }
-                }
-            }
-        }
-        if !pending.is_empty() {
-            let tail = String::from_utf8_lossy(&pending).to_string();
-            let _ = app_handle.emit(&format!("pty:output:{pty_id}"), tail);
-        }
-
-        let removed = sessions_arc
-            .lock()
-            .ok()
-            .and_then(|mut map| map.remove(&pty_id));
-        let exit_code = if let Some(mut session) = removed {
-            session
-                .child
-                .try_wait()
-                .ok()
-                .flatten()
-                .map(|s| s.exit_code() as i32)
-                .unwrap_or(0)
-        } else {
-            0
-        };
-        let _ = app_handle.emit(&format!("pty:exit:{pty_id}"), exit_code);
-    });
-
-    Ok(id)
+    manager.spawn_with_callbacks(
+        &shell,
+        &cwd,
+        cols,
+        rows,
+        move |pty_id, chunk| {
+            let _ = app_out.emit(&format!("pty:output:{pty_id}"), chunk);
+        },
+        move |pty_id, exit_code| {
+            let _ = app_exit.emit(&format!("pty:exit:{pty_id}"), exit_code);
+        },
+    )
 }
 
 #[tauri::command]
@@ -211,15 +290,7 @@ pub fn pty_write(
     data: String,
     manager: tauri::State<'_, PtyManager>,
 ) -> Result<(), String> {
-    let mut map = manager.sessions.lock().map_err(|_| "PTY 锁异常")?;
-    if let Some(session) = map.get_mut(&pty_id) {
-        session
-            .writer
-            .write_all(data.as_bytes())
-            .map_err(|e| format!("写入终端失败: {e}"))?;
-        let _ = session.writer.flush();
-    }
-    Ok(())
+    manager.write(&pty_id, &data)
 }
 
 #[tauri::command]
@@ -229,31 +300,12 @@ pub fn pty_resize(
     rows: u16,
     manager: tauri::State<'_, PtyManager>,
 ) -> Result<(), String> {
-    let map = manager.sessions.lock().map_err(|_| "PTY 锁异常")?;
-    if let Some(session) = map.get(&pty_id) {
-        session
-            .master
-            .resize(PtySize {
-                rows: rows.max(4),
-                cols: cols.max(10),
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .map_err(|e| format!("调整终端尺寸失败: {e}"))?;
-    }
-    Ok(())
+    manager.resize(&pty_id, cols, rows)
 }
 
 #[tauri::command]
 pub fn pty_kill(pty_id: String, manager: tauri::State<'_, PtyManager>) -> Result<(), String> {
-    let removed = {
-        let mut map = manager.sessions.lock().map_err(|_| "PTY 锁异常")?;
-        map.remove(&pty_id)
-    };
-    if let Some(session) = removed {
-        terminate_session(session);
-    }
-    Ok(())
+    manager.kill(&pty_id)
 }
 
 #[cfg(test)]

@@ -203,12 +203,22 @@ const binaryImages = new Map<string, { url: string; size: number; w: number; h: 
   ],
 ]);
 
-let currentBranch = "main";
+let currentBranch = "dev";
 const branches: BranchInfo[] = [
-  { name: "main", current: true, remote: false },
-  { name: "feat/classic-ui", current: false, remote: false },
-  { name: "docs/wechat-draft", current: false, remote: false },
-  { name: "origin/main", current: false, remote: true },
+  { name: "dev", current: true, remote: false, ahead: 1, behind: 0 },
+  { name: "main", current: false, remote: false, ahead: 1, behind: 0 },
+  { name: "backup/v1-archive", current: false, remote: false, ahead: 0, behind: 0 },
+  { name: "feat/classic-ui", current: false, remote: false, ahead: 0, behind: 0 },
+  { name: "feat/log-branches", current: false, remote: false, ahead: 0, behind: 0 },
+  { name: "origin/main", current: false, remote: true, ahead: 0, behind: 0 },
+  { name: "origin/dev", current: false, remote: true, ahead: 0, behind: 0 },
+];
+const tags: string[] = [
+  "cms-auto-register-2026-11-03",
+  "cms-backup-2026-11-02",
+  "cms-clean-mini-2026-11-02",
+  "cms-codemirror-2026-11-01",
+  "cms-docs-2026-11-01",
 ];
 
 let gitEntries: GitFileEntry[] = [
@@ -614,14 +624,20 @@ export const mockBackend: BackendAdapter = {
     return commitLog[0]?.message ?? "";
   },
 
-  async gitLog(_root, skip, limit, filter) {
-    const filtered = filter
-      ? commitLog.filter(
-          (c) =>
-            c.message.toLowerCase().includes(filter.toLowerCase()) ||
-            c.author.toLowerCase().includes(filter.toLowerCase()),
-        )
-      : commitLog;
+  async gitLog(_root, skip, limit, filter, branch) {
+    let filtered = commitLog;
+    if (branch && branch !== "HEAD") {
+      const byBranch = filtered.filter((c) => c.refs?.includes(branch));
+      if (byBranch.length > 0) filtered = byBranch;
+    }
+    if (filter) {
+      filtered = filtered.filter(
+        (c) =>
+          c.message.toLowerCase().includes(filter.toLowerCase()) ||
+          c.author.toLowerCase().includes(filter.toLowerCase()) ||
+          c.shortHash.toLowerCase().includes(filter.toLowerCase()),
+      );
+    }
     return filtered.slice(skip, skip + limit);
   },
 
@@ -631,6 +647,10 @@ export const mockBackend: BackendAdapter = {
 
   async gitBranches() {
     return branches.map((b) => ({ ...b, current: b.name === currentBranch }));
+  },
+
+  async gitTags() {
+    return [...tags];
   },
 
   async gitCheckout(_root, branch) {

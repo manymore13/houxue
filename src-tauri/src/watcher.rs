@@ -26,6 +26,72 @@ impl WatcherState {
             *lock = None;
         }
     }
+
+    pub fn watch_with_callback<F>(
+        &self,
+        root: &str,
+        self_guard: SelfWriteGuard,
+        on_event: F,
+    ) -> Result<(), String>
+    where
+        F: Fn(Vec<String>, bool) + Send + 'static,
+    {
+        let root_path = PathBuf::from(root);
+        if !root_path.is_dir() {
+            return Err("工作区目录不存在".to_string());
+        }
+
+        let mut debouncer = new_debouncer(
+            Duration::from_millis(300),
+            move |res: Result<Vec<notify_debouncer_mini::DebouncedEvent>, notify::Error>| {
+                if let Ok(events) = res {
+                    let mut changed_paths = Vec::new();
+                    let mut seen = HashSet::new();
+                    let mut git_dirty = false;
+
+                    for ev in events {
+                        if ev.kind != DebouncedEventKind::Any {
+                            continue;
+                        }
+                        let p = &ev.path;
+                        if should_ignore_path(p) {
+                            continue;
+                        }
+                        if let Some(relevant_git_change) = classify_git_internal_path(p) {
+                            if relevant_git_change {
+                                git_dirty = true;
+                            }
+                            continue;
+                        }
+
+                        git_dirty = true;
+                        if !self_guard.is_recent_self_write(p) {
+                            let p_str = p.to_string_lossy().to_string();
+                            if seen.insert(p_str.clone()) {
+                                changed_paths.push(p_str);
+                            }
+                        }
+                    }
+
+                    if !changed_paths.is_empty() || git_dirty {
+                        on_event(changed_paths, git_dirty);
+                    }
+                }
+            },
+        )
+        .map_err(|e| format!("初始化文件监听失败: {e}"))?;
+
+        debouncer
+            .watcher()
+            .watch(&root_path, RecursiveMode::Recursive)
+            .map_err(|e| format!("监听目录失败: {e}"))?;
+
+        if let Ok(mut lock) = self.debouncer.lock() {
+            *lock = Some(debouncer);
+        }
+
+        Ok(())
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -81,67 +147,15 @@ pub fn watch_workspace(
     state: tauri::State<'_, WatcherState>,
     guard: tauri::State<'_, SelfWriteGuard>,
 ) -> Result<(), String> {
-    let root_path = PathBuf::from(&root);
-    if !root_path.is_dir() {
-        return Err("工作区目录不存在".to_string());
-    }
-
     let app_handle = app.clone();
-    let self_guard = guard.inner().clone();
-
-    let mut debouncer = new_debouncer(
-        Duration::from_millis(300),
-        move |res: Result<Vec<notify_debouncer_mini::DebouncedEvent>, notify::Error>| {
-            if let Ok(events) = res {
-                let mut changed_paths = Vec::new();
-                let mut seen = HashSet::new();
-                let mut git_dirty = false;
-
-                for ev in events {
-                    if ev.kind != DebouncedEventKind::Any {
-                        continue;
-                    }
-                    let p = &ev.path;
-                    if should_ignore_path(p) {
-                        continue;
-                    }
-                    if let Some(relevant_git_change) = classify_git_internal_path(p) {
-                        if relevant_git_change {
-                            git_dirty = true;
-                        }
-                        continue;
-                    }
-
-                    git_dirty = true;
-                    if !self_guard.is_recent_self_write(p) {
-                        let p_str = p.to_string_lossy().to_string();
-                        if seen.insert(p_str.clone()) {
-                            changed_paths.push(p_str);
-                        }
-                    }
-                }
-
-                if !changed_paths.is_empty() {
-                    let _ = app_handle.emit("fs:changed", FsChangedPayload { paths: changed_paths });
-                }
-                if git_dirty {
-                    let _ = app_handle.emit("git:dirty", ());
-                }
-            }
-        },
-    )
-    .map_err(|e| format!("初始化文件监听失败: {e}"))?;
-
-    debouncer
-        .watcher()
-        .watch(&root_path, RecursiveMode::Recursive)
-        .map_err(|e| format!("监听目录失败: {e}"))?;
-
-    if let Ok(mut lock) = state.debouncer.lock() {
-        *lock = Some(debouncer);
-    }
-
-    Ok(())
+    state.watch_with_callback(&root, guard.inner().clone(), move |changed_paths, git_dirty| {
+        if !changed_paths.is_empty() {
+            let _ = app_handle.emit("fs:changed", FsChangedPayload { paths: changed_paths });
+        }
+        if git_dirty {
+            let _ = app_handle.emit("git:dirty", ());
+        }
+    })
 }
 
 #[cfg(test)]

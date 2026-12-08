@@ -1,9 +1,9 @@
-mod fs;
-mod git;
-mod pty;
-mod search;
-mod session;
-mod watcher;
+pub mod fs;
+pub mod git;
+pub mod pty;
+pub mod search;
+pub mod session;
+pub mod watcher;
 
 use fs::SelfWriteGuard;
 use pty::PtyManager;
@@ -42,6 +42,7 @@ pub fn run() {
             git::git_log,
             git::git_commit_files,
             git::git_branches,
+            git::git_tags,
             git::git_checkout,
             git::git_create_branch,
             git::git_remote_op,

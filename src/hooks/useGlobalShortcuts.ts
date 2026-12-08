@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { backend } from "../services/backend";
 import { useEditorStore } from "../stores/editorStore";
-import { useGitStore } from "../stores/gitStore";
 import { useUiStore } from "../stores/uiStore";
 import { useWorkspaceStore } from "../stores/workspaceStore";
 
@@ -116,8 +115,6 @@ export function useGlobalShortcuts() {
           await useEditorStore.getState().saveAllDirty();
           useEditorStore.getState().clearTabs();
           await useWorkspaceStore.getState().openWorkspace(chosen);
-          await useGitStore.getState().refreshStatus(chosen);
-          await useGitStore.getState().loadLog(chosen, true);
         }
       }
     };

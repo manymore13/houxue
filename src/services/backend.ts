@@ -49,9 +49,16 @@ export interface BackendAdapter {
   gitRollback: (root: string, paths: string[], untrackedPaths: string[]) => Promise<void>;
   gitCommit: (root: string, message: string, amend: boolean) => Promise<string>;
   gitLastCommitMessage: (root: string) => Promise<string>;
-  gitLog: (root: string, skip: number, limit: number, filter?: string) => Promise<CommitEntry[]>;
+  gitLog: (
+    root: string,
+    skip: number,
+    limit: number,
+    filter?: string,
+    branch?: string,
+  ) => Promise<CommitEntry[]>;
   gitCommitFiles: (root: string, hash: string) => Promise<CommitFileEntry[]>;
   gitBranches: (root: string) => Promise<BranchInfo[]>;
+  gitTags: (root: string) => Promise<string[]>;
   gitCheckout: (root: string, branch: string) => Promise<void>;
   gitCreateBranch: (root: string, name: string) => Promise<void>;
   gitRemoteOp: (root: string, op: "fetch" | "pull" | "push") => Promise<string>;

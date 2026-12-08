@@ -19,6 +19,7 @@ interface GitState {
   staged: GitFileEntry[];
   unstaged: GitFileEntry[];
   branches: BranchInfo[];
+  tags: string[];
   subTab: GitSubTab;
   diffMode: DiffViewMode;
   selectedChange: GitFileEntry | null;
@@ -28,6 +29,7 @@ interface GitState {
   commits: CommitEntry[];
   logHasMore: boolean;
   logFilter: string;
+  logBranch: string | null;
   selectedCommit: CommitEntry | null;
   commitFiles: CommitFileEntry[];
   selectedCommitFile: CommitFileEntry | null;
@@ -37,9 +39,12 @@ interface GitState {
   setSubTab: (tab: GitSubTab) => void;
   setDiffMode: (mode: DiffViewMode) => void;
   setLogFilter: (filter: string) => void;
+  setLogBranch: (root: string | null, branch: string | null) => Promise<void>;
+  syncWorkspace: (root: string | null) => Promise<void>;
 
   refreshStatus: (root: string | null) => Promise<void>;
   refreshBranches: (root: string | null) => Promise<void>;
+  refreshTags: (root: string | null) => Promise<void>;
   selectChangeFile: (root: string, entry: GitFileEntry, silent?: boolean) => Promise<void>;
   stageFiles: (root: string, paths: string[]) => Promise<void>;
   unstageFiles: (root: string, paths: string[]) => Promise<void>;
@@ -57,6 +62,7 @@ interface GitState {
 }
 
 const LOG_PAGE_SIZE = 50;
+let workspaceSyncSeq = 0;
 
 export const useGitStore = create<GitState>((set, get) => ({
   isRepo: true,
@@ -66,6 +72,7 @@ export const useGitStore = create<GitState>((set, get) => ({
   staged: [],
   unstaged: [],
   branches: [],
+  tags: [],
   subTab: "changes",
   diffMode: "unified",
   selectedChange: null,
@@ -75,6 +82,7 @@ export const useGitStore = create<GitState>((set, get) => ({
   commits: [],
   logHasMore: true,
   logFilter: "",
+  logBranch: null,
   selectedCommit: null,
   commitFiles: [],
   selectedCommitFile: null,
@@ -83,11 +91,53 @@ export const useGitStore = create<GitState>((set, get) => ({
   setSubTab: (tab) => set({ subTab: tab }),
   setDiffMode: (mode) => set({ diffMode: mode }),
   setLogFilter: (filter) => set({ logFilter: filter }),
+  setLogBranch: async (root, branch) => {
+    set({ logBranch: branch });
+    if (root) {
+      await get().loadLog(root, true);
+    }
+  },
+
+  syncWorkspace: async (root) => {
+    const seq = ++workspaceSyncSeq;
+    set({
+      isRepo: Boolean(root),
+      branch: "",
+      ahead: 0,
+      behind: 0,
+      staged: [],
+      unstaged: [],
+      branches: [],
+      tags: [],
+      selectedChange: null,
+      selectedDiff: null,
+      diffLoading: false,
+      commits: [],
+      logHasMore: true,
+      logFilter: "",
+      logBranch: null,
+      selectedCommit: null,
+      commitFiles: [],
+      selectedCommitFile: null,
+      busyAction: null,
+    });
+    if (!root) return;
+
+    await Promise.all([
+      get().refreshStatus(root),
+      get().refreshBranches(root),
+      get().refreshTags(root),
+    ]);
+    if (seq !== workspaceSyncSeq) return;
+    await get().loadLog(root, true);
+  },
 
   refreshStatus: async (root) => {
     if (!root) return;
+    const seq = workspaceSyncSeq;
     try {
       const status = await backend.gitStatus(root);
+      if (seq !== workspaceSyncSeq) return;
       const prevSelected = get().selectedChange;
       const all = [...status.staged, ...status.unstaged];
       const stillExists = prevSelected
@@ -119,24 +169,43 @@ export const useGitStore = create<GitState>((set, get) => ({
         set({ selectedDiff: null });
       }
     } catch {
-      set({ isRepo: false, staged: [], unstaged: [] });
+      if (seq !== workspaceSyncSeq) return;
+      set({ isRepo: false, branch: "", ahead: 0, behind: 0, staged: [], unstaged: [], selectedChange: null, selectedDiff: null });
     }
   },
 
   refreshBranches: async (root) => {
     if (!root) return;
+    const seq = workspaceSyncSeq;
     try {
       const branches = await backend.gitBranches(root);
+      if (seq !== workspaceSyncSeq) return;
       set({ branches });
     } catch {
+      if (seq !== workspaceSyncSeq) return;
       set({ branches: [] });
     }
   },
 
+  refreshTags: async (root) => {
+    if (!root) return;
+    const seq = workspaceSyncSeq;
+    try {
+      const tags = await backend.gitTags(root);
+      if (seq !== workspaceSyncSeq) return;
+      set({ tags });
+    } catch {
+      if (seq !== workspaceSyncSeq) return;
+      set({ tags: [] });
+    }
+  },
+
   selectChangeFile: async (root, entry, silent = false) => {
+    const seq = workspaceSyncSeq;
     set(silent ? { selectedChange: entry } : { selectedChange: entry, diffLoading: true });
     try {
       const diff = await backend.gitDiffContent(root, entry.path, entry.staged);
+      if (seq !== workspaceSyncSeq) return;
       const prev = get().selectedDiff;
       const unchanged =
         prev !== null &&
@@ -154,6 +223,7 @@ export const useGitStore = create<GitState>((set, get) => ({
       }
       set({ selectedDiff: diff, diffLoading: false });
     } catch (err) {
+      if (seq !== workspaceSyncSeq) return;
       set({ selectedDiff: null, diffLoading: false });
       useUiStore.getState().pushToast("warning", `Failed to load diff (${entry.name}): ${String(err)}`);
     }
@@ -218,10 +288,13 @@ export const useGitStore = create<GitState>((set, get) => ({
   },
 
   loadLog: async (root, reset = false) => {
+    const seq = workspaceSyncSeq;
     const skip = reset ? 0 : get().commits.length;
     const filter = get().logFilter.trim() || undefined;
+    const branch = get().logBranch?.trim() || undefined;
     try {
-      const list = await backend.gitLog(root, skip, LOG_PAGE_SIZE, filter);
+      const list = await backend.gitLog(root, skip, LOG_PAGE_SIZE, filter, branch);
+      if (seq !== workspaceSyncSeq) return;
       const commits = reset ? list : [...get().commits, ...list];
       set({
         commits,
@@ -229,16 +302,21 @@ export const useGitStore = create<GitState>((set, get) => ({
       });
       if (reset && list.length > 0 && get().subTab === "log") {
         await get().selectCommit(root, list[0]);
+      } else if (reset && list.length === 0) {
+        set({ selectedCommit: null, commitFiles: [], selectedCommitFile: null, selectedDiff: null });
       }
     } catch {
+      if (seq !== workspaceSyncSeq) return;
       set({ commits: [], logHasMore: false });
     }
   },
 
   selectCommit: async (root, commit) => {
+    const seq = workspaceSyncSeq;
     set({ selectedCommit: commit, commitFiles: [], selectedCommitFile: null });
     try {
       const files = await backend.gitCommitFiles(root, commit.hash);
+      if (seq !== workspaceSyncSeq) return;
       const first = files[0] ?? null;
       set({ commitFiles: files, selectedCommitFile: first });
       if (first) {
@@ -247,18 +325,22 @@ export const useGitStore = create<GitState>((set, get) => ({
         set({ selectedDiff: null });
       }
     } catch {
+      if (seq !== workspaceSyncSeq) return;
       set({ commitFiles: [], selectedDiff: null });
     }
   },
 
   selectCommitFile: async (root, file) => {
+    const seq = workspaceSyncSeq;
     const commit = get().selectedCommit;
     if (!commit) return;
     set({ selectedCommitFile: file, diffLoading: true });
     try {
       const diff = await backend.gitDiffContent(root, file.path, false, commit.hash);
+      if (seq !== workspaceSyncSeq) return;
       set({ selectedDiff: diff, diffLoading: false });
     } catch {
+      if (seq !== workspaceSyncSeq) return;
       set({ selectedDiff: null, diffLoading: false });
     }
   },
@@ -299,6 +381,8 @@ export const useGitStore = create<GitState>((set, get) => ({
     try {
       await backend.gitRemoteOp(root, op);
       await get().refreshStatus(root);
+      await get().refreshBranches(root);
+      await get().refreshTags(root);
       await get().loadLog(root, true);
       useUiStore.getState().pushToast("success", `Git ${label} completed`);
     } catch (err) {

@@ -473,7 +473,6 @@ export function ProjectTree() {
                 const chosen = await backend.pickFolder();
                 if (chosen) {
                   await useWorkspaceStore.getState().openWorkspace(chosen);
-                  await useGitStore.getState().refreshStatus(chosen);
                 }
               }}
               className="px-3 py-1 idea-btn-primary text-[12px]"

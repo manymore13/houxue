@@ -3,7 +3,6 @@ import { EditorView } from "@codemirror/view";
 import { FolderOpen, Search, AlignCenter, Maximize2 } from "lucide-react";
 import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
-import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
@@ -186,7 +185,6 @@ export function EditorWorkspace() {
                   const chosen = await backend.pickFolder();
                   if (chosen) {
                     await openWorkspace(chosen);
-                    await useGitStore.getState().refreshStatus(chosen);
                   }
                 }}
                 className="flex items-center gap-2 hover:text-[#000000] text-left"

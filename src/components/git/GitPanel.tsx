@@ -10,11 +10,19 @@ export function GitPanel() {
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const isRepo = useGitStore((s) => s.isRepo);
   const subTab = useGitStore((s) => s.subTab);
+  const logBranch = useGitStore((s) => s.logBranch);
+  const currentBranch = useGitStore((s) => s.branch);
   const setSubTab = useGitStore((s) => s.setSubTab);
   const initRepo = useGitStore((s) => s.initRepo);
   const refreshStatus = useGitStore((s) => s.refreshStatus);
+  const refreshBranches = useGitStore((s) => s.refreshBranches);
+  const refreshTags = useGitStore((s) => s.refreshTags);
   const loadLog = useGitStore((s) => s.loadLog);
   const setBottomOpen = useUiStore((s) => s.setBottomOpen);
+
+  const logTabLabel = logBranch
+    ? `Log: ${logBranch === "HEAD" ? currentBranch || "HEAD" : logBranch}`
+    : "Log";
 
   return (
     <div className="h-full flex flex-col bg-[#F2F2F2]">
@@ -40,7 +48,11 @@ export function GitPanel() {
             type="button"
             onClick={() => {
               setSubTab("log");
-              if (rootPath) void loadLog(rootPath, true);
+              if (rootPath) {
+                void refreshBranches(rootPath);
+                void refreshTags(rootPath);
+                void loadLog(rootPath, true);
+              }
             }}
             className={`relative h-full px-2.5 flex items-center transition-colors ${
               subTab === "log"
@@ -48,7 +60,7 @@ export function GitPanel() {
                 : "text-[#1D1D1D] hover:bg-[#E5E5E5]"
             }`}
           >
-            Log
+            {logTabLabel}
             {subTab === "log" && (
               <span className="absolute left-0 right-0 bottom-0 h-[3px] bg-[#4083C9]" />
             )}
@@ -85,6 +97,8 @@ export function GitPanel() {
             onClick={() => {
               if (!rootPath) return;
               void refreshStatus(rootPath);
+              void refreshBranches(rootPath);
+              void refreshTags(rootPath);
               if (subTab === "log") void loadLog(rootPath, true);
             }}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
@@ -124,9 +138,9 @@ export function GitPanel() {
             )}
           </div>
         ) : subTab === "changes" ? (
-          <LocalChangesView />
+          <LocalChangesView key={rootPath ?? "none"} />
         ) : (
-          <LogView />
+          <LogView key={rootPath ?? "none"} />
         )}
       </div>
     </div>

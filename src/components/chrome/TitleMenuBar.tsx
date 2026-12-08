@@ -71,8 +71,6 @@ export function TitleMenuBar() {
       await useEditorStore.getState().saveAllDirty();
       useEditorStore.getState().clearTabs();
       await openWorkspace(chosen);
-      await useGitStore.getState().refreshStatus(chosen);
-      await useGitStore.getState().loadLog(chosen, true);
     }
   };
 
@@ -86,7 +84,6 @@ export function TitleMenuBar() {
           await useEditorStore.getState().saveAllDirty();
           useEditorStore.getState().clearTabs();
           await openWorkspace(w);
-          await useGitStore.getState().refreshStatus(w);
         },
       })),
       { label: "", divider: true },

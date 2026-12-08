@@ -139,12 +139,13 @@ export const tauriBackend: BackendAdapter = {
     return invoke<string>("git_last_commit_message", { root });
   },
 
-  async gitLog(root, skip, limit, filter) {
+  async gitLog(root, skip, limit, filter, branch) {
     return invoke<CommitEntry[]>("git_log", {
       root,
       skip,
       limit,
       filter: filter ?? null,
+      branch: branch ?? null,
     });
   },
 
@@ -154,6 +155,10 @@ export const tauriBackend: BackendAdapter = {
 
   async gitBranches(root) {
     return invoke<BranchInfo[]>("git_branches", { root });
+  },
+
+  async gitTags(root) {
+    return invoke<string[]>("git_tags", { root });
   },
 
   async gitCheckout(root, branch) {

@@ -174,12 +174,12 @@ export function DiffViewer({
   return (
     <div className="h-full flex flex-col bg-[#FFFFFF] overflow-hidden">
       {/* 顶部经典 IntelliJ Diff 工具栏 */}
-      <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between text-[11.5px] shrink-0 select-none">
-        <div className="flex items-center gap-1 min-w-0">
+      <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between gap-2 text-[11.5px] shrink-0 select-none overflow-hidden">
+        <div className="flex items-center gap-1 min-w-0 overflow-hidden">
           <button
             type="button"
             onClick={() => jumpChunk("prev")}
-            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center"
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center shrink-0"
             title="Previous Difference (Shift+F7)"
           >
             <ArrowUp size={13} strokeWidth={1.6} />
@@ -187,29 +187,29 @@ export function DiffViewer({
           <button
             type="button"
             onClick={() => jumpChunk("next")}
-            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center"
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center shrink-0"
             title="Next Difference (F7)"
           >
             <ArrowDown size={13} strokeWidth={1.6} />
           </button>
 
-          <div className="w-[1px] h-[14px] bg-[#D1D1D1] mx-0.5" />
+          <div className="w-[1px] h-[14px] bg-[#D1D1D1] mx-0.5 shrink-0" />
 
           {/* Unified / Side-by-side 经典下拉样式切换 */}
           <button
             type="button"
             onClick={() => setDiffMode(diffMode === "unified" ? "side-by-side" : "unified")}
-            className="h-[20px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[2px] flex items-center gap-1.5 text-[11px] text-[#000000]"
+            className="h-[20px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[2px] flex items-center gap-1.5 text-[11px] text-[#000000] whitespace-nowrap shrink-0"
             title="Switch Diff Viewer Mode"
           >
             <span>{diffMode === "unified" ? "Unified viewer" : "Side-by-side viewer"}</span>
-            <ChevronDown size={10} className="text-[#6E6E6E]" />
+            <ChevronDown size={10} className="text-[#6E6E6E] shrink-0" />
           </button>
 
           <button
             type="button"
             onClick={() => setHighlightWords((v) => !v)}
-            className={`h-[20px] px-2 border rounded-[2px] hidden md:inline-flex items-center gap-1.5 text-[11px] ${
+            className={`h-[20px] px-2 border rounded-[2px] hidden md:inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap shrink-0 ${
               highlightWords
                 ? "bg-white border-[#C4C4C4] hover:border-[#87AFDA] text-[#000000]"
                 : "bg-[#E5E5E5] border-[#C4C4C4] text-[#595959]"
@@ -217,7 +217,7 @@ export function DiffViewer({
             title="Toggle word-level diff highlighting"
           >
             <span>{highlightWords ? "Highlight words" : "No highlight"}</span>
-            <ChevronDown size={10} className="text-[#6E6E6E]" />
+            <ChevronDown size={10} className="text-[#6E6E6E] shrink-0" />
           </button>
 
           <button
@@ -231,7 +231,7 @@ export function DiffViewer({
                 return next;
               });
             }}
-            className={`w-[22px] h-[20px] rounded-[3px] hidden lg:flex items-center justify-center ${
+            className={`w-[22px] h-[20px] rounded-[3px] hidden lg:flex items-center justify-center shrink-0 ${
               !collapseUnchanged ? "bg-[#D5D5D5] text-[#000000]" : "hover:bg-[#DFDFDF] text-[#6E6E6E]"
             }`}
             title={collapseUnchanged ? "Show full file context" : "Collapse unchanged lines"}
@@ -243,14 +243,14 @@ export function DiffViewer({
             onClick={() =>
               setStatusMessage("Diff Viewer: Click ↑/↓ to jump differences · Toggle Unified / Side-by-side")
             }
-            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] hidden lg:flex items-center justify-center"
+            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] hidden lg:flex items-center justify-center shrink-0"
             title="Diff Shortcuts Help"
           >
             <HelpCircle size={13} strokeWidth={1.5} />
           </button>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 text-[11px] text-[#595959]">
+        <div className="flex items-center gap-2 shrink-0 whitespace-nowrap text-[11px] text-[#595959]">
           <span>
             {stats.hunks} {stats.hunks === 1 ? "difference" : "differences"}
           </span>
@@ -258,10 +258,10 @@ export function DiffViewer({
       </div>
 
       {/* IntelliJ 经典 Diff 文件版本头 */}
-      <div className="px-2.5 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11.5px] leading-[1.45] shrink-0 select-none">
+      <div className="px-2.5 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11.5px] leading-[1.45] shrink-0 select-none overflow-hidden">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-medium text-[#000000]">{oldLabel}</span>
+            <span className="font-medium text-[#000000] whitespace-nowrap shrink-0">{oldLabel}</span>
             <span className="text-[#787878] truncate">{diff.path}</span>
           </div>
           <span
@@ -273,7 +273,7 @@ export function DiffViewer({
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[#000000]">{newLabel}</span>
+          <span className="text-[#000000] truncate">{newLabel}</span>
           <span
             className={`font-semibold text-[11px] shrink-0 ${
               newEol === "CRLF" ? "text-[#C93B3B]" : "text-[#2675BF]"

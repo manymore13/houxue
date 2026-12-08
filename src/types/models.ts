@@ -105,6 +105,8 @@ export interface BranchInfo {
   name: string;
   current: boolean;
   remote: boolean;
+  ahead?: number;
+  behind?: number;
 }
 
 export interface SearchMatchLine {

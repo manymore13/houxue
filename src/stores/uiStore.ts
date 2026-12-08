@@ -84,7 +84,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ leftWidth: Math.min(maxW, Math.max(160, Math.round(w))) });
   },
   setBottomHeight: (h) => {
-    const maxH = Math.min(540, Math.max(220, Math.floor(window.innerHeight * 0.6)));
+    const maxH = Math.max(240, Math.floor(window.innerHeight * 0.78));
     set({ bottomHeight: Math.min(maxH, Math.max(140, Math.round(h))) });
   },
 

@@ -43,7 +43,7 @@ fn session_file_path() -> Result<PathBuf, String> {
     Ok(base.join("com.ider.app").join("session.json"))
 }
 
-pub(crate) fn load_session_from_path(path: &Path) -> Result<Option<SessionState>, String> {
+pub fn load_session_from_path(path: &Path) -> Result<Option<SessionState>, String> {
     if !path.exists() {
         return Ok(None);
     }
@@ -54,7 +54,7 @@ pub(crate) fn load_session_from_path(path: &Path) -> Result<Option<SessionState>
     }
 }
 
-pub(crate) fn save_session_to_path(path: &Path, state: &SessionState) -> Result<(), String> {
+pub fn save_session_to_path(path: &Path, state: &SessionState) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }

@@ -68,12 +68,14 @@ pub struct CommitFileEntry {
     pub status: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct BranchInfo {
     pub name: String,
     pub current: bool,
     pub remote: bool,
+    pub ahead: u32,
+    pub behind: u32,
 }
 
 async fn run_git(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
@@ -589,6 +591,7 @@ pub async fn git_log(
     skip: usize,
     limit: usize,
     filter: Option<String>,
+    branch: Option<String>,
 ) -> Result<Vec<CommitEntry>, String> {
     let skip_str = format!("--skip={skip}");
     let limit_str = format!("--max-count={limit}");
@@ -598,6 +601,15 @@ pub async fn git_log(
         limit_str.as_str(),
         "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%D%x1e",
     ];
+    let branch_ref = branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.starts_with('-'));
+    if let Some(b) = branch_ref {
+        args.push(b);
+    } else {
+        args.push("--all");
+    }
     let grep_arg;
     if let Some(f) = filter.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         grep_arg = format!("--grep={f}");
@@ -670,26 +682,57 @@ pub async fn git_commit_files(root: String, hash: String) -> Result<Vec<CommitFi
     Ok(files)
 }
 
+pub fn parse_upstream_track(track: &str) -> (u32, u32) {
+    let mut ahead = 0u32;
+    let mut behind = 0u32;
+    for part in track.split(',') {
+        let trimmed = part.trim();
+        if let Some(n) = trimmed.strip_prefix("ahead ") {
+            ahead = n.trim().parse().unwrap_or(0);
+        } else if let Some(n) = trimmed.strip_prefix("behind ") {
+            behind = n.trim().parse().unwrap_or(0);
+        }
+    }
+    (ahead, behind)
+}
+
 #[tauri::command]
 pub async fn git_branches(root: String) -> Result<Vec<BranchInfo>, String> {
     let bytes = run_git(
         &root,
-        &["branch", "-a", "--format=%(HEAD)%x1f%(refname:short)"],
+        &[
+            "branch",
+            "-a",
+            "--format=%(HEAD)%1f%(refname)%1f%(refname:short)%1f%(upstream:track,nobracket)",
+        ],
     )
     .await
     .unwrap_or_default();
     let raw = String::from_utf8_lossy(&bytes);
     let mut list = Vec::new();
     for line in raw.lines() {
-        if let Some((head, name)) = line.split_once('\x1f') {
-            let clean = name.trim();
-            if clean.is_empty() || clean.ends_with("/HEAD") {
+        let cols: Vec<&str> = line.split('\x1f').collect();
+        if cols.len() >= 3 {
+            let head = cols[0].trim();
+            let refname = cols[1].trim();
+            let clean = cols[2].trim();
+            if clean.is_empty()
+                || clean.ends_with("/HEAD")
+                || clean.starts_with("(HEAD detached")
+            {
                 continue;
             }
+            let remote = refname.starts_with("refs/remotes/");
+            let (ahead, behind) = cols
+                .get(3)
+                .map(|t| parse_upstream_track(t))
+                .unwrap_or((0, 0));
             list.push(BranchInfo {
                 name: clean.to_string(),
-                current: head.trim() == "*",
-                remote: clean.starts_with("origin/"),
+                current: head == "*",
+                remote,
+                ahead,
+                behind,
             });
         }
     }
@@ -702,11 +745,28 @@ pub async fn git_branches(root: String) -> Result<Vec<BranchInfo>, String> {
                     name,
                     current: true,
                     remote: false,
+                    ahead: 0,
+                    behind: 0,
                 });
             }
         }
     }
     Ok(list)
+}
+
+#[tauri::command]
+pub async fn git_tags(root: String) -> Result<Vec<String>, String> {
+    let bytes = run_git(&root, &["tag", "--sort=-creatordate"])
+        .await
+        .unwrap_or_default();
+    let raw = String::from_utf8_lossy(&bytes);
+    let tags = raw
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    Ok(tags)
 }
 
 #[tauri::command]
@@ -795,11 +855,14 @@ mod tests {
         assert!(status.staged.is_empty());
         assert!(status.unstaged.is_empty());
 
-        let log = git_log(root.clone(), 0, 50, None).await.unwrap();
+        let log = git_log(root.clone(), 0, 50, None, None).await.unwrap();
         assert!(log.is_empty());
 
         let branches = git_branches(root.clone()).await.unwrap();
         assert!(branches.is_empty());
+
+        let tags = git_tags(root.clone()).await.unwrap();
+        assert!(tags.is_empty());
 
         let last_msg = git_last_commit_message(root).await.unwrap();
         assert!(last_msg.is_empty());
@@ -824,7 +887,7 @@ mod tests {
         let status0 = git_status(root.clone()).await.unwrap();
         assert!(status0.is_repo);
         assert!(!status0.branch.is_empty());
-        assert!(git_log(root.clone(), 0, 50, None).await.unwrap().is_empty());
+        assert!(git_log(root.clone(), 0, 50, None, None).await.unwrap().is_empty());
         assert!(!git_branches(root.clone()).await.unwrap().is_empty());
         assert!(git_last_commit_message(root.clone()).await.unwrap().is_empty());
 
@@ -857,11 +920,24 @@ mod tests {
             .unwrap();
         assert!(!short_hash.is_empty());
 
-        let filtered = git_log(root.clone(), 0, 50, Some("[init]".to_string()))
+        let filtered = git_log(root.clone(), 0, 50, Some("[init]".to_string()), None)
             .await
             .unwrap();
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].message, "[init] 初始提交");
+
+        // Verify branch filtering and tags
+        run_git(&root, &["tag", "v0.1.0"]).await.unwrap();
+        let tags = git_tags(root.clone()).await.unwrap();
+        assert_eq!(tags, vec!["v0.1.0".to_string()]);
+
+        let head_log = git_log(root.clone(), 0, 50, None, Some("HEAD".to_string()))
+            .await
+            .unwrap();
+        assert_eq!(head_log.len(), 1);
+        assert_eq!(parse_upstream_track("ahead 2, behind 1"), (2, 1));
+        assert_eq!(parse_upstream_track("ahead 3"), (3, 0));
+        assert_eq!(parse_upstream_track("gone"), (0, 0));
 
         let commit_files = git_commit_files(root.clone(), filtered[0].hash.clone())
             .await
