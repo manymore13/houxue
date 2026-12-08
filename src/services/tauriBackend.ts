@@ -1,7 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import type { BackendAdapter } from "./backend";
 import type {
   BranchInfo,
@@ -44,8 +44,23 @@ export const tauriBackend: BackendAdapter = {
     return typeof res === "string" ? res : null;
   },
 
+  async saveFileDialog(defaultName, filterName, extensions) {
+    const res = await save({
+      defaultPath: defaultName,
+      filters:
+        filterName && extensions && extensions.length > 0
+          ? [{ name: filterName, extensions }]
+          : undefined,
+    });
+    return typeof res === "string" ? res : null;
+  },
+
   async watchWorkspace(root) {
     await invoke("watch_workspace", { root });
+  },
+
+  async unwatchWorkspace() {
+    await invoke("unwatch_workspace");
   },
 
   async readDir(path, root) {

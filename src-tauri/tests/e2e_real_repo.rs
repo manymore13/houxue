@@ -829,6 +829,7 @@ fn e2e_5_watcher_debounce_and_session_persistence() {
         bottom_tab: "git".to_string(),
         markdown_mode: "split".to_string(),
         preview_centered: true,
+        ..SessionState::default()
     };
 
     save_session_to_path(&session_path, &initial_session).unwrap();

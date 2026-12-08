@@ -337,7 +337,15 @@ export const mockBackend: BackendAdapter = {
     return ROOT;
   },
 
+  async saveFileDialog(defaultName) {
+    return `${ROOT}\\${defaultName}`;
+  },
+
   async watchWorkspace() {
+    // No-op in browser preview mode
+  },
+
+  async unwatchWorkspace() {
     // No-op in browser preview mode
   },
 

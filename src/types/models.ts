@@ -4,6 +4,9 @@ export type BottomToolTab = "git" | "terminal";
 export type GitSubTab = "changes" | "log";
 export type DiffViewMode = "unified" | "side-by-side";
 export type TerminalShell = "powershell" | "cmd";
+export type SettingsTab = "appearance" | "editor" | "markdown" | "keymap";
+export type NewEntryMode = "file" | "markdown" | "directory";
+export type ThemeId = "intellij-light" | "darcula" | "high-contrast-light";
 
 export type GitFileStatusKind = "M" | "A" | "D" | "R" | "U" | "C" | "";
 
@@ -41,9 +44,18 @@ export interface TabItem {
   imageDataUrl?: string;
   size: number;
   eol: "LF" | "CRLF";
+  isReadOnly?: boolean;
   cursorLine: number;
   cursorCol: number;
   lastSavedAt?: string;
+}
+
+export interface LocalHistoryEntry {
+  id: string;
+  timestamp: number;
+  content: string;
+  reason: "open" | "save" | "label" | "revert";
+  label?: string;
 }
 
 export interface OutlineHeading {
@@ -136,6 +148,19 @@ export interface SessionState {
   bottomTab: BottomToolTab;
   markdownMode: MarkdownViewMode;
   previewCentered: boolean;
+  theme?: ThemeId;
+  editorFontFamily?: string;
+  editorFontSize?: number;
+  editorLineHeight?: number;
+  tabSize?: number;
+  wordWrap?: boolean;
+  showLineNumbers?: boolean;
+  highlightActiveLine?: boolean;
+  autoSaveOnBlur?: boolean;
+  autoSaveDelayMs?: number;
+  defaultEol?: "LF" | "CRLF";
+  powerSaveMode?: boolean;
+  keybindings?: Record<string, string>;
 }
 
 export interface FsChangedEvent {

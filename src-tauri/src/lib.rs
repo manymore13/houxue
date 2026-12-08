@@ -27,6 +27,7 @@ pub fn run() {
             fs::trash_entry,
             fs::reveal_in_explorer,
             watcher::watch_workspace,
+            watcher::unwatch_workspace,
             session::load_session,
             session::save_session,
             search::list_workspace_files,

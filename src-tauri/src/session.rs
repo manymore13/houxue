@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +18,19 @@ pub struct SessionState {
     pub bottom_tab: String,
     pub markdown_mode: String,
     pub preview_centered: bool,
+    pub theme: String,
+    pub editor_font_family: String,
+    pub editor_font_size: f64,
+    pub editor_line_height: f64,
+    pub tab_size: u32,
+    pub word_wrap: bool,
+    pub show_line_numbers: bool,
+    pub highlight_active_line: bool,
+    pub auto_save_on_blur: bool,
+    pub auto_save_delay_ms: u32,
+    pub default_eol: String,
+    pub power_save_mode: bool,
+    pub keybindings: HashMap<String, String>,
 }
 
 impl Default for SessionState {
@@ -34,6 +48,19 @@ impl Default for SessionState {
             bottom_tab: "git".to_string(),
             markdown_mode: "split".to_string(),
             preview_centered: true,
+            theme: "intellij-light".to_string(),
+            editor_font_family: "JetBrains Mono".to_string(),
+            editor_font_size: 13.0,
+            editor_line_height: 1.2,
+            tab_size: 2,
+            word_wrap: true,
+            show_line_numbers: true,
+            highlight_active_line: true,
+            auto_save_on_blur: true,
+            auto_save_delay_ms: 1000,
+            default_eol: "LF".to_string(),
+            power_save_mode: false,
+            keybindings: HashMap::new(),
         }
     }
 }
@@ -108,6 +135,19 @@ mod tests {
             bottom_tab: "terminal".to_string(),
             markdown_mode: "preview".to_string(),
             preview_centered: false,
+            theme: "darcula".to_string(),
+            editor_font_family: "Cascadia Mono".to_string(),
+            editor_font_size: 15.0,
+            editor_line_height: 1.4,
+            tab_size: 4,
+            word_wrap: false,
+            show_line_numbers: false,
+            highlight_active_line: false,
+            auto_save_on_blur: false,
+            auto_save_delay_ms: 2000,
+            default_eol: "CRLF".to_string(),
+            power_save_mode: true,
+            keybindings: HashMap::from([("settings".to_string(), "Ctrl+,".to_string())]),
         };
 
         save_session_to_path(&path, &state).expect("save should succeed");

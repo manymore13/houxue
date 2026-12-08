@@ -17,7 +17,9 @@ import { mockBackend } from "./mockBackend";
 export interface BackendAdapter {
   isTauri: boolean;
   pickFolder: () => Promise<string | null>;
+  saveFileDialog: (defaultName: string, filterName?: string, extensions?: string[]) => Promise<string | null>;
   watchWorkspace: (root: string) => Promise<void>;
+  unwatchWorkspace: () => Promise<void>;
   readDir: (path: string, root: string) => Promise<FileNode[]>;
   readFile: (path: string) => Promise<FileContentPayload>;
   writeFile: (path: string, content: string) => Promise<void>;

@@ -158,6 +158,11 @@ pub fn watch_workspace(
     })
 }
 
+#[tauri::command]
+pub fn unwatch_workspace(state: tauri::State<'_, WatcherState>) {
+    state.stop();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
