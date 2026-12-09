@@ -1239,6 +1239,9 @@ pub fn tls_diagnostics() -> String {
 fn init_tls() {
     static TLS_INIT: OnceLock<()> = OnceLock::new();
     TLS_INIT.get_or_init(|| {
+        // `state` is only written inside the mobile block below; keep it quiet
+        // on desktop where the CA store comes from the OS.
+        #[allow(unused_mut, unused_variables)]
         let mut state = String::new();
         #[cfg(any(target_os = "android", target_os = "ios"))]
         unsafe {
