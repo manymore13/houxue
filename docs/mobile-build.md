@@ -122,10 +122,57 @@ rm -rf src-tauri/target/debug/build/openssl-sys-*
 ### 4.7 证书校验
 
 Android 的系统 CA 是 hashed 目录（`<subject-hash>.0`），正好是 OpenSSL 期望的格式。
-`git_libgit2::init_tls()` 在首次联网前调用 `git2::opts::set_ssl_cert_dir()`，按顺序探测：
+`git_libgit2::init_tls()` 在**首次联网前**调用 `git2::opts::set_ssl_cert_dir()`，按顺序探测：
 
-1. `/apex/com.android.conscrypt/cacerts`（Android 14+）
-2. `/system/etc/security/cacerts`（旧版本）
+1. `/system/etc/security/cacerts`（149 个证书，Android 14+ 指向 APEX）
+2. `/apex/com.android.conscrypt/cacerts`
+
+两个要点：
+
+- `set_ssl_cert_dir()` 对**不可读**的目录也会返回成功，所以必须先 `read_dir` 确认能读到 `.0` 文件，
+  否则握手会报 `the SSL certificate is invalid, class=SSL (16), code=CERTIFICATE (-17)`。
+- 每个联网入口（`clone` / `fetch` / `pull` / `push`）都必须调用 `init_tls()`。
+  漏掉 `clone` 就会在首次克隆时踩上面那个错。
+
+## 5. 双轨出包策略
+
+| 场景 | 在哪编 | 耗时 |
+|---|---|---|
+| 调 UI / 交互、真机联调 | **本机 Debug**（`--debug`） | 依赖已缓存时 30–60 秒 |
+| 发布签名包 | **GitHub Actions `ubuntu-22.04`** | 首次 5–8 分钟，命中缓存 2–3 分钟 |
+
+本机 Windows 编 Release 的 OpenSSL 要 14–20 分钟（MSYS 子进程创建开销 + 上面的补丁链），
+Linux Runner 原生 fork、perl 完整，零补丁直通，所以 **Release 一律交给 CI**。
+
+### 5.1 工作流
+
+| 文件 | 触发 | 产物 |
+|---|---|---|
+| `.github/workflows/release.yml` | 打 `v*` tag / 手动 | 桌面三平台 + Android arm64 APK，写入 GitHub Release |
+| `.github/workflows/android.yml` | 仅手动（`workflow_dispatch`） | 签名 APK 挂 Actions Artifacts，不发 Release |
+
+手动出包时可选 `profile`（release / debug）与 `abi`（aarch64 / armv7 / x86_64 / universal）。
+
+### 5.2 必须配置的 Secrets
+
+`Settings → Secrets and variables → Actions`：
+
+| Secret | 说明 |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 houxue-release.jks` 的结果 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 口令 |
+| `ANDROID_KEY_ALIAS` | key 别名（本机为 `houxue`） |
+| `ANDROID_KEY_PASSWORD` | key 口令 |
+
+缺 `ANDROID_KEYSTORE_BASE64` 时 release job 会构建未签名 APK，并在校验步骤**直接失败**，
+不会产出装不上的包。
+
+生成 base64：
+
+```bash
+base64 -w0 ~/.workbuddy/secrets/houxue-release.jks   # Linux
+certutil -encode houxue-release.jks jks.b64           # Windows（再去掉头尾行）
+```
 
 ### 4.8 adb 路径被 MSYS 改写
 

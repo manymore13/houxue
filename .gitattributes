@@ -1,0 +1,11 @@
+# Shell scripts must keep LF: they run inside WSL / Linux CI, where CRLF
+# produces "bad interpreter: /usr/bin/env bash^M" at exec time.
+*.sh text eol=lf
+
+# Python helpers as well, for the same reason.
+*.py text eol=lf
+
+# Dockerfiles / YAML are consumed by Linux tooling.
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf

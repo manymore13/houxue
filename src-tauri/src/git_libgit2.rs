@@ -1157,8 +1157,7 @@ pub fn clone(url: &str, target_dir: &str, branch: Option<&str>) -> Result<String
     let clean_url = url.trim();
     if clean_url.is_empty() {
         return Err("仓库地址不能为空".to_string());
-    }
-    let clean_target = target_dir.trim();
+    }    let clean_target = target_dir.trim();
     if clean_target.is_empty() {
         return Err("目标目录不能为空".to_string());
     }
@@ -1178,6 +1177,10 @@ pub fn clone(url: &str, target_dir: &str, branch: Option<&str>) -> Result<String
             std::fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败: {e}"))?;
         }
     }
+
+    // Clone is the first network call most sessions make: install the platform
+    // CA store before libgit2 opens the TLS connection.
+    init_tls();
 
     let mut fetch_opts = git2::FetchOptions::new();
     fetch_opts.remote_callbacks(credential_callbacks());
@@ -1206,11 +1209,22 @@ fn init_tls() {
     TLS_INIT.get_or_init(|| {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         unsafe {
+            // Only accept a directory we can actually read hashed certificates
+            // from: `set_ssl_cert_dir` succeeds for unreadable paths too, and a
+            // silently empty store makes every TLS handshake fail with
+            // "the SSL certificate is invalid".
             for dir in [
-                "/apex/com.android.conscrypt/cacerts",
                 "/system/etc/security/cacerts",
+                "/apex/com.android.conscrypt/cacerts",
             ] {
-                if Path::new(dir).is_dir() && git2::opts::set_ssl_cert_dir(dir).is_ok() {
+                let has_certs = std::fs::read_dir(dir)
+                    .map(|entries| {
+                        entries
+                            .flatten()
+                            .any(|entry| entry.file_name().to_string_lossy().ends_with(".0"))
+                    })
+                    .unwrap_or(false);
+                if has_certs && git2::opts::set_ssl_cert_dir(dir).is_ok() {
                     break;
                 }
             }

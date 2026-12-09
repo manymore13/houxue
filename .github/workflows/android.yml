@@ -1,0 +1,178 @@
+name: Android APK
+
+# On-demand Android build for testing on a real device.
+# Creates no Release and touches no tags: the signed APK is attached to the run
+# as an artifact. The Release workflow is the shipping path.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Build profile"
+        required: true
+        default: release
+        type: choice
+        options:
+          - release
+          - debug
+      abi:
+        description: "Target ABI (aarch64 = arm64 phones/tablets)"
+        required: true
+        default: aarch64
+        type: choice
+        options:
+          - aarch64
+          - armv7
+          - x86_64
+          - universal
+
+concurrency:
+  group: android-${{ github.ref }}-${{ inputs.profile }}-${{ inputs.abi }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ inputs.profile }} / ${{ inputs.abi }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+
+    env:
+      PROFILE: ${{ inputs.profile }}
+      ABI: ${{ inputs.abi }}
+      NDK_HOME: ${{ github.workspace }}/../android-ndk-placeholder
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platform 36, build-tools and NDK 26
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;26.1.10909125"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+
+      - name: Resolve Rust target triple
+        id: targets
+        shell: bash
+        run: |
+          case "$ABI" in
+            aarch64)   triple="aarch64-linux-android" ;;
+            armv7)     triple="armv7-linux-androideabi" ;;
+            x86_64)    triple="x86_64-linux-android" ;;
+            universal) triple="aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android" ;;
+            *)         echo "::error::unknown ABI: $ABI"; exit 1 ;;
+          esac
+          echo "triple=$triple" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ steps.targets.outputs.triple }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: android-${{ inputs.profile }}-${{ inputs.abi }}
+
+      - run: npm ci
+
+      - name: Clean previous dist output
+        shell: bash
+        run: npm run clean:dist
+
+      # Secrets are optional. Without them a release build is unsigned and the
+      # verification step fails loudly instead of shipping a broken APK.
+      - name: Configure Android signing (release only)
+        if: inputs.profile == 'release'
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; the APK will be unsigned."
+            exit 0
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/houxue-release.jks"
+          umask 077
+          {
+            printf 'storeFile=%s\n' "$RUNNER_TEMP/houxue-release.jks"
+            printf 'storePassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$ANDROID_KEY_ALIAS"
+            printf 'keyPassword=%s\n' "$ANDROID_KEY_PASSWORD"
+          } > src-tauri/gen/android/keystore.properties
+          echo "Signing material written to keystore.properties."
+
+      - name: Build APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--apk --target "$ABI")
+          if [ "$ABI" != "universal" ]; then
+            args+=(--split-per-abi)
+          fi
+          if [ "$PROFILE" = "debug" ]; then
+            args+=(--debug)
+          fi
+          echo "npx tauri android build ${args[*]}"
+          npx tauri android build "${args[@]}"
+
+      - name: Verify signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          mapfile -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | sort)
+          if [ ${#apks[@]} -eq 0 ]; then
+            echo "::error::No APK was produced"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            echo "--- $(basename "$apk") $(du -h "$apk" | cut -f1)"
+            sha256sum "$apk"
+            if "$apksigner" verify --print-certs "$apk" > /tmp/apksigner.txt 2>&1; then
+              grep -E 'Signer #1 certificate (DN|SHA-256)' /tmp/apksigner.txt || true
+            elif [ "$PROFILE" = "release" ]; then
+              echo "::error::Release APK is unsigned. Add ANDROID_KEYSTORE_BASE64 / _PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD."
+              exit 1
+            else
+              echo "Unsigned debug APK (expected for this build)."
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: houxue-android-${{ inputs.profile }}-${{ inputs.abi }}
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Job summary
+        shell: bash
+        run: |
+          {
+            echo "## Houxue Android ($PROFILE / $ABI)"
+            echo
+            echo "Grab the APK from the **Artifacts** section of this run, then:"
+            echo
+            echo '```bash'
+            echo 'adb install -r -t <downloaded>.apk'
+            echo 'adb shell am start -n com.houxue.app/.MainActivity'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
