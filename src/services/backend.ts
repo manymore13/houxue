@@ -5,6 +5,7 @@ import type {
   FileContentPayload,
   FileNode,
   FsChangedEvent,
+  GitCredentialSummary,
   GitDiffPayload,
   GitPushPreview,
   GitPushTagMode,
@@ -124,6 +125,11 @@ export interface BackendAdapter {
   gitPushTag: (root: string, name: string, remote?: string) => Promise<string>;
   gitPushPreview: (root: string) => Promise<GitPushPreview>;
   gitPush: (root: string, pushTags: GitPushTagMode, force: boolean) => Promise<string>;
+  gitClone: (url: string, targetDir: string, branch?: string) => Promise<string>;
+
+  listGitCredentials: () => Promise<GitCredentialSummary[]>;
+  saveGitCredential: (host: string, username: string, token: string) => Promise<GitCredentialSummary>;
+  deleteGitCredential: (host: string) => Promise<void>;
 
   ptySpawn: (shell: TerminalShell, cwd: string, cols: number, rows: number) => Promise<string>;
   ptyWrite: (ptyId: string, data: string) => Promise<void>;

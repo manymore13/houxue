@@ -1152,6 +1152,85 @@ pub async fn git_push(root: String, push_tags: String, force: bool) -> Result<St
     Ok(outputs.join("\n"))
 }
 
+#[tauri::command]
+pub async fn git_clone(
+    url: String,
+    target_dir: String,
+    branch: Option<String>,
+) -> Result<String, String> {
+    let clean_url = url.trim();
+    if clean_url.is_empty() {
+        return Err("仓库地址不能为空".to_string());
+    }
+    let clean_target = target_dir.trim();
+    if clean_target.is_empty() {
+        return Err("目标目录不能为空".to_string());
+    }
+
+    let target_path = PathBuf::from(clean_target);
+    if target_path.exists() {
+        if target_path.is_file() {
+            return Err(format!("目标路径已存在且为文件: {clean_target}"));
+        }
+        let mut entries = fs::read_dir(&target_path)
+            .map_err(|e| format!("无法读取目标目录: {e}"))?;
+        if entries.next().is_some() {
+            return Err(format!("目标目录非空，无法克隆: {clean_target}"));
+        }
+    } else if let Some(parent) = target_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败: {e}"))?;
+        }
+    }
+
+    let mut cmd = Command::new("git");
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .arg("-c")
+        .arg("core.quotepath=false")
+        .arg("clone");
+
+    if let Some(ref b) = branch {
+        let trimmed_branch = b.trim();
+        if !trimmed_branch.is_empty() {
+            cmd.arg("--branch").arg(trimmed_branch);
+        }
+    }
+
+    cmd.arg(clean_url).arg(&target_path);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let output = cmd
+        .output()
+        .await
+        .map_err(|e| format!("无法执行 git clone: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let msg = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(if msg.is_empty() {
+            format!("git clone 失败 (退出码 {:?})", output.status.code())
+        } else {
+            msg
+        });
+    }
+
+    let resolved = fs::canonicalize(&target_path).unwrap_or(target_path);
+    let raw = resolved.to_string_lossy().to_string();
+    #[cfg(target_os = "windows")]
+    let normalized = raw
+        .strip_prefix(r"\\?\UNC\")
+        .map(|s| format!(r"\\{s}"))
+        .or_else(|| raw.strip_prefix(r"\\?\").map(|s| s.to_string()))
+        .unwrap_or(raw);
+    #[cfg(not(target_os = "windows"))]
+    let normalized = raw;
+
+    Ok(normalized)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1459,5 +1538,92 @@ mod tests {
 
         let _ = fs::remove_dir_all(&local_dir);
         let _ = fs::remove_dir_all(&remote_dir);
+    }
+
+    #[tokio::test]
+    async fn clones_bare_repo_and_rejects_non_empty_target() {
+        let seed_dir = make_temp_dir("clone-seed");
+        let bare_dir = make_temp_dir("clone-bare");
+        let clone_default_dir = make_temp_dir("clone-default");
+        let clone_branch_dir = make_temp_dir("clone-branch");
+
+        let seed = seed_dir.to_string_lossy().to_string();
+        let bare = bare_dir.to_string_lossy().to_string();
+
+        run_git(&bare, &["init", "--bare"]).await.unwrap();
+        git_init(seed.clone()).await.unwrap();
+        run_git(&seed, &["config", "user.email", "houxue@example.com"])
+            .await
+            .unwrap();
+        run_git(&seed, &["config", "user.name", "Houxue Test"])
+            .await
+            .unwrap();
+
+        fs::write(seed_dir.join("README.md"), "# Seed\n").unwrap();
+        git_stage(seed.clone(), vec!["README.md".to_string()])
+            .await
+            .unwrap();
+        git_commit(seed.clone(), "init".to_string(), false)
+            .await
+            .unwrap();
+        let default_branch = git_status(seed.clone()).await.unwrap().branch;
+        run_git(&seed, &["remote", "add", "origin", &bare])
+            .await
+            .unwrap();
+        run_git(&seed, &["push", "-u", "origin", &default_branch])
+            .await
+            .unwrap();
+
+        // Create a side branch with another file and push it
+        git_create_branch(seed.clone(), "feat/docs".to_string())
+            .await
+            .unwrap();
+        fs::write(seed_dir.join("GUIDE.md"), "# Guide\n").unwrap();
+        git_stage(seed.clone(), vec!["GUIDE.md".to_string()])
+            .await
+            .unwrap();
+        git_commit(seed.clone(), "add guide".to_string(), false)
+            .await
+            .unwrap();
+        run_git(&seed, &["push", "-u", "origin", "feat/docs"])
+            .await
+            .unwrap();
+
+        // Clone default branch into empty directory
+        let target_default = clone_default_dir.join("repo");
+        let cloned = git_clone(
+            bare.clone(),
+            target_default.to_string_lossy().to_string(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(Path::new(&cloned).join("README.md").exists());
+
+        // Reject cloning into non-empty directory
+        assert!(git_clone(
+            bare.clone(),
+            target_default.to_string_lossy().to_string(),
+            None,
+        )
+        .await
+        .is_err());
+
+        // Clone explicit branch
+        let target_branch = clone_branch_dir.join("repo-branch");
+        let cloned_branch = git_clone(
+            bare,
+            target_branch.to_string_lossy().to_string(),
+            Some("feat/docs".to_string()),
+        )
+        .await
+        .unwrap();
+        assert!(Path::new(&cloned_branch).join("GUIDE.md").exists());
+        assert_eq!(git_status(cloned_branch).await.unwrap().branch, "feat/docs");
+
+        let _ = fs::remove_dir_all(&seed_dir);
+        let _ = fs::remove_dir_all(&bare_dir);
+        let _ = fs::remove_dir_all(&clone_default_dir);
+        let _ = fs::remove_dir_all(&clone_branch_dir);
     }
 }

@@ -278,46 +278,49 @@ impl PtyManager {
 
 #[cfg(not(desktop))]
 #[derive(Clone, Default)]
-pub struct PtyManager;
+pub struct PtyManager(crate::workspace_shell::WorkspaceShellManager);
 
 #[cfg(not(desktop))]
 impl PtyManager {
-    pub fn kill_all(&self) {}
+    pub fn kill_all(&self) {
+        self.0.kill_all();
+    }
 
     pub fn pid(&self, _pty_id: &str) -> Option<u32> {
         None
     }
 
     pub fn active_count(&self) -> usize {
-        0
+        self.0.active_count()
     }
 
     pub fn spawn_with_callbacks<FOut, FExit>(
         &self,
-        _shell: &str,
-        _cwd: &str,
-        _cols: u16,
-        _rows: u16,
-        _on_output: FOut,
-        _on_exit: FExit,
+        shell: &str,
+        cwd: &str,
+        cols: u16,
+        rows: u16,
+        on_output: FOut,
+        on_exit: FExit,
     ) -> Result<String, String>
     where
-        FOut: Fn(&str, String) + Send + 'static,
-        FExit: Fn(&str, i32) + Send + 'static,
+        FOut: Fn(&str, String) + Send + Sync + 'static,
+        FExit: Fn(&str, i32) + Send + Sync + 'static,
     {
-        Err("移动端工作区终端将在下一步启用".to_string())
+        self.0
+            .spawn_with_callbacks(shell, cwd, cols, rows, on_output, on_exit)
     }
 
-    pub fn write(&self, _pty_id: &str, _data: &str) -> Result<(), String> {
-        Ok(())
+    pub fn write(&self, pty_id: &str, data: &str) -> Result<(), String> {
+        self.0.write(pty_id, data)
     }
 
-    pub fn resize(&self, _pty_id: &str, _cols: u16, _rows: u16) -> Result<(), String> {
-        Ok(())
+    pub fn resize(&self, pty_id: &str, cols: u16, rows: u16) -> Result<(), String> {
+        self.0.resize(pty_id, cols, rows)
     }
 
-    pub fn kill(&self, _pty_id: &str) -> Result<(), String> {
-        Ok(())
+    pub fn kill(&self, pty_id: &str) -> Result<(), String> {
+        self.0.kill(pty_id)
     }
 }
 

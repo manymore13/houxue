@@ -277,3 +277,10 @@ export interface PlatformInfo {
   supportsWindowControls: boolean;
   managedWorkspacesDir: string | null;
 }
+
+export interface GitCredentialSummary {
+  host: string;
+  username: string;
+  tokenPreview: string;
+  updatedAt: number;
+}

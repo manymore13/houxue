@@ -1,5 +1,6 @@
 pub mod fs;
 pub mod git;
+pub mod git_credentials;
 pub mod large_file;
 pub mod platform;
 pub mod preview_server;
@@ -9,6 +10,7 @@ pub mod session;
 pub mod updater;
 pub mod watcher;
 pub mod window_fix;
+pub mod workspace_shell;
 
 use fs::SelfWriteGuard;
 use large_file::LargeFileManager;
@@ -93,6 +95,10 @@ pub fn run() {
             git::git_push_tag,
             git::git_push_preview,
             git::git_push,
+            git::git_clone,
+            git_credentials::list_git_credentials,
+            git_credentials::save_git_credential,
+            git_credentials::delete_git_credential,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,

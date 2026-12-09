@@ -4,6 +4,7 @@ import type {
   CommitEntry,
   CommitFileEntry,
   FileNode,
+  GitCredentialSummary,
   GitDiffPayload,
   GitFileEntry,
   GitStatusPayload,
@@ -316,6 +317,7 @@ const commitFilesMap: Record<string, CommitFileEntry[]> = {
 const ptyOutputListeners = new Map<string, Set<(data: string) => void>>();
 const ptyBuffers = new Map<string, string>();
 let ptyCounter = 1;
+const mockCredentials: GitCredentialSummary[] = [];
 
 const SESSION_KEY = "houxue_mock_session_v1";
 
@@ -978,6 +980,36 @@ export const mockBackend: BackendAdapter = {
 
   async gitPush(_root, pushTags, force) {
     return `git push${force ? " --force-with-lease" : ""} (tags: ${pushTags}) completed cleanly (mock)`;
+  },
+
+  async gitClone(_url, targetDir) {
+    return targetDir;
+  },
+
+  async listGitCredentials() {
+    return [...mockCredentials];
+  },
+
+  async saveGitCredential(host, username, token) {
+    const cleanHost = host.trim().replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+    const preview =
+      token.length <= 8 ? "••••" : `${token.slice(0, 4)}…${token.slice(-4)}`;
+    const item: GitCredentialSummary = {
+      host: cleanHost,
+      username: username.trim(),
+      tokenPreview: preview,
+      updatedAt: Math.floor(Date.now() / 1000),
+    };
+    const idx = mockCredentials.findIndex((c) => c.host === cleanHost);
+    if (idx >= 0) mockCredentials[idx] = item;
+    else mockCredentials.push(item);
+    return item;
+  },
+
+  async deleteGitCredential(host) {
+    const cleanHost = host.trim().replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+    const idx = mockCredentials.findIndex((c) => c.host === cleanHost);
+    if (idx >= 0) mockCredentials.splice(idx, 1);
   },
 
   async ptySpawn(shell, cwd) {

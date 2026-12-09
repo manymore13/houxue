@@ -10,6 +10,7 @@ import type {
   FileContentPayload,
   FileNode,
   FsChangedEvent,
+  GitCredentialSummary,
   GitDiffPayload,
   GitPushPreview,
   GitStatusPayload,
@@ -323,6 +324,30 @@ export const tauriBackend: BackendAdapter = {
 
   async gitPush(root, pushTags, force) {
     return invoke<string>("git_push", { root, pushTags, force });
+  },
+
+  async gitClone(url, targetDir, branch) {
+    return invoke<string>("git_clone", {
+      url,
+      targetDir,
+      branch: branch ?? null,
+    });
+  },
+
+  async listGitCredentials() {
+    return invoke<GitCredentialSummary[]>("list_git_credentials");
+  },
+
+  async saveGitCredential(host, username, token) {
+    return invoke<GitCredentialSummary>("save_git_credential", {
+      host,
+      username,
+      token,
+    });
+  },
+
+  async deleteGitCredential(host) {
+    await invoke("delete_git_credential", { host });
   },
 
   async ptySpawn(shell, cwd, cols, rows) {

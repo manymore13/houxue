@@ -1,0 +1,286 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::Manager;
+use url::Url;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct GitCredentialRecord {
+    host: String,
+    username: String,
+    token: String,
+    updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCredentialSummary {
+    pub host: String,
+    pub username: String,
+    pub token_preview: String,
+    pub updated_at: i64,
+}
+
+fn now_epoch_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn credentials_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if let Some(base) = dirs::config_dir() {
+            return Ok(base.join("com.houxue.app").join("git_credentials.json"));
+        }
+    }
+    let base = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("无法定位系统配置目录: {e}"))?;
+    Ok(base.join("git_credentials.json"))
+}
+
+pub fn normalize_host(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("主机地址不能为空".to_string());
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err("主机地址不能包含空白字符".to_string());
+    }
+
+    let candidate = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+
+    let parsed = Url::parse(&candidate).map_err(|_| format!("无效的主机地址或 URL: {trimmed}"))?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| format!("无法解析主机名: {trimmed}"))?
+        .to_ascii_lowercase();
+
+    if host.is_empty() {
+        return Err("主机名不能为空".to_string());
+    }
+
+    match parsed.port() {
+        Some(port) => Ok(format!("{host}:{port}")),
+        None => Ok(host),
+    }
+}
+
+pub fn mask_token(token: &str) -> String {
+    let chars: Vec<char> = token.chars().collect();
+    if chars.len() <= 8 {
+        return "••••".to_string();
+    }
+    let head: String = chars[..4].iter().collect();
+    let tail: String = chars[chars.len() - 4..].iter().collect();
+    format!("{head}…{tail}")
+}
+
+fn to_summary(record: &GitCredentialRecord) -> GitCredentialSummary {
+    GitCredentialSummary {
+        host: record.host.clone(),
+        username: record.username.clone(),
+        token_preview: mask_token(&record.token),
+        updated_at: record.updated_at,
+    }
+}
+
+fn load_records_from_path(path: &Path) -> Result<Vec<GitCredentialRecord>, String> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(path).map_err(|e| format!("读取凭据文件失败: {e}"))?;
+    if raw.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_str::<Vec<GitCredentialRecord>>(&raw)
+        .map_err(|e| format!("解析凭据文件失败: {e}"))
+}
+
+fn save_records_to_path(path: &Path, records: &[GitCredentialRecord]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    }
+    let json =
+        serde_json::to_string_pretty(records).map_err(|e| format!("序列化凭据失败: {e}"))?;
+    let tmp_path = path.with_extension("json.tmp");
+    if fs::write(&tmp_path, &json).is_ok() {
+        if fs::rename(&tmp_path, path).is_ok() {
+            return Ok(());
+        }
+        let _ = fs::remove_file(&tmp_path);
+    }
+    fs::write(path, json).map_err(|e| format!("写入凭据失败: {e}"))
+}
+
+pub fn list_credentials_from_path(path: &Path) -> Result<Vec<GitCredentialSummary>, String> {
+    let records = load_records_from_path(path)?;
+    Ok(records.iter().map(to_summary).collect())
+}
+
+pub fn save_credential_to_path(
+    path: &Path,
+    host: &str,
+    username: &str,
+    token: &str,
+) -> Result<GitCredentialSummary, String> {
+    let norm_host = normalize_host(host)?;
+    let clean_user = username.trim();
+    if clean_user.is_empty() {
+        return Err("用户名不能为空".to_string());
+    }
+    let clean_token = token.trim();
+    if clean_token.is_empty() {
+        return Err("Token / 密码不能为空".to_string());
+    }
+
+    let mut records = load_records_from_path(path).unwrap_or_default();
+    let new_rec = GitCredentialRecord {
+        host: norm_host.clone(),
+        username: clean_user.to_string(),
+        token: clean_token.to_string(),
+        updated_at: now_epoch_secs(),
+    };
+
+    if let Some(existing) = records.iter_mut().find(|r| r.host == norm_host) {
+        *existing = new_rec.clone();
+    } else {
+        records.push(new_rec.clone());
+    }
+
+    save_records_to_path(path, &records)?;
+    Ok(to_summary(&new_rec))
+}
+
+pub fn delete_credential_from_path(path: &Path, host: &str) -> Result<(), String> {
+    let norm_host = normalize_host(host)?;
+    let mut records = load_records_from_path(path)?;
+    let before = records.len();
+    records.retain(|r| r.host != norm_host);
+    if records.len() != before {
+        save_records_to_path(path, &records)?;
+    }
+    Ok(())
+}
+
+pub fn resolve_credential_from_path(path: &Path, url_or_host: &str) -> Option<(String, String)> {
+    let norm_host = normalize_host(url_or_host).ok()?;
+    let records = load_records_from_path(path).ok()?;
+    records
+        .into_iter()
+        .find(|r| r.host == norm_host)
+        .map(|r| (r.username, r.token))
+}
+
+#[tauri::command]
+pub fn list_git_credentials(app: tauri::AppHandle) -> Result<Vec<GitCredentialSummary>, String> {
+    let path = credentials_file_path(&app)?;
+    list_credentials_from_path(&path)
+}
+
+#[tauri::command]
+pub fn save_git_credential(
+    app: tauri::AppHandle,
+    host: String,
+    username: String,
+    token: String,
+) -> Result<GitCredentialSummary, String> {
+    let path = credentials_file_path(&app)?;
+    save_credential_to_path(&path, &host, &username, &token)
+}
+
+#[tauri::command]
+pub fn delete_git_credential(app: tauri::AppHandle, host: String) -> Result<(), String> {
+    let path = credentials_file_path(&app)?;
+    delete_credential_from_path(&path, &host)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    fn temp_cred_path(label: &str) -> PathBuf {
+        std::env::temp_dir()
+            .join(format!("houxue-test-cred-{label}-{}", Uuid::new_v4()))
+            .join("git_credentials.json")
+    }
+
+    #[test]
+    fn normalizes_hosts_and_urls() {
+        assert_eq!(normalize_host("GitHub.com").unwrap(), "github.com");
+        assert_eq!(
+            normalize_host("https://GitHub.com/manymore13/houxue.git").unwrap(),
+            "github.com"
+        );
+        assert_eq!(
+            normalize_host("http://GitLab.Local:8443/team/repo.git").unwrap(),
+            "gitlab.local:8443"
+        );
+        assert_eq!(
+            normalize_host("https://github.com:443/user/repo").unwrap(),
+            "github.com"
+        );
+        assert!(normalize_host("").is_err());
+        assert!(normalize_host("bad host").is_err());
+    }
+
+    #[test]
+    fn masks_tokens_safely() {
+        assert_eq!(mask_token("short"), "••••");
+        assert_eq!(mask_token("12345678"), "••••");
+        assert_eq!(mask_token("ghp_1234567890abcd"), "ghp_…abcd");
+    }
+
+    #[test]
+    fn crud_and_resolve_round_trip() {
+        let path = temp_cred_path("crud");
+        assert!(list_credentials_from_path(&path).unwrap().is_empty());
+
+        let saved = save_credential_to_path(
+            &path,
+            "https://github.com/manymore13/houxue.git",
+            "alice",
+            "ghp_secret_token_9988",
+        )
+        .unwrap();
+        assert_eq!(saved.host, "github.com");
+        assert_eq!(saved.username, "alice");
+        assert_eq!(saved.token_preview, "ghp_…9988");
+
+        // Upsert same host updates username/token
+        let updated = save_credential_to_path(
+            &path,
+            "GITHUB.COM",
+            "alice2",
+            "ghp_updated_token_1122",
+        )
+        .unwrap();
+        assert_eq!(updated.username, "alice2");
+        assert_eq!(list_credentials_from_path(&path).unwrap().len(), 1);
+
+        // Resolve by full repo URL
+        assert_eq!(
+            resolve_credential_from_path(&path, "https://github.com/other/repo.git"),
+            Some(("alice2".to_string(), "ghp_updated_token_1122".to_string()))
+        );
+        assert_eq!(
+            resolve_credential_from_path(&path, "https://gitee.com/other/repo.git"),
+            None
+        );
+
+        delete_credential_from_path(&path, "github.com").unwrap();
+        assert!(list_credentials_from_path(&path).unwrap().is_empty());
+
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+}
