@@ -35,7 +35,10 @@
 7. **Git Tag 与 Push 语义**：
    - `GitPushModal`（`Ctrl+Shift+K` / 工具栏与菜单 Push / `Commit and Push...`）提供双栏待推送 Commits + 变更文件预览、Tag 预览、`Push tags`（`Current Branch` / `All`，持久化上次偏好）与 `Force Push`（`--force-with-lease`）。
    - 后端 `git_push` 分步执行分支推送与 Tag 推送（避免 `git push --tags` 漏推分支），且 `Current Branch` 模式通过 `git tag --merged HEAD` 一并推送当前分支可达的轻量与附注 Tag（避免原生 `--follow-tags` 忽略轻量 Tag）。
-8. **CI 发布约束**：`.github/workflows/release.yml` 会在构建前从推送的 `v*` Git Tag（或 `workflow_dispatch` 的 `version` 输入）自动解析版本号并运行 `node scripts/release.mjs <version> --no-git`，临时同步更新 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock`，因此只需打 Tag 并推送即可触发打包，无需提前在源码中手动修改版本号（本地同步工具 `npm run release` 仍保留可用）；前端 `AboutModal.tsx` 通过 `vite.config.ts` 注入的 `__APP_VERSION__` 自动读取 `package.json` 版本号；Windows 便携版 zip 上传前支持删除同名旧资产保证幂等。
+8. **CI 发布约束与 AI 辅助发版流程**：
+   - `.github/workflows/release.yml` 采用 `prepare` → `publish-tauri` 两阶段流水线：顶层 `concurrency` 按版本分组（`release-${{ inputs.version || github.ref }}`，`cancel-in-progress: true`），避免同版本重跑冲突；`prepare` 单 Job 解析 `v*` Tag（或 `workflow_dispatch` `version` 输入）、按版本号是否含 `-` 自动判定 `prerelease`、按 `CHANGELOG.md` 对应章节 → GitHub `generate-notes` API → `git log` 三级兜底生成 Release Notes，并预先创建/更新唯一的 Draft Release。
+   - `publish-tauri` 在构建前运行 `node scripts/release.mjs <version> --no-git` 临时同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`，因此无需在源码中提前修改版本号；前端 `AboutModal.tsx` 通过 `vite.config.ts` 注入的 `__APP_VERSION__` 自动读取 `package.json` 版本号；Windows 便携版 zip 上传前支持删除同名旧资产保证幂等。
+   - **本地 AI 辅助发版规约**（当用户要求“帮我发个新版本”/“发版”时）：检查上一个 Tag 至 `HEAD` 的 `git log` 与改动摘要，按 SemVer 判断 `patch` / `minor` / `major`（`0.x` 阶段不擅自跳至 `1.0.0`），为新版本撰写 `CHANGELOG.md` 发布说明并向用户确认版本与内容后，提交 `CHANGELOG.md`、打 `vX.Y.Z` Tag 并推送触发 CI（不手动修改版本号文件）。
 
 ## 4. 常用命令与验证标准
 - 前端浏览器预览：`npm run dev`（`http://localhost:5173/`）

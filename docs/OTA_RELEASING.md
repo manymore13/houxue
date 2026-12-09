@@ -34,20 +34,20 @@ Houxue uses Tauri's official `tauri-plugin-updater` with Minisign cryptographic 
 
 ## 2. How Releases Work
 
-1. Move your changes in `CHANGELOG.md` under a matching version heading:
+1. *(Optional)* Add a `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md` and commit it. If omitted, CI automatically falls back to GitHub's generated release notes / `git log`.
 
-   ```markdown
-   ## [0.2.0] - 2026-12-10
-   ```
-
-2. Bump version files and push the tag:
+2. Create and push an immutable Git tag (no manual version-file edits required):
 
    ```bash
-   npm run release -- minor --push
+   git tag v0.2.0
+   git push origin main v0.2.0
    ```
 
+   *(Tags containing `-`, such as `v0.2.0-rc.1`, are automatically marked as GitHub **Pre-release** so they do not trigger OTA updates for stable users.)*
+
 3. `.github/workflows/release.yml` automatically:
-   - Extracts the `## [x.y.z]` section from `CHANGELOG.md` into the GitHub Release body and `latest.json` (`notes`).
+   - Runs a single `prepare` job (protected by per-version `concurrency`) to resolve the version, generate Release Notes (`CHANGELOG.md` -> GitHub `generate-notes` API -> `git log`), and create/update a single Draft Release.
+   - Runs `node scripts/release.mjs <version> --no-git` on each build runner to sync the version across `package.json`, `tauri.conf.json`, and Cargo files before building.
    - Enables `createUpdaterArtifacts: true` via `src-tauri/tauri.updater.ci.json` **only when `TAURI_SIGNING_PRIVATE_KEY` is configured** (so open-source contributors can build locally or in forks without a private key).
    - Signs updater bundles (`.sig`) and uploads `latest.json` to the Draft Release.
    - Packages `houxue_<ver>_x64-portable.zip` for Windows portable users.
