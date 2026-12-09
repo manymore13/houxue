@@ -92,6 +92,7 @@ interface UiState {
   gitPushModalOpen: boolean;
   gitCloneModalOpen: boolean;
   newWorkspaceModalOpen: boolean;
+  workspacePickerOpen: boolean;
   gitNewTagTarget: GitNewTagTarget | null;
   gitDeleteTagName: string | null;
   commitFocusTrigger: number;
@@ -150,6 +151,7 @@ interface UiState {
   setGitPushModalOpen: (v: boolean) => void;
   setGitCloneModalOpen: (v: boolean) => void;
   setNewWorkspaceModalOpen: (v: boolean) => void;
+  setWorkspacePickerOpen: (v: boolean) => void;
   setGitNewTagTarget: (target: GitNewTagTarget | null) => void;
   setGitDeleteTagName: (name: string | null) => void;
   closeAllModals: () => void;
@@ -194,6 +196,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   gitPushModalOpen: false,
   gitCloneModalOpen: false,
   newWorkspaceModalOpen: false,
+  workspacePickerOpen: false,
   gitNewTagTarget: null,
   gitDeleteTagName: null,
   commitFocusTrigger: 0,
@@ -302,6 +305,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   setGitPushModalOpen: (v) => set({ gitPushModalOpen: v }),
   setGitCloneModalOpen: (v) => set({ gitCloneModalOpen: v }),
   setNewWorkspaceModalOpen: (v) => set({ newWorkspaceModalOpen: v }),
+  setWorkspacePickerOpen: (v) => set({ workspacePickerOpen: v }),
   setGitNewTagTarget: (target) => set({ gitNewTagTarget: target }),
   setGitDeleteTagName: (name) => set({ gitDeleteTagName: name }),
   setPlatformInfo: (info) => set({ platformInfo: info }),
@@ -319,6 +323,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       gitPushModalOpen: false,
       gitCloneModalOpen: false,
       newWorkspaceModalOpen: false,
+      workspacePickerOpen: false,
       gitNewTagTarget: null,
       gitDeleteTagName: null,
     }),

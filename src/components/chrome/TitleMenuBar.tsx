@@ -224,6 +224,7 @@ export function TitleMenuBar() {
   const setNewEntryModalMode = useUiStore((s) => s.setNewEntryModalMode);
   const setGitCloneModalOpen = useUiStore((s) => s.setGitCloneModalOpen);
   const setNewWorkspaceModalOpen = useUiStore((s) => s.setNewWorkspaceModalOpen);
+  const setWorkspacePickerOpen = useUiStore((s) => s.setWorkspacePickerOpen);
   const setLocalHistoryVisible = useUiStore((s) => s.setLocalHistoryVisible);
   const setPutLabelVisible = useUiStore((s) => s.setPutLabelVisible);
   const setInvalidateCachesVisible = useUiStore((s) => s.setInvalidateCachesVisible);
@@ -268,9 +269,9 @@ export function TitleMenuBar() {
     // workspace fs commands can address. Point at the two entry points that do
     // produce a real path instead of opening a broken tree.
     if (platform.isMobile) {
-      setStatusMessage(
-        "On mobile use File > New Workspace... or Clone Repository..."
-      );
+      // The system picker hands back a content:// URI we cannot use; offer the
+      // repositories already living in the managed workspace directory instead.
+      setWorkspacePickerOpen(true);
       return;
     }
     const chosen = await backend.pickFolder();

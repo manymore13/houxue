@@ -1,6 +1,15 @@
 import { useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
-import { FolderOpen, Search, AlignCenter, Maximize2, RotateCw, ExternalLink, Download } from "lucide-react";
+import {
+  FolderOpen,
+  FolderPlus,
+  Search,
+  AlignCenter,
+  Maximize2,
+  RotateCw,
+  ExternalLink,
+  Download,
+} from "lucide-react";
 import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -326,11 +335,7 @@ export function EditorWorkspace() {
                 type="button"
                 onClick={async () => {
                   if (platform.isMobile) {
-                    useUiStore
-                      .getState()
-                      .setStatusMessage(
-                        "On mobile use New Workspace or Clone Repository below"
-                      );
+                    useUiStore.getState().setWorkspacePickerOpen(true);
                     return;
                   }
                   const chosen = await backend.pickFolder();
@@ -341,8 +346,10 @@ export function EditorWorkspace() {
                 className="flex items-center gap-2 hover:text-[#000000] text-left"
               >
                 <FolderOpen size={14} strokeWidth={1.5} />
-                <span>Open Folder...</span>
-                <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+O</span>
+                <span>{platform.isMobile ? "Open Workspace..." : "Open Folder..."}</span>
+                {!platform.isMobile && (
+                  <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+O</span>
+                )}
               </button>
               <button
                 type="button"
@@ -352,6 +359,16 @@ export function EditorWorkspace() {
                 <Download size={14} strokeWidth={1.5} />
                 <span>Clone Repository...</span>
               </button>
+              {platform.isMobile && (
+                <button
+                  type="button"
+                  onClick={() => useUiStore.getState().setNewWorkspaceModalOpen(true)}
+                  className="flex items-center gap-2 hover:text-[#000000] text-left"
+                >
+                  <FolderPlus size={14} strokeWidth={1.5} />
+                  <span>New Workspace...</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setQuickOpenVisible(true)}
