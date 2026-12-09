@@ -4,7 +4,7 @@ export type BottomToolTab = "git" | "terminal";
 export type GitSubTab = "changes" | "log";
 export type DiffViewMode = "unified" | "side-by-side";
 export type TerminalShell = "powershell" | "cmd";
-export type SettingsTab = "appearance" | "editor" | "markdown" | "keymap";
+export type SettingsTab = "appearance" | "editor" | "markdown" | "git" | "keymap";
 export type NewEntryMode = "file" | "markdown" | "directory";
 export type ThemeId = "intellij-light" | "darcula" | "high-contrast-light";
 

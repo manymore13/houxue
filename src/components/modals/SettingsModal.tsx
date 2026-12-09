@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Minus, Plus, RotateCcw, Search, X } from "lucide-react";
 import { DEFAULT_IDE_SETTINGS, type IdeSettings, useUiStore } from "../../stores/uiStore";
 import { useUpdateStore } from "../../stores/updateStore";
+import { GitCredentialsSection } from "./GitCredentialsSection";
 import { persistSessionNow } from "../../services/sessionPersistence";
 import type { MarkdownViewMode, SettingsTab, ThemeId } from "../../types/models";
 import {
@@ -23,6 +24,7 @@ const NAV_ITEMS: Array<{ id: SettingsTab; label: string }> = [
   { id: "appearance", label: "Appearance & Behavior" },
   { id: "editor", label: "Editor" },
   { id: "markdown", label: "Markdown" },
+  { id: "git", label: "Git" },
   { id: "keymap", label: "Keymap" },
 ];
 
@@ -783,6 +785,8 @@ export function SettingsModal() {
                 </div>
               </div>
             )}
+
+            {activeTab === "git" && <GitCredentialsSection />}
 
             {activeTab === "keymap" && (
               <div className="space-y-3">
