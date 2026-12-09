@@ -13,6 +13,7 @@ import { useWorkspaceStore } from "./stores/workspaceStore";
 import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
 import { useLongPressMenu } from "./hooks/useLongPressMenu";
 import { useNarrowViewport } from "./hooks/useNarrowViewport";
+import { useKeyboardInset } from "./hooks/useKeyboardInset";
 import { applyUiFontToDocument } from "./utils/uiFont";
 
 import { TitleMenuBar } from "./components/chrome/TitleMenuBar";
@@ -80,6 +81,7 @@ export default function App() {
   const setWindowFocused = useUiStore((s) => s.setWindowFocused);
 
   const isNarrow = useNarrowViewport();
+  const keyboardInset = useKeyboardInset();
 
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const recentWorkspaces = useWorkspaceStore((s) => s.recentWorkspaces);
@@ -406,7 +408,16 @@ export default function App() {
   };
 
   return (
-    <div className="houxue-app-shell h-[100dvh] w-screen flex flex-col bg-chrome text-ink overflow-hidden border border-subtle">
+    <div
+      className="houxue-app-shell h-[100dvh] w-screen flex flex-col bg-chrome text-ink overflow-hidden border border-subtle"
+      style={
+        keyboardInset > 0
+          ? {
+              paddingBottom: `calc(${keyboardInset}px + env(safe-area-inset-bottom))`,
+            }
+          : undefined
+      }
+    >
       {/* 区域 1：自定义标题栏 + 经典菜单栏 (28px) */}
       <TitleMenuBar />
 

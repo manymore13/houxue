@@ -6,6 +6,8 @@ import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useNarrowViewport } from "../../hooks/useNarrowViewport";
+import { usePlatform } from "../../hooks/usePlatform";
+import { TouchKeyBar } from "./TouchKeyBar";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { LargeFileViewer } from "./LargeFileViewer";
 import { MarkdownPreview } from "./MarkdownPreview";
@@ -41,6 +43,7 @@ export function EditorWorkspace() {
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
   const setGitCloneModalOpen = useUiStore((s) => s.setGitCloneModalOpen);
   const isNarrow = useNarrowViewport();
+  const platform = usePlatform();
   const theme = useUiStore((s) => s.theme);
 
   const [splitRatio, setSplitRatio] = useState(0.5);
@@ -448,6 +451,10 @@ export function EditorWorkspace() {
           </>
         )}
       </div>
+
+      {platform.isMobile && activeTab && showEditor && !activeTab.isVirtual && !activeTab.isBinary && (
+        <TouchKeyBar />
+      )}
     </section>
   );
 }
