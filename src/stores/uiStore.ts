@@ -25,6 +25,8 @@ export interface IdeSettings {
   defaultEol: "LF" | "CRLF";
   powerSaveMode: boolean;
   keybindings: Record<string, string>;
+  autoCheckUpdates: boolean;
+  updateMirrorPrefix: string;
 }
 
 export const DEFAULT_IDE_SETTINGS: IdeSettings = {
@@ -43,6 +45,8 @@ export const DEFAULT_IDE_SETTINGS: IdeSettings = {
   defaultEol: "LF",
   powerSaveMode: false,
   keybindings: {},
+  autoCheckUpdates: true,
+  updateMirrorPrefix: "",
 };
 
 export type ToastKind = "info" | "success" | "warning" | "error";
@@ -83,6 +87,7 @@ interface UiState {
   putLabelVisible: boolean;
   invalidateCachesVisible: boolean;
   aboutModalVisible: boolean;
+  updateModalVisible: boolean;
   gitPushModalOpen: boolean;
   gitNewTagTarget: GitNewTagTarget | null;
   gitDeleteTagName: string | null;
@@ -104,6 +109,9 @@ interface UiState {
   defaultEol: "LF" | "CRLF";
   powerSaveMode: boolean;
   keybindings: Record<string, string>;
+  autoCheckUpdates: boolean;
+  updateMirrorPrefix: string;
+  skippedUpdateVersion: string | null;
 
   setLeftWidth: (w: number) => void;
   setBottomHeight: (h: number) => void;
@@ -130,6 +138,8 @@ interface UiState {
   setPutLabelVisible: (v: boolean) => void;
   setInvalidateCachesVisible: (v: boolean) => void;
   setAboutModalVisible: (v: boolean) => void;
+  setUpdateModalVisible: (v: boolean) => void;
+  setSkippedUpdateVersion: (v: string | null) => void;
   setGitPushModalOpen: (v: boolean) => void;
   setGitNewTagTarget: (target: GitNewTagTarget | null) => void;
   setGitDeleteTagName: (name: string | null) => void;
@@ -171,10 +181,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   putLabelVisible: false,
   invalidateCachesVisible: false,
   aboutModalVisible: false,
+  updateModalVisible: false,
   gitPushModalOpen: false,
   gitNewTagTarget: null,
   gitDeleteTagName: null,
   commitFocusTrigger: 0,
+  skippedUpdateVersion: null,
   ...DEFAULT_IDE_SETTINGS,
 
   setLeftWidth: (w) => {
@@ -273,6 +285,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   setPutLabelVisible: (v) => set({ putLabelVisible: v }),
   setInvalidateCachesVisible: (v) => set({ invalidateCachesVisible: v }),
   setAboutModalVisible: (v) => set({ aboutModalVisible: v }),
+  setUpdateModalVisible: (v) => set({ updateModalVisible: v }),
+  setSkippedUpdateVersion: (v) => set({ skippedUpdateVersion: v }),
   setGitPushModalOpen: (v) => set({ gitPushModalOpen: v }),
   setGitNewTagTarget: (target) => set({ gitNewTagTarget: target }),
   setGitDeleteTagName: (name) => set({ gitDeleteTagName: name }),
@@ -286,6 +300,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       putLabelVisible: false,
       invalidateCachesVisible: false,
       aboutModalVisible: false,
+      updateModalVisible: false,
       gitPushModalOpen: false,
       gitNewTagTarget: null,
       gitDeleteTagName: null,
@@ -331,6 +346,11 @@ export const useUiStore = create<UiState>((set, get) => ({
       defaultEol: patch.defaultEol ?? s.defaultEol,
       powerSaveMode: patch.powerSaveMode ?? s.powerSaveMode,
       keybindings: patch.keybindings !== undefined ? { ...patch.keybindings } : s.keybindings,
+      autoCheckUpdates: patch.autoCheckUpdates ?? s.autoCheckUpdates,
+      updateMirrorPrefix:
+        patch.updateMirrorPrefix !== undefined
+          ? patch.updateMirrorPrefix.trim()
+          : s.updateMirrorPrefix,
     })),
 
   adjustUiFontSize: (delta) =>
@@ -389,5 +409,11 @@ export const useUiStore = create<UiState>((set, get) => ({
       defaultEol: patch.defaultEol ?? s.defaultEol,
       powerSaveMode: patch.powerSaveMode ?? s.powerSaveMode,
       keybindings: patch.keybindings ?? s.keybindings,
+      autoCheckUpdates: patch.autoCheckUpdates ?? s.autoCheckUpdates,
+      updateMirrorPrefix: patch.updateMirrorPrefix ?? s.updateMirrorPrefix,
+      skippedUpdateVersion:
+        patch.skippedUpdateVersion !== undefined
+          ? patch.skippedUpdateVersion
+          : s.skippedUpdateVersion,
     })),
 }));

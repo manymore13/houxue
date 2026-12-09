@@ -242,6 +242,24 @@ export interface SessionState {
   defaultEol?: "LF" | "CRLF";
   powerSaveMode?: boolean;
   keybindings?: Record<string, string>;
+  autoCheckUpdates?: boolean;
+  updateMirrorPrefix?: string;
+  skippedUpdateVersion?: string | null;
+}
+
+export interface UpdateCheckResult {
+  available: boolean;
+  currentVersion: string;
+  version: string | null;
+  date: string | null;
+  body: string | null;
+  releaseUrl: string;
+}
+
+export interface UpdateProgressEvent {
+  downloaded: number;
+  total: number | null;
+  percent: number | null;
 }
 
 export interface FsChangedEvent {

@@ -5,6 +5,7 @@ pub mod preview_server;
 pub mod pty;
 pub mod search;
 pub mod session;
+pub mod updater;
 pub mod watcher;
 pub mod window_fix;
 
@@ -15,12 +16,15 @@ use pty::PtyManager;
 use search::{SearchCancelState, WorkspaceIndexState};
 use std::sync::Arc;
 use tauri::{Manager, RunEvent};
+use updater::PendingUpdateState;
 use watcher::WatcherState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             if let Some(main_window) = app.get_webview_window("main") {
                 window_fix::install_window_fix(&main_window);
@@ -32,6 +36,7 @@ pub fn run() {
         .manage(PtyManager::default())
         .manage(PreviewServerState::default())
         .manage(LargeFileManager::default())
+        .manage(PendingUpdateState::default())
         .manage(Arc::new(WorkspaceIndexState::default()))
         .manage(Arc::new(SearchCancelState::default()))
         .invoke_handler(tauri::generate_handler![
@@ -85,6 +90,8 @@ pub fn run() {
             pty::pty_write,
             pty::pty_resize,
             pty::pty_kill,
+            updater::updater_check,
+            updater::updater_install,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Houxue application");

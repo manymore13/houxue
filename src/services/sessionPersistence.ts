@@ -37,6 +37,9 @@ export function buildSessionSnapshot(): SessionState {
     defaultEol: ui.defaultEol,
     powerSaveMode: ui.powerSaveMode,
     keybindings: ui.keybindings,
+    autoCheckUpdates: ui.autoCheckUpdates,
+    updateMirrorPrefix: ui.updateMirrorPrefix,
+    skippedUpdateVersion: ui.skippedUpdateVersion,
   };
 }
 

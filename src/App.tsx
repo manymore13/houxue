@@ -8,6 +8,7 @@ import {
   DEFAULT_LEFT_WIDTH,
   useUiStore,
 } from "./stores/uiStore";
+import { useUpdateStore } from "./stores/updateStore";
 import { useWorkspaceStore } from "./stores/workspaceStore";
 import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
 import { applyUiFontToDocument } from "./utils/uiFont";
@@ -30,6 +31,7 @@ import { NewEntryModal } from "./components/modals/NewEntryModal";
 import { LocalHistoryModal } from "./components/modals/LocalHistoryModal";
 import { InvalidateCachesModal } from "./components/modals/InvalidateCachesModal";
 import { AboutModal } from "./components/modals/AboutModal";
+import { UpdateModal } from "./components/modals/UpdateModal";
 import { GitNewTagModal } from "./components/modals/GitNewTagModal";
 import { GitDeleteTagModal } from "./components/modals/GitDeleteTagModal";
 import { GitPushModal } from "./components/modals/GitPushModal";
@@ -64,6 +66,9 @@ export default function App() {
   const defaultEol = useUiStore((s) => s.defaultEol);
   const powerSaveMode = useUiStore((s) => s.powerSaveMode);
   const keybindings = useUiStore((s) => s.keybindings);
+  const autoCheckUpdates = useUiStore((s) => s.autoCheckUpdates);
+  const updateMirrorPrefix = useUiStore((s) => s.updateMirrorPrefix);
+  const skippedUpdateVersion = useUiStore((s) => s.skippedUpdateVersion);
   const setLeftWidth = useUiStore((s) => s.setLeftWidth);
   const setBottomHeight = useUiStore((s) => s.setBottomHeight);
   const setWindowFocused = useUiStore((s) => s.setWindowFocused);
@@ -130,6 +135,7 @@ export default function App() {
   // Load saved session on startup
   useEffect(() => {
     let mounted = true;
+    let updateCheckTimer: number | null = null;
     const init = async () => {
       let loadSucceeded = false;
       try {
@@ -164,12 +170,24 @@ export default function App() {
         if (mounted && loadSucceeded) {
           sessionReadyRef.current = true;
           markSessionHydrated();
+          const ui = useUiStore.getState();
+          if (ui.autoCheckUpdates && !ui.powerSaveMode) {
+            updateCheckTimer = window.setTimeout(() => {
+              const latestUi = useUiStore.getState();
+              if (latestUi.autoCheckUpdates && !latestUi.powerSaveMode) {
+                void useUpdateStore.getState().checkForUpdates({ silent: true });
+              }
+            }, 4000);
+          }
         }
       }
     };
     void init();
     return () => {
       mounted = false;
+      if (updateCheckTimer !== null) {
+        window.clearTimeout(updateCheckTimer);
+      }
     };
   }, []);
 
@@ -211,6 +229,9 @@ export default function App() {
         defaultEol,
         powerSaveMode,
         keybindings,
+        autoCheckUpdates,
+        updateMirrorPrefix,
+        skippedUpdateVersion,
       });
     }, 500);
     return () => window.clearTimeout(timer);
@@ -243,6 +264,9 @@ export default function App() {
     defaultEol,
     powerSaveMode,
     keybindings,
+    autoCheckUpdates,
+    updateMirrorPrefix,
+    skippedUpdateVersion,
   ]);
 
   // Subscribe to Rust filesystem watcher & git dirty events
@@ -426,6 +450,7 @@ export default function App() {
       <LocalHistoryModal />
       <InvalidateCachesModal />
       <AboutModal />
+      <UpdateModal />
       <GitNewTagModal />
       <GitDeleteTagModal />
       <GitPushModal />

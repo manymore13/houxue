@@ -26,6 +26,7 @@ import { persistSessionNow } from "../../services/sessionPersistence";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
+import { useUpdateStore } from "../../stores/updateStore";
 import { extractBaseName, useWorkspaceStore } from "../../stores/workspaceStore";
 import { exportMarkdownToHtml } from "../../utils/exportHtml";
 import { getActiveShortcut, type KeymapActionId } from "../../utils/keymap";
@@ -758,6 +759,11 @@ export function TitleMenuBar() {
       {
         label: "Keymap Reference",
         onClick: () => setSettingsModalTab("keymap"),
+      },
+      {
+        label: "Check for Updates...",
+        icon: <RefreshCw size={12} />,
+        onClick: () => void useUpdateStore.getState().checkForUpdates({ silent: false }),
       },
       { label: "", divider: true },
       {

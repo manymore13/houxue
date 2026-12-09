@@ -34,6 +34,9 @@ pub struct SessionState {
     pub default_eol: String,
     pub power_save_mode: bool,
     pub keybindings: HashMap<String, String>,
+    pub auto_check_updates: bool,
+    pub update_mirror_prefix: String,
+    pub skipped_update_version: Option<String>,
 }
 
 impl Default for SessionState {
@@ -67,6 +70,9 @@ impl Default for SessionState {
             default_eol: "LF".to_string(),
             power_save_mode: false,
             keybindings: HashMap::new(),
+            auto_check_updates: true,
+            update_mirror_prefix: String::new(),
+            skipped_update_version: None,
         }
     }
 }
@@ -170,6 +176,9 @@ mod tests {
             default_eol: "CRLF".to_string(),
             power_save_mode: true,
             keybindings: HashMap::from([("settings".to_string(), "Ctrl+,".to_string())]),
+            auto_check_updates: false,
+            update_mirror_prefix: "https://ghfast.top/".to_string(),
+            skipped_update_version: Some("0.2.0".to_string()),
         };
 
         save_session_to_path(&path, &state).expect("save should succeed");
@@ -196,6 +205,9 @@ mod tests {
         assert_eq!(partial.left_width, 240.0);
         assert_eq!(partial.markdown_mode, "split");
         assert_eq!(partial.html_preview_mode, "split");
+        assert!(partial.auto_check_updates);
+        assert_eq!(partial.update_mirror_prefix, "");
+        assert_eq!(partial.skipped_update_version, None);
         assert_eq!(partial.ui_font_family, "System UI");
         assert_eq!(partial.ui_font_size, 12.0);
 

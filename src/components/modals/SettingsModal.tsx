@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Minus, Plus, RotateCcw, Search, X } from "lucide-react";
 import { DEFAULT_IDE_SETTINGS, type IdeSettings, useUiStore } from "../../stores/uiStore";
+import { useUpdateStore } from "../../stores/updateStore";
 import { persistSessionNow } from "../../services/sessionPersistence";
 import type { MarkdownViewMode, SettingsTab, ThemeId } from "../../types/models";
 import {
@@ -104,6 +105,8 @@ export function SettingsModal() {
         defaultEol: s.defaultEol,
         powerSaveMode: s.powerSaveMode,
         keybindings: { ...s.keybindings },
+        autoCheckUpdates: s.autoCheckUpdates,
+        updateMirrorPrefix: s.updateMirrorPrefix,
       });
       setDraftMdMode(s.markdownMode);
       setDraftPreviewCentered(s.previewCentered);
@@ -526,8 +529,59 @@ export function SettingsModal() {
                       <span>Enable Power Save Mode</span>
                     </label>
                     <p className="text-[11px] text-[#787878] ml-5 mt-0.5">
-                      Pauses background file watcher refreshes and scheduled auto-save to conserve CPU and battery.
+                      Pauses background file watcher refreshes, scheduled auto-save, and automatic startup update checks to conserve CPU and battery.
                     </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-[#EEEEEE] space-y-2.5">
+                    <div className="text-[12px] font-semibold text-[#1D1D1D]">
+                      Software Updates (OTA)
+                    </div>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={draft.autoCheckUpdates}
+                        onChange={(e) =>
+                          setDraft((d) => ({ ...d, autoCheckUpdates: e.target.checked }))
+                        }
+                      />
+                      <span>Automatically check for updates on startup (Stable channel)</span>
+                    </label>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-3">
+                        <label className="w-[175px] text-[#333333] shrink-0">
+                          Mirror / proxy prefix:
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.updateMirrorPrefix}
+                          onChange={(e) =>
+                            setDraft((d) => ({ ...d, updateMirrorPrefix: e.target.value }))
+                          }
+                          placeholder="Optional, e.g. https://ghfast.top/"
+                          className="flex-1 min-w-0 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF] font-mono text-[11px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateSettings({
+                              autoCheckUpdates: draft.autoCheckUpdates,
+                              updateMirrorPrefix: draft.updateMirrorPrefix,
+                            });
+                            void persistSessionNow();
+                            setActiveTab(null);
+                            void useUpdateStore.getState().checkForUpdates({ silent: false });
+                          }}
+                          className="px-2.5 py-1 bg-white border border-[#B5B5B5] text-[#1D1D1D] rounded-[3px] hover:bg-[#EAEAEA] shrink-0"
+                        >
+                          Check Now
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-[#787878] ml-[187px]">
+                        Leave empty to use GitHub Releases directly. Minisign signature verification is always enforced even when a mirror prefix is set.
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>

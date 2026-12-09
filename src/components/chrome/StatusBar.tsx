@@ -1,7 +1,8 @@
-import { Lock, Unlock, Maximize2, Zap } from "lucide-react";
+import { Download, Lock, Unlock, Maximize2, Zap } from "lucide-react";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
+import { useUpdateStore } from "../../stores/updateStore";
 import { BranchDropdown } from "./BranchDropdown";
 import { IdeaToolGitIcon } from "../icons/IdeaIcons";
 
@@ -13,6 +14,12 @@ export function StatusBar() {
   const updateSettings = useUiStore((s) => s.updateSettings);
   const powerSaveMode = useUiStore((s) => s.powerSaveMode);
   const togglePowerSaveMode = useUiStore((s) => s.togglePowerSaveMode);
+  const skippedUpdateVersion = useUiStore((s) => s.skippedUpdateVersion);
+  const setUpdateModalVisible = useUiStore((s) => s.setUpdateModalVisible);
+
+  const updateStatus = useUpdateStore((s) => s.status);
+  const updateInfo = useUpdateStore((s) => s.updateInfo);
+  const updateProgress = useUpdateStore((s) => s.progress);
 
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
@@ -33,6 +40,28 @@ export function StatusBar() {
       </div>
 
       <div className="flex items-center gap-3.5 shrink-0 text-[#1D1D1D]">
+        {((updateStatus === "available" &&
+          updateInfo?.version &&
+          updateInfo.version !== skippedUpdateVersion) ||
+          updateStatus === "downloading" ||
+          updateStatus === "installing") && (
+          <button
+            type="button"
+            onClick={() => setUpdateModalVisible(true)}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#E8F2FC] border border-[#2675BF]/40 text-[#1E63A6] hover:bg-[#D4E7FA]"
+            title="Click to open Software Update"
+          >
+            <Download size={10} strokeWidth={1.8} />
+            <span>
+              {updateStatus === "installing"
+                ? "Installing Update..."
+                : updateStatus === "downloading"
+                  ? `Updating${updateProgress?.percent != null ? ` ${Math.round(updateProgress.percent)}%` : "..."}`
+                  : `Update v${updateInfo?.version}`}
+            </span>
+          </button>
+        )}
+
         {powerSaveMode && (
           <button
             type="button"

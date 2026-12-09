@@ -1077,6 +1077,30 @@ export const mockBackend: BackendAdapter = {
     }
   },
 
+  async updaterCheck() {
+    const currentVersion = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.0.0";
+    return {
+      available: false,
+      currentVersion,
+      version: null,
+      date: null,
+      body: null,
+      releaseUrl: "https://github.com/manymore13/houxue/releases/latest",
+    };
+  },
+
+  async updaterInstall() {
+    throw new Error("In-app updates are only available in the desktop application.");
+  },
+
+  async onUpdaterProgress() {
+    return () => {};
+  },
+
+  async onUpdaterFinished() {
+    return () => {};
+  },
+
   async windowMinimize() {},
   async windowToggleMaximize() {},
   async windowClose() {},

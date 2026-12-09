@@ -19,6 +19,8 @@ import type {
   QuickOpenSearchResult,
   SearchResponse,
   SessionState,
+  UpdateCheckResult,
+  UpdateProgressEvent,
 } from "../types/models";
 
 function joinLocalPath(baseFile: string, rel: string): string {
@@ -333,6 +335,24 @@ export const tauriBackend: BackendAdapter = {
 
   async saveSession(state) {
     await invoke("save_session", { state });
+  },
+
+  async updaterCheck(mirrorPrefix) {
+    return invoke<UpdateCheckResult>("updater_check", {
+      mirrorPrefix: mirrorPrefix ?? null,
+    });
+  },
+
+  async updaterInstall() {
+    await invoke("updater_install");
+  },
+
+  async onUpdaterProgress(cb) {
+    return listen<UpdateProgressEvent>("updater:progress", (e) => cb(e.payload));
+  },
+
+  async onUpdaterFinished(cb) {
+    return listen("updater:finished", () => cb());
   },
 
   async windowMinimize() {

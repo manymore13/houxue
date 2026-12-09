@@ -16,6 +16,8 @@ import type {
   SearchResponse,
   SessionState,
   TerminalShell,
+  UpdateCheckResult,
+  UpdateProgressEvent,
 } from "../types/models";
 import { tauriBackend } from "./tauriBackend";
 import { mockBackend } from "./mockBackend";
@@ -133,6 +135,11 @@ export interface BackendAdapter {
 
   loadSession: () => Promise<SessionState | null>;
   saveSession: (state: SessionState) => Promise<void>;
+
+  updaterCheck: (mirrorPrefix?: string) => Promise<UpdateCheckResult>;
+  updaterInstall: () => Promise<void>;
+  onUpdaterProgress: (cb: (event: UpdateProgressEvent) => void) => Promise<() => void>;
+  onUpdaterFinished: (cb: () => void) => Promise<() => void>;
 
   windowMinimize: () => Promise<void>;
   windowToggleMaximize: () => Promise<void>;
