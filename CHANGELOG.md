@@ -12,6 +12,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Indexed **Large File Viewer** for streaming multi-hundred-MB files with fast search.
 - Local HTML preview server and unified IntelliJ-style context menus.
 
+## [0.2.1] - 2026-12-09
+
+### Changed
+- **Simplified 64-bit Release Packages**: Release builds now target only Windows 64-bit (`.exe` installer), macOS Universal (`.dmg` for Apple Silicon & Intel), and Linux 64-bit (`.AppImage` & `.deb`), with clear OS and architecture names in filenames (e.g. `Houxue-0.2.1-windows-x64-setup.exe`, `Houxue-0.2.1-macos-universal.dmg`).
+
+### Fixed
+- **CI Version Sync**: Fixed `scripts/release.mjs` regex replacement so synced `package.json` and Cargo manifests remain valid during CI builds.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
