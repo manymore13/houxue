@@ -10,7 +10,6 @@ use crate::git::{
     split_name_dir, BranchInfo, CommitEntry, CommitFileEntry, GitDiffPayload, GitFileEntry,
     GitStatusPayload, MAX_DIFF_TEXT_BYTES,
 };
-#[cfg(any(target_os = "android", target_os = "ios"))]
 use crate::git::GitPushPreview;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use git2::{
@@ -1171,6 +1170,379 @@ pub fn clone(url: &str, target_dir: &str, branch: Option<&str>) -> Result<String
     Ok(normalize_path(resolved))
 }
 
+/// Points libgit2 at the platform CA store, once per process.
+///
+/// Android's system store is a hashed directory (`<subject-hash>.0`), which is
+/// exactly what OpenSSL's `SSL_CERT_DIR` expects. Android 14 moved it into the
+/// Conscrypt APEX, so both locations are probed in order.
+fn init_tls() {
+    static TLS_INIT: OnceLock<()> = OnceLock::new();
+    TLS_INIT.get_or_init(|| {
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        unsafe {
+            for dir in [
+                "/apex/com.android.conscrypt/cacerts",
+                "/system/etc/security/cacerts",
+            ] {
+                if Path::new(dir).is_dir() && git2::opts::set_ssl_cert_dir(dir).is_ok() {
+                    break;
+                }
+            }
+        }
+    });
+}
+
+struct PushTarget {
+    branch: String,
+    remote: String,
+    remote_branch: String,
+    has_upstream: bool,
+    has_remote: bool,
+}
+
+/// Mirrors `git rev-parse @{u}` plus the `origin`-first remote fallback.
+#[allow(dead_code)]
+fn resolve_push_target(repo: &Repository) -> PushTarget {
+    let branch = repo
+        .head()
+        .ok()
+        .filter(|head| head.is_branch())
+        .and_then(|head| head.shorthand().map(str::to_string))
+        .unwrap_or_default();
+
+    if !branch.is_empty() {
+        let refname = format!("refs/heads/{branch}");
+        if let Ok(upstream) = repo.branch_upstream_name(&refname) {
+            if let Some(full) = upstream.as_str() {
+                if let Some(rest) = full.strip_prefix("refs/remotes/") {
+                    if let Some((remote, remote_branch)) = rest.split_once('/') {
+                        return PushTarget {
+                            branch,
+                            remote: remote.to_string(),
+                            remote_branch: remote_branch.to_string(),
+                            has_upstream: true,
+                            has_remote: true,
+                        };
+                    }
+                }
+            }
+        }
+    }
+
+    let mut remote = String::new();
+    if let Ok(remotes) = repo.remotes() {
+        let names: Vec<&str> = remotes.iter().flatten().collect();
+        if names.contains(&"origin") {
+            remote = "origin".to_string();
+        } else if let Some(first) = names.first() {
+            remote = (*first).to_string();
+        }
+    }
+
+    let has_remote = !remote.is_empty();
+    PushTarget {
+        remote_branch: branch.clone(),
+        branch,
+        remote,
+        has_upstream: false,
+        has_remote,
+    }
+}
+
+#[allow(dead_code)]
+fn commits_in_range(
+    repo: &Repository,
+    from: Option<Oid>,
+    to: Oid,
+    limit: usize,
+) -> Result<Vec<CommitEntry>, String> {
+    let mut walk = repo.revwalk().map_err(|e| format!("遍历提交失败: {e}"))?;
+    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)
+        .map_err(|e| format!("设置排序失败: {e}"))?;
+    walk.push(to)
+        .map_err(|e| format!("无法解析提交 {to}: {e}"))?;
+    if let Some(from) = from {
+        walk.hide(from).map_err(|e| format!("排除基准失败: {e}"))?;
+    }
+
+    let now = now_secs();
+    let mut out = Vec::new();
+    for oid in walk.take(limit) {
+        let oid = oid.map_err(|e| format!("遍历失败: {e}"))?;
+        if let Ok(commit) = repo.find_commit(oid) {
+            out.push(commit_entry(repo, &commit, now));
+        }
+    }
+    Ok(out)
+}
+
+/// Tags whose commits are reachable from `tip`, in `tags()` order.
+#[allow(dead_code)]
+fn tags_reachable_from(repo: &Repository, tip: Oid) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(names) = repo.tag_names(None) else {
+        return out;
+    };
+    for name in names.iter().flatten() {
+        let Ok(obj) = repo.revparse_single(&format!("refs/tags/{name}")) else {
+            continue;
+        };
+        let Ok(commit) = obj.peel_to_commit() else {
+            continue;
+        };
+        if commit.id() == tip || repo.graph_descendant_of(tip, commit.id()).unwrap_or(false) {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
+#[allow(dead_code)]
+fn fetch_remote(repo: &Repository, name: &str) -> Result<(), String> {
+    let mut remote = repo
+        .find_remote(name)
+        .map_err(|e| format!("找不到远程仓库 {name}: {e}"))?;
+    let mut opts = git2::FetchOptions::new();
+    opts.remote_callbacks(credential_callbacks());
+    opts.prune(git2::FetchPrune::On);
+    remote
+        .fetch(&[] as &[&str], Some(&mut opts), None)
+        .map_err(|e| format!("拉取 {name} 失败: {e}"))
+}
+
+#[allow(dead_code)]
+fn push_refspecs(root: &str, refspecs: &[String], force: bool) -> Result<String, String> {
+    let repo = open_repo(root)?;
+    init_tls();
+    let target = resolve_push_target(&repo);
+    if !target.has_remote {
+        return Err("当前仓库尚未配置远程仓库 (remote)".to_string());
+    }
+
+    let mut remote = repo
+        .find_remote(&target.remote)
+        .map_err(|e| format!("找不到远程仓库 {}: {e}", target.remote))?;
+
+    // libgit2 has no `--force-with-lease`: a leading `+` is the closest
+    // equivalent. The UI only offers it behind an explicit confirmation.
+    let spec: Vec<String> = refspecs
+        .iter()
+        .map(|r| {
+            if force && !r.starts_with('+') {
+                format!("+{r}")
+            } else {
+                r.clone()
+            }
+        })
+        .collect();
+    let refs: Vec<&str> = spec.iter().map(String::as_str).collect();
+
+    let mut opts = git2::PushOptions::new();
+    opts.remote_callbacks(credential_callbacks());
+    remote
+        .push(&refs, Some(&mut opts))
+        .map_err(|e| format!("推送到 {} 失败: {e}", target.remote))?;
+
+    Ok(format!(
+        "已推送 {} 个引用到 {}",
+        refs.len(),
+        target.remote
+    ))
+}
+
+#[allow(dead_code)]
+fn push_current_branch(root: &str, force: bool) -> Result<String, String> {
+    let repo = open_repo(root)?;
+    let target = resolve_push_target(&repo);
+    if target.branch.is_empty() {
+        return Err("当前处于游离 HEAD 状态，无法直接推送分支".to_string());
+    }
+    if !target.has_remote {
+        return Err("当前仓库尚未配置远程仓库 (remote)".to_string());
+    }
+
+    let refspec = format!(
+        "refs/heads/{}:refs/heads/{}",
+        target.branch, target.remote_branch
+    );
+    let message = push_refspecs(root, &[refspec], force)?;
+
+    if !target.has_upstream {
+        if let Ok(mut cfg) = repo.config() {
+            let _ = cfg.set_str(
+                &format!("branch.{}.remote", target.branch),
+                &target.remote,
+            );
+            let _ = cfg.set_str(
+                &format!("branch.{}.merge", target.branch),
+                &format!("refs/heads/{}", target.remote_branch),
+            );
+        }
+    }
+
+    Ok(message)
+}
+
+/// `git pull`: fetch, then fast-forward or create a merge commit.
+#[allow(dead_code)]
+fn pull_current_branch(root: &str) -> Result<String, String> {
+    let repo = open_repo(root)?;
+    let head = repo.head().map_err(|e| format!("无法读取 HEAD: {e}"))?;
+    if !head.is_branch() {
+        return Err("当前处于游离 HEAD 状态，无法 pull".to_string());
+    }
+    let branch = head.shorthand().unwrap_or_default().to_string();
+    drop(head);
+
+    let target = resolve_push_target(&repo);
+    if !target.has_remote {
+        return Err("当前仓库尚未配置远程仓库 (remote)".to_string());
+    }
+    init_tls();
+    fetch_remote(&repo, &target.remote)?;
+
+    let fetch_commit = {
+        let fetch_head = repo
+            .find_reference("FETCH_HEAD")
+            .map_err(|e| format!("读取 FETCH_HEAD 失败: {e}"))?;
+        repo.reference_to_annotated_commit(&fetch_head)
+            .map_err(|e| format!("解析 FETCH_HEAD 失败: {e}"))?
+    };
+
+    let (analysis, _) = repo
+        .merge_analysis(&[&fetch_commit])
+        .map_err(|e| format!("合并分析失败: {e}"))?;
+
+    if analysis.is_up_to_date() {
+        return Ok("Already up to date.".to_string());
+    }
+
+    if analysis.is_fast_forward() {
+        let oid = fetch_commit.id();
+        let object = repo
+            .find_object(oid, None)
+            .map_err(|e| format!("读取远端提交对象失败: {e}"))?;
+        repo.checkout_tree(&object, Some(CheckoutBuilder::new().safe()))
+            .map_err(|e| format!("更新工作区失败: {e}"))?;
+        {
+            let mut reference = repo
+                .find_reference(&format!("refs/heads/{branch}"))
+                .map_err(|e| format!("找不到分支 {branch}: {e}"))?;
+            reference
+                .set_target(oid, "pull: fast-forward")
+                .map_err(|e| format!("更新分支失败: {e}"))?;
+        }
+        repo.set_head(&format!("refs/heads/{branch}"))
+            .map_err(|e| format!("切换 HEAD 失败: {e}"))?;
+        return Ok(format!("Fast-forward 到 {}", &oid.to_string()[..7]));
+    }
+
+    if analysis.is_normal() {
+        let mut checkout = CheckoutBuilder::new();
+        checkout.safe();
+        let mut merge_opts = git2::MergeOptions::new();
+        repo.merge(
+            &[&fetch_commit],
+            Some(&mut merge_opts),
+            Some(&mut checkout),
+        )
+        .map_err(|e| format!("合并失败: {e}"))?;
+
+        let mut index = repo.index().map_err(|e| format!("读取索引失败: {e}"))?;
+        if index.has_conflicts() {
+            repo.cleanup_state();
+            return Err("合并存在冲突，请在桌面端解决后重试".to_string());
+        }
+        let tree_oid = index
+            .write_tree()
+            .map_err(|e| format!("写入索引树失败: {e}"))?;
+        let tree = repo.find_tree(tree_oid).map_err(|e| e.to_string())?;
+        let head_commit = repo
+            .head()
+            .and_then(|h| h.peel_to_commit())
+            .map_err(|e| format!("读取 HEAD 提交失败: {e}"))?;
+        let incoming = repo
+            .find_commit(fetch_commit.id())
+            .map_err(|e| format!("读取远端提交失败: {e}"))?;
+        let sig = repo
+            .signature()
+            .map_err(|e| format!("缺少 Git 用户配置 (user.name / user.email): {e}"))?;
+        let message = format!(
+            "Merge branch '{}' of {}",
+            target.remote_branch, target.remote
+        );
+        repo.commit(
+            Some("HEAD"),
+            &sig,
+            &sig,
+            &message,
+            &tree,
+            &[&head_commit, &incoming],
+        )
+        .map_err(|e| format!("创建合并提交失败: {e}"))?;
+        repo.cleanup_state();
+        repo.checkout_head(Some(&mut CheckoutBuilder::new().safe()))
+            .map_err(|e| format!("更新工作区失败: {e}"))?;
+        return Ok(format!("合并完成: {message}"));
+    }
+
+    Err("无法自动合并：请先提交或还原本地修改".to_string())
+}
+
+#[allow(dead_code)]
+fn push_preview(root: &str) -> Result<GitPushPreview, String> {
+    let repo = open_repo(root)?;
+    let target = resolve_push_target(&repo);
+    let head_oid = repo
+        .head()
+        .ok()
+        .filter(|h| h.is_branch())
+        .and_then(|h| h.target());
+
+    let mut commits = Vec::new();
+    if let Some(head) = head_oid {
+        let upstream_ref = if target.has_upstream {
+            Some(format!(
+                "refs/remotes/{}/{}",
+                target.remote, target.remote_branch
+            ))
+        } else if target.has_remote && !target.branch.is_empty() {
+            Some(format!(
+                "refs/remotes/{}/{}",
+                target.remote, target.branch
+            ))
+        } else {
+            None
+        };
+
+        let base = upstream_ref
+            .and_then(|name| repo.revparse_single(&name).ok())
+            .and_then(|obj| obj.peel_to_commit().ok())
+            .map(|commit| commit.id());
+
+        commits = commits_in_range(&repo, base, head, 200).unwrap_or_default();
+    }
+
+    let display_branch = if target.branch.is_empty() {
+        "HEAD".to_string()
+    } else {
+        target.branch.clone()
+    };
+
+    Ok(GitPushPreview {
+        branch: display_branch,
+        remote: target.remote,
+        remote_branch: target.remote_branch,
+        has_upstream: target.has_upstream,
+        has_remote: target.has_remote,
+        commits,
+        all_tags: tags(root).unwrap_or_default(),
+        current_branch_tags: head_oid
+            .map(|oid| tags_reachable_from(&repo, oid))
+            .unwrap_or_default(),
+    })
+}
+
 /// Sanity check that libgit2 is linked and can create a repository.
 pub fn engine_probe() -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!(
@@ -1346,41 +1718,138 @@ pub async fn git_clone(
 }
 
 // ---- Remote write operations -------------------------------------------------
-// Not yet ported to libgit2: keep the commands present so the frontend gets an
-// actionable message instead of an "unknown command" IPC failure.
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
-pub async fn git_remote_op(_root: String, op: String) -> Result<String, String> {
-    Err(format!(
-        "移动端暂不支持远程操作：{op}（fetch/pull/push 尚未接入 libgit2）"
-    ))
+pub async fn git_remote_op(root: String, op: String) -> Result<String, String> {
+    match op.as_str() {
+        "fetch" => {
+            let repo = open_repo(&root)?;
+            init_tls();
+            let mut names: Vec<String> = Vec::new();
+            if let Ok(remotes) = repo.remotes() {
+                names = remotes.iter().flatten().map(str::to_string).collect();
+            }
+            if names.is_empty() {
+                return Err("当前仓库尚未配置远程仓库 (remote)".to_string());
+            }
+            for name in &names {
+                fetch_remote(&repo, name)?;
+            }
+            Ok(format!("已从 {} 个远程仓库拉取更新", names.len()))
+        }
+        "pull" => pull_current_branch(&root),
+        "push" => push_current_branch(&root, false),
+        _ => Err(format!("不支持的远程操作: {op}")),
+    }
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn git_push_tag(
-    _root: String,
-    _name: String,
-    _remote: Option<String>,
+    root: String,
+    name: String,
+    remote: Option<String>,
 ) -> Result<String, String> {
-    Err("移动端暂不支持推送 Tag".to_string())
+    let clean_name = name.trim();
+    if clean_name.is_empty() || clean_name.starts_with('-') {
+        return Err("无效的 Tag 名称".to_string());
+    }
+
+    let refspec = format!("refs/tags/{clean_name}:refs/tags/{clean_name}");
+    let repo = open_repo(&root)?;
+    if repo.find_reference(&format!("refs/tags/{clean_name}")).is_err() {
+        return Err(format!("Tag 不存在: {clean_name}"));
+    }
+
+    // A caller-supplied remote must exist, otherwise fall back to the branch's
+    // upstream remote like the CLI path does.
+    let explicit = remote
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty() && !r.starts_with('-'));
+    if let Some(target) = explicit {
+        if repo.find_remote(target).is_err() {
+            return Err(format!("找不到远程仓库: {target}"));
+        }
+    }
+
+    if explicit.is_some() {
+        // Push against the named remote directly, bypassing the default lookup.
+        let mut found = repo
+            .find_remote(explicit.unwrap())
+            .map_err(|e| format!("找不到远程仓库: {e}"))?;
+        let mut opts = git2::PushOptions::new();
+        opts.remote_callbacks(credential_callbacks());
+        found
+            .push(&[refspec.as_str()], Some(&mut opts))
+            .map_err(|e| format!("推送 Tag 失败: {e}"))?;
+        return Ok(format!("已推送 Tag {clean_name}"));
+    }
+
+    push_refspecs(&root, &[refspec], false)
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
-pub async fn git_push_preview(_root: String) -> Result<GitPushPreview, String> {
-    Err("移动端暂不支持推送预览".to_string())
+pub async fn git_push_preview(root: String) -> Result<GitPushPreview, String> {
+    push_preview(&root)
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn git_push(
-    _root: String,
-    _push_tags: String,
-    _force: bool,
+    root: String,
+    push_tags: String,
+    force: bool,
 ) -> Result<String, String> {
-    Err("移动端暂不支持推送".to_string())
+    let mut outputs: Vec<String> = Vec::new();
+
+    let repo = open_repo(&root)?;
+    let target = resolve_push_target(&repo);
+    if !target.has_remote {
+        return Err("当前仓库尚未配置远程仓库 (remote)".to_string());
+    }
+    let head_oid = repo.head().ok().and_then(|h| h.target());
+    drop(repo);
+
+    if target.branch.is_empty() {
+        if push_tags == "none" {
+            return Err("当前处于游离 HEAD 状态，无法直接推送分支".to_string());
+        }
+    } else {
+        outputs.push(push_current_branch(&root, force)?);
+    }
+
+    match push_tags.as_str() {
+        "all" => {
+            let all = tags(&root)?;
+            let spec: Vec<String> = all
+                .iter()
+                .map(|t| format!("refs/tags/{t}:refs/tags/{t}"))
+                .collect();
+            if !spec.is_empty() {
+                outputs.push(push_refspecs(&root, &spec, false)?);
+            }
+        }
+        "current" => {
+            let reachable = match (head_oid, open_repo(&root)) {
+                (Some(oid), Ok(repo)) => tags_reachable_from(&repo, oid),
+                _ => Vec::new(),
+            };
+            let spec: Vec<String> = reachable
+                .iter()
+                .map(|t| format!("refs/tags/{t}:refs/tags/{t}"))
+                .collect();
+            if !spec.is_empty() {
+                outputs.push(push_refspecs(&root, &spec, false)?);
+            }
+        }
+        "none" => {}
+        other => return Err(format!("不支持的 push_tags 模式: {other}")),
+    }
+
+    Ok(outputs.join("\n"))
 }
 
 #[cfg(test)]
@@ -1912,5 +2381,138 @@ mod tests {
         assert!(clone("   ", target.to_string_lossy().as_ref(), None).is_err());
 
         let _ = std::fs::remove_dir_all(&target);
+    }
+
+    fn bare_remote(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "houxue-libgit2-{label}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        Repository::init_bare(&dir).unwrap();
+        dir
+    }
+
+    fn set_identity(root: &Path) {
+        let repo = Repository::open(root).unwrap();
+        let mut cfg = repo.config().unwrap();
+        cfg.set_str("user.name", "Other").unwrap();
+        cfg.set_str("user.email", "other@example.com").unwrap();
+        cfg.set_str("core.autocrlf", "false").unwrap();
+    }
+
+    fn branch_of(root: &Path) -> String {
+        Repository::open(root)
+            .unwrap()
+            .head()
+            .unwrap()
+            .shorthand()
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn push_publishes_branch_and_records_upstream() {
+        let remote_dir = bare_remote("push-remote");
+        let work = TempRepo::new("push-work");
+        work.write("a.txt", "one\n");
+        work.commit("first");
+        let root = work.root();
+        let root_path = PathBuf::from(&root);
+        {
+            let repo = Repository::open(&root_path).unwrap();
+            repo.remote("origin", remote_dir.to_str().unwrap()).unwrap();
+        }
+
+        // Before the first push there is no upstream, so every commit is pending.
+        let preview = push_preview(&root).unwrap();
+        assert!(preview.has_remote);
+        assert!(!preview.has_upstream);
+        assert_eq!(preview.commits.len(), 1);
+
+        let message = push_current_branch(&root, false).unwrap();
+        assert!(message.contains("origin"));
+
+        let branch = branch_of(&root_path);
+        let bare = Repository::open(&remote_dir).unwrap();
+        assert!(
+            bare.find_reference(&format!("refs/heads/{branch}")).is_ok(),
+            "remote is missing refs/heads/{branch}"
+        );
+
+        // The push records branch.<name>.remote/merge, so the next preview is empty.
+        let after = push_preview(&root).unwrap();
+        assert!(after.has_upstream);
+        assert!(after.commits.is_empty());
+        assert_eq!(after.remote_branch, branch);
+
+        let _ = std::fs::remove_dir_all(&remote_dir);
+    }
+
+    #[test]
+    fn pull_fast_forwards_work_tree_from_remote() {
+        let remote_dir = bare_remote("pull-remote");
+        let work = TempRepo::new("pull-work");
+        work.write("a.txt", "one\n");
+        work.commit("first");
+        let root = work.root();
+        let root_path = PathBuf::from(&root);
+        {
+            let repo = Repository::open(&root_path).unwrap();
+            repo.remote("origin", remote_dir.to_str().unwrap()).unwrap();
+        }
+        push_current_branch(&root, false).unwrap();
+
+        // A second clone pushes a new file; the first working copy must see it.
+        let clone_target = std::env::temp_dir().join(format!(
+            "houxue-libgit2-pull-clone-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let cloned = clone(
+            remote_dir.to_str().unwrap(),
+            clone_target.to_string_lossy().as_ref(),
+            None,
+        )
+        .unwrap();
+        let cloned_path = PathBuf::from(&cloned);
+        set_identity(&cloned_path);
+        std::fs::write(cloned_path.join("b.txt"), "two\n").unwrap();
+        stage(&cloned, &["b.txt".to_string()]).unwrap();
+        commit(&cloned, "add b", false).unwrap();
+        push_current_branch(&cloned, false).unwrap();
+
+        let message = pull_current_branch(&root).unwrap();
+        assert!(
+            message.starts_with("Fast-forward"),
+            "expected a fast-forward, got: {message}"
+        );
+        assert!(root_path.join("b.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(root_path.join("a.txt"))
+                .unwrap()
+                .trim_end(),
+            "one"
+        );
+
+        // A second pull has nothing to do.
+        let again = pull_current_branch(&root).unwrap();
+        assert_eq!(again, "Already up to date.");
+
+        let _ = std::fs::remove_dir_all(&remote_dir);
+        let _ = std::fs::remove_dir_all(&clone_target);
+    }
+
+    #[test]
+    fn push_preview_lists_reachable_tags() {
+        let work = TempRepo::new("preview-tags");
+        work.write("a.txt", "one\n");
+        work.commit("first");
+        let root = work.root();
+        create_tag(&root, "v1", None, None, false).unwrap();
+
+        let preview = push_preview(&root).unwrap();
+        assert!(preview.all_tags.contains(&"v1".to_string()));
+        assert!(preview.current_branch_tags.contains(&"v1".to_string()));
+        // No remote configured: preview must not panic, just report no remote.
+        assert!(!preview.has_remote);
     }
 }

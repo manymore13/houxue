@@ -44,15 +44,13 @@ git2 = { version = "0.20.4", default-features = false, features = [
 ] }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
-# Mobile ships no `git` binary: libgit2 is the only engine.
-# HTTPS is intentionally NOT enabled yet: libgit2 cannot use rustls, and
-# vendored OpenSSL cannot be configured on this Windows host (Git's perl is
-# stripped of Locale::Maketext::Simple / ExtUtils::MakeMaker / Pod::Usage, and
-# OpenSSL's Configure erases PERL5LIB for its configdata.pm sub-process).
-# Enable `https` + `vendored-openssl` when building on a Linux CI runner, where
-# the host perl is complete and cross-compiling OpenSSL is routine.
+# Mobile ships no `git` binary: libgit2 is the only engine. HTTPS remotes need
+# TLS, and libgit2 cannot use rustls, so OpenSSL is compiled from source into the
+# APK. See docs/mobile-build.md for the perl shim this host needs.
 git2 = { version = "0.20.4", default-features = false, features = [
     "vendored-libgit2",
+    "https",
+    "vendored-openssl",
 ] }
 
 [target.'cfg(windows)'.dependencies]

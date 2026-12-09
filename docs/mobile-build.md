@@ -1,0 +1,139 @@
+# Android 构建环境（Windows 本机）
+
+本文记录 Houxue Android 版在本机从零到可安装 APK 的完整工具链，以及踩过的坑与其解法。
+CI 上不需要这些临时手段，但本机复现必须照此配置。
+
+## 1. 工具链清单
+
+| 组件 | 位置 | 版本 |
+|---|---|---|
+| Android SDK | `D:/Android/Sdk` | platform 36、build-tools 36.x |
+| NDK | `D:/Android/Sdk/ndk/26.1.10909125` | r26d |
+| JDK | `C:/Program Files/Android/Android Studio/jbr` | 21（Android Studio 自带，无需另装） |
+| Rust targets | `aarch64-linux-android` / `armv7-linux-androideabi` / `x86_64-linux-android` / `i686-linux-android` | 1.85.0 |
+| CMake | `C:/Users/leiyanlian/.workbuddy/binaries/cmake/cmake-4.5.1-windows-x86_64/bin` | 4.5.1（便携版，不改进系统 PATH） |
+| GNU Make | `C:/Users/leiyanlian/.workbuddy/binaries/make/bin` | 4.4.1（MSYS2 包，OpenSSL 需要） |
+| Perl 模块 shim | `C:/Users/leiyanlian/.workbuddy/perl5/lib` | `Locale::Maketext::Simple`、`ExtUtils::MakeMaker`、`Pod`（取自 Strawberry Perl 5.32） |
+
+```bash
+export ANDROID_HOME="D:/Android/Sdk"
+export NDK_HOME="D:/Android/Sdk/ndk/26.1.10909125"
+export JAVA_HOME="C:/Program Files/Android/Android Studio/jbr"
+export PATH="/c/Users/leiyanlian/.workbuddy/binaries/make/bin:/c/Users/leiyanlian/.workbuddy/binaries/cmake/cmake-4.5.1-windows-x86_64/bin:/c/Program Files/Android/Android Studio/jbr/bin:$PATH"
+```
+
+## 2. 构建命令
+
+```bash
+# 真机调试包（arm64）
+npx tauri android build --apk --debug --target aarch64 --split-per-abi
+
+# 签名发布包
+npx tauri android build --apk --target aarch64 --split-per-abi
+# Google Play 需要 AAB
+npx tauri android build --aab --target aarch64
+
+# 安装 + 启动 + 截图 + 日志
+bash scripts/android-run.sh
+```
+
+产物：`src-tauri/gen/android/app/build/outputs/apk/arm64/debug/app-arm64-debug.apk`
+
+## 3. 签名
+
+`src-tauri/gen/android/keystore.properties`（**已 gitignore，不入库**）：
+
+```properties
+storeFile=C:/Users/leiyanlian/.workbuddy/secrets/houxue-release.jks
+storePassword=...
+keyAlias=houxue
+keyPassword=...
+```
+
+`app/build.gradle.kts` 在该文件存在时注入 `signingConfigs.release`；不存在时 release 走未签名，
+所以 CI 缺少密钥也不会编译失败（由 CI 自行注入 secrets）。
+
+## 4. 踩过的坑
+
+### 4.1 Gradle 拉不到 `dl.google.com`
+
+本机网络无法与 `dl.google.com` 握手。用全局 `~/.gradle/init.gradle` 把仓库重定向到阿里云镜像，
+不改项目文件，CI 不受影响：
+
+```groovy
+repositories {
+    maven { url 'https://maven.aliyun.com/repository/google' }
+    maven { url 'https://maven.aliyun.com/repository/central' }
+}
+```
+
+### 4.2 `platforms;android-37.0` 装不上
+
+`tauri android init` 模板默认 `compileSdk = 37`，本机没有该 platform 且安装包下载损坏。
+已改为 **36**（当前稳定版，满足商店 targetSdk 要求）。
+
+### 4.3 `updater:default` 在移动端不存在
+
+`capabilities/default.json` 引用了桌面专属插件，移动端编译期直接报错。
+已拆成两份：`default.json`（跨平台）+ `desktop.json`（`platforms: [windows, macOS, linux]`）。
+
+### 4.4 `#[tauri::command]` 宏跨模块重名
+
+CLI 版 `git.rs` 与 libgit2 版 `git_libgit2.rs` 各有一套同名命令，宏生成的 `__cmd__*` 会冲突。
+解法：两侧都用互斥的 `#[cfg]` 标注，`lib.rs` 通过 `git_engine` 别名分流注册。
+
+### 4.5 Vite 清空 `dist` 触发沙箱批量删除保护
+
+`tauri android build` 会在 `beforeBuildCommand` 里跑 `vite build`，Vite 用一次 `rmSync`
+删除 125+ 个文件会被宿主的批量删除保护拦下。已设 `emptyOutDir: false`，
+需要干净构建时用 `npm run clean:dist`（Python 实现）。
+
+### 4.6 OpenSSL 交叉编译（HTTPS 远程仓库的前提）
+
+libgit2 不支持 rustls，Android 上只能用 OpenSSL。`openssl-src` 通过 perl 的 `Configure` + `make`
+构建，而 Git for Windows 自带的 perl 是精简版，缺 `Locale::Maketext::Simple`、
+`ExtUtils::MakeMaker`、`Pod::Usage`。三个关键结论：
+
+1. **环境变量注入不可靠**：`PERL5LIB` / `PERL5OPT` 都传不到 `make` 派生的 perl 进程。
+   唯一稳定的是命令行 `-I`，以及 Makefile 本来就带的 `-I.`。
+2. **`make` 的工作目录就是源码根**（`out/openssl-build/build/src`），所以把模块复制到该目录，
+   `-I.` 即可命中。
+3. **`openssl-src` 每次构建都会重建源码树**，因此模块必须在构建过程中复制进去 ——
+   已给 `openssl-src` 的 `cp_r(&source_dir(), &inner_dir)` 后追加一次复制（见下）。
+
+本地对 `~/.cargo/registry/src/.../openssl-src-300.6.1+3.6.3/src/lib.rs` 的补丁：
+
+```rust
+// 1) try_build 顶部：给 Configure 传递 -I 与 PERL5LIB（部分子进程会继承）
+// 2) Configure 之前追加 configure.arg("-I").arg("<shim>")
+// 3) cp_r 源码树之后：cp_r(shim, &inner_dir)  // 让 -I. 命中
+```
+
+**改了 `openssl-src` 必须清宿主 build script**，否则 cargo 不会重编（registry 依赖视为不可变）：
+
+```bash
+rm -rf src-tauri/target/debug/build/openssl-sys-*
+# 注意：只清 --target aarch64-linux-android 是无效的，build script 跑在宿主
+```
+
+> 上述补丁是**本机环境适配**，不属于仓库代码。CI（Linux runner）的 perl 完整，
+> 直接 `cargo build` 即可，无需任何补丁。
+
+### 4.7 证书校验
+
+Android 的系统 CA 是 hashed 目录（`<subject-hash>.0`），正好是 OpenSSL 期望的格式。
+`git_libgit2::init_tls()` 在首次联网前调用 `git2::opts::set_ssl_cert_dir()`，按顺序探测：
+
+1. `/apex/com.android.conscrypt/cacerts`（Android 14+）
+2. `/system/etc/security/cacerts`（旧版本）
+
+### 4.8 adb 路径被 MSYS 改写
+
+Git Bash 会把 `/data/local/tmp/x.apk` 改写成 `C:/Program Files/Git/data/...`。
+`export MSYS_NO_PATHCONV=1` 可关闭，但**源路径也必须写成 Windows 风格**，
+否则本地文件同样找不到。
+
+### 4.9 OPPO / ColorOS 拦截 USB 安装
+
+`adb install` 会拉起「开发者身份未验证」引导页，其按钮是自定义 View，`uiautomator` 抓不到，
+模拟点击无效。解法：在开发者选项里开启「通过 USB 安装应用」，之后 `adb install` 直通。
