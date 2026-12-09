@@ -1193,7 +1193,7 @@ pub fn clone(url: &str, target_dir: &str, branch: Option<&str>) -> Result<String
 
     builder
         .clone(clean_url, &target)
-        .map_err(|e| format!("git clone 失败: {e}"))?;
+        .map_err(|e| format!("git clone 失败: {e} [{}]", tls_diagnostics()))?;
 
     let resolved = std::fs::canonicalize(&target).unwrap_or(target);
     Ok(normalize_path(resolved))
@@ -1204,15 +1204,68 @@ pub fn clone(url: &str, target_dir: &str, branch: Option<&str>) -> Result<String
 /// Android's system store is a hashed directory (`<subject-hash>.0`), which is
 /// exactly what OpenSSL's `SSL_CERT_DIR` expects. Android 14 moved it into the
 /// Conscrypt APEX, so both locations are probed in order.
+/// CA bundle shipped inside the APK, written to the app's cache dir at startup.
+static CA_BUNDLE: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn configure_ca_bundle(path: PathBuf) {
+    let _ = CA_BUNDLE.set(path);
+}
+
+
+/// Applies a CA bundle by calling libgit2 directly.
+///
+/// `git2::opts::set_ssl_cert_file` reported failure on Android while the
+/// directory variant succeeded, so the raw entry point is used and its return
+/// code kept for diagnostics.
+#[allow(dead_code)]
+unsafe fn apply_ca_file(path: &Path) -> Result<(), String> {
+    match git2::opts::set_ssl_cert_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) => Err(format!("{} (raw {})", e.message(), e.raw_code())),
+    }
+}
+
+static TLS_STATE: OnceLock<String> = OnceLock::new();
+
+/// Human-readable description of the TLS trust configuration, appended to
+/// network errors so a failure on an unknown device can explain itself.
+pub fn tls_diagnostics() -> String {
+    TLS_STATE
+        .get()
+        .cloned()
+        .unwrap_or_else(|| "tls: not initialised".to_string())
+}
+
 fn init_tls() {
     static TLS_INIT: OnceLock<()> = OnceLock::new();
     TLS_INIT.get_or_init(|| {
+        let mut state = String::new();
         #[cfg(any(target_os = "android", target_os = "ios"))]
         unsafe {
-            // Only accept a directory we can actually read hashed certificates
-            // from: `set_ssl_cert_dir` succeeds for unreadable paths too, and a
-            // silently empty store makes every TLS handshake fail with
-            // "the SSL certificate is invalid".
+            // Prefer the bundled Mozilla store: the app process cannot rely on
+            // reading /system/etc/security/cacerts (SELinux denies untrusted_app
+            // on several builds), and an empty store turns every handshake into
+            // "the SSL certificate is invalid, code=CERTIFICATE (-17)".
+            match CA_BUNDLE.get() {
+                Some(bundle) => {
+                    let exists = bundle.is_file();
+                    let rc = if exists {
+                        apply_ca_file(bundle)
+                    } else {
+                        Err("missing".to_string())
+                    };
+                    state.push_str(&format!(
+                        "ca_file={} exists={exists} rc={rc:?}",
+                        bundle.display()
+                    ));
+                    if rc.is_ok() {
+                        TLS_STATE.set(state);
+                        return;
+                    }
+                }
+                None => state.push_str("ca_file=none "),
+            }
+            // Fall back to the platform store, but only when it is readable.
             for dir in [
                 "/system/etc/security/cacerts",
                 "/apex/com.android.conscrypt/cacerts",
@@ -1225,6 +1278,8 @@ fn init_tls() {
                     })
                     .unwrap_or(false);
                 if has_certs && git2::opts::set_ssl_cert_dir(dir).is_ok() {
+                    state.push_str(&format!(" ca_dir={dir}"));
+                    TLS_STATE.set(state.clone());
                     break;
                 }
             }

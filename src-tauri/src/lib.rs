@@ -54,6 +54,20 @@ pub fn run() {
             if let Ok(path) = git_credentials::identity_file_path(app.handle()) {
                 git_libgit2::configure_identity_path(path);
             }
+            // Mobile TLS trusts a CA bundle shipped in the APK; the platform
+            // store is not reliably readable from an untrusted_app process.
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            {
+                use tauri::Manager;
+                if let Ok(dir) = app.path().app_cache_dir() {
+                    let bundle = dir.join("cacert.pem");
+                    if std::fs::create_dir_all(&dir).is_ok()
+                        && std::fs::write(&bundle, include_bytes!("../assets/cacert.pem")).is_ok()
+                    {
+                        git_libgit2::configure_ca_bundle(bundle);
+                    }
+                }
+            }
             Ok(())
         })
         .manage(SelfWriteGuard::default())

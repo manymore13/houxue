@@ -119,20 +119,51 @@ rm -rf src-tauri/target/debug/build/openssl-sys-*
 > 上述补丁是**本机环境适配**，不属于仓库代码。CI（Linux runner）的 perl 完整，
 > 直接 `cargo build` 即可，无需任何补丁。
 
-### 4.7 证书校验
+### 4.7 证书校验（Android HTTPS 的真凶是 `no-stdio`）
 
-Android 的系统 CA 是 hashed 目录（`<subject-hash>.0`），正好是 OpenSSL 期望的格式。
-`git_libgit2::init_tls()` 在**首次联网前**调用 `git2::opts::set_ssl_cert_dir()`，按顺序探测：
+`openssl-src` 对 Android 目标默认追加 `no-stdio`（为绕过一个上古构建失败，issue #13）。
+代价是 **BIO 文件读取被裁掉**，于是：
 
-1. `/system/etc/security/cacerts`（149 个证书，Android 14+ 指向 APEX）
-2. `/apex/com.android.conscrypt/cacerts`
+```
+OpenSSL error: failed to load certificates: error:05880020:x509 certificate routines:BIO lib
+```
 
-两个要点：
+任何 PEM（内置 bundle、系统 hashed 目录）都加载不了，握手必然报
+`the SSL certificate is invalid, class=SSL (16), code=CERTIFICATE (-17)`。
+目录式 `SSL_CTX_load_verify_locations(ctx, NULL, dir)` 还会**返回成功但装入 0 张证书**，
+所以"配置成功"的假象极具误导性。
 
-- `set_ssl_cert_dir()` 对**不可读**的目录也会返回成功，所以必须先 `read_dir` 确认能读到 `.0` 文件，
-  否则握手会报 `the SSL certificate is invalid, class=SSL (16), code=CERTIFICATE (-17)`。
-- 每个联网入口（`clone` / `fetch` / `pull` / `push`）都必须调用 `init_tls()`。
-  漏掉 `clone` 就会在首次克隆时踩上面那个错。
+本地补丁（`openssl-src` 的 `src/lib.rs`，Android 分支）：
+
+```rust
+if target.contains("android") {
+    // 保留 stdio，否则内置 cacert.pem 读不出来
+    println!("cargo:warning=openssl-src: keeping stdio on android for CA loading");
+}
+```
+
+改完必须清宿主 build script（见 4.6），否则 cargo 复用旧产物。
+
+应用层做法：
+
+- `src-tauri/assets/cacert.pem`（Mozilla CA bundle，113 张根证书）通过 `include_bytes!` 打进 APK，
+  启动时写入 `app_cache_dir()/cacert.pem`，`init_tls()` 优先 `set_ssl_cert_file`。
+  **不要把信任寄托在系统目录上**：`untrusted_app` 读 `/system/etc/security/cacerts` 在不同 ROM 上
+  行为不一致，而 APK 内置 bundle 是可复现的。
+- 每个联网入口（`clone` / `fetch` / `pull` / `push`）都必须调用 `init_tls()`；
+  `clone()` 漏掉过一次，症状就是首次克隆必失败。
+- 失败信息里附带 `tls_diagnostics()`（`ca_file=... exists=... rc=... ca_dir=...`），
+  真机排障时不用再猜。
+
+### 4.7.1 网络可达性（中国大陆）
+
+实测该平板（ColorOS / Android 16）只有主站 `github.com:443` 被封，
+`api.github.com`、`codeload.github.com`、`gitee.com`、`gitclone.com` 均可直连。
+因此真机验证 HTTPS clone 用镜像地址，例如：
+
+```bash
+https://gitclone.com/github.com/octocat/Hello-World.git
+```
 
 ## 5. 双轨出包策略
 

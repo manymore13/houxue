@@ -102,6 +102,8 @@ export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-amd64}"
 # ----------------------------------------------------------------------- rust
 if ! command -v rustup >/dev/null 2>&1; then
   say "Installing rustup"
+  export RUSTUP_DIST_SERVER="https://mirrors.tuna.tsinghua.edu.cn/rustup"
+  export RUSTUP_UPDATE_ROOT="https://mirrors.tuna.tsinghua.edu.cn/rustup/rustup"
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 fi
 # shellcheck disable=SC1091
@@ -115,11 +117,19 @@ if command -v node >/dev/null 2>&1; then
   NODE_MAJOR="$(node -v | sed 's/^v\([0-9]*\).*/\1/')"
 fi
 if [ "$NODE_MAJOR" -lt 20 ]; then
-  say "Installing Node 20 (found ${NODE_MAJOR:-none})"
-  if [ ! -f /etc/apt/sources.list.d/nodesource.list ]; then
-    curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+  say "Installing Node 20 from the official tarball (no sudo needed)"
+  NODE_VER="v20.19.0"
+  tmpdir_node="$(mktemp -d)"
+  curl -fL --retry 3 -o "$tmpdir_node/node.tar.xz" \
+    "https://nodejs.org/dist/$NODE_VER/node-$NODE_VER-linux-x64.tar.xz"
+  mkdir -p "$HOME/.local/node"
+  tar -xJf "$tmpdir_node/node.tar.xz" -C "$HOME/.local/node" --strip-components=1
+  rm -rf "$tmpdir_node"
+  export PATH="$HOME/.local/node/bin:$PATH"
+  # Persist for later shells so `node`/`npx` survive a new terminal.
+  if ! grep -q '.local/node/bin' "$HOME/.bashrc" 2>/dev/null; then
+    printf '\nexport PATH="$HOME/.local/node/bin:$PATH"\n' >> "$HOME/.bashrc"
   fi
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
 fi
 say "Node $(node -v) / npm $(npm -v)"
 
