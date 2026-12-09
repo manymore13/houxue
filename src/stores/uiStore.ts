@@ -4,6 +4,7 @@ import type {
   LeftToolTab,
   MarkdownViewMode,
   NewEntryMode,
+  PlatformInfo,
   SessionState,
   SettingsTab,
   ThemeId,
@@ -92,6 +93,10 @@ interface UiState {
   gitNewTagTarget: GitNewTagTarget | null;
   gitDeleteTagName: string | null;
   commitFocusTrigger: number;
+
+  // Runtime platform capabilities (detected once on startup, never persisted)
+  platformInfo: PlatformInfo | null;
+  setPlatformInfo: (info: PlatformInfo | null) => void;
 
   // IDE Settings
   theme: ThemeId;
@@ -187,6 +192,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   gitDeleteTagName: null,
   commitFocusTrigger: 0,
   skippedUpdateVersion: null,
+  platformInfo: null,
   ...DEFAULT_IDE_SETTINGS,
 
   setLeftWidth: (w) => {
@@ -290,6 +296,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   setGitPushModalOpen: (v) => set({ gitPushModalOpen: v }),
   setGitNewTagTarget: (target) => set({ gitNewTagTarget: target }),
   setGitDeleteTagName: (name) => set({ gitDeleteTagName: name }),
+  setPlatformInfo: (info) => set({ platformInfo: info }),
   closeAllModals: () =>
     set({
       quickOpenVisible: false,

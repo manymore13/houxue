@@ -69,6 +69,7 @@ export default function App() {
   const autoCheckUpdates = useUiStore((s) => s.autoCheckUpdates);
   const updateMirrorPrefix = useUiStore((s) => s.updateMirrorPrefix);
   const skippedUpdateVersion = useUiStore((s) => s.skippedUpdateVersion);
+  const platformInfo = useUiStore((s) => s.platformInfo);
   const setLeftWidth = useUiStore((s) => s.setLeftWidth);
   const setBottomHeight = useUiStore((s) => s.setBottomHeight);
   const setWindowFocused = useUiStore((s) => s.setWindowFocused);
@@ -92,6 +93,31 @@ export default function App() {
   useEffect(() => {
     applyUiFontToDocument(uiFontFamily, uiFontSize);
   }, [uiFontFamily, uiFontSize]);
+
+  // Probe platform capabilities once at startup. Deliberately fire-and-forget:
+  // a failed probe must never block session restore.
+  useEffect(() => {
+    let cancelled = false;
+    void backend
+      .getPlatformInfo()
+      .then((info) => {
+        if (!cancelled) useUiStore.getState().setPlatformInfo(info);
+      })
+      .catch(() => {
+        // Keep the desktop-shaped fallback; the UI stays fully usable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Expose the detected platform to CSS so layout/inset rules can branch on it
+  useEffect(() => {
+    if (!platformInfo) return;
+    const root = document.documentElement;
+    root.dataset.platform = platformInfo.kind;
+    root.classList.toggle("platform-mobile", platformInfo.kind !== "desktop");
+  }, [platformInfo]);
 
   // Lazy-activate Terminal only when user actually opens it
   useEffect(() => {
