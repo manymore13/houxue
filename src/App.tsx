@@ -11,6 +11,8 @@ import {
 import { useUpdateStore } from "./stores/updateStore";
 import { useWorkspaceStore } from "./stores/workspaceStore";
 import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
+import { useLongPressMenu } from "./hooks/useLongPressMenu";
+import { useNarrowViewport } from "./hooks/useNarrowViewport";
 import { applyUiFontToDocument } from "./utils/uiFont";
 
 import { TitleMenuBar } from "./components/chrome/TitleMenuBar";
@@ -41,6 +43,7 @@ import { ContextMenuHost } from "./components/common/ContextMenu";
 
 export default function App() {
   useGlobalShortcuts();
+  useLongPressMenu();
 
   const leftWidth = useUiStore((s) => s.leftWidth);
   const bottomHeight = useUiStore((s) => s.bottomHeight);
@@ -73,7 +76,10 @@ export default function App() {
   const platformInfo = useUiStore((s) => s.platformInfo);
   const setLeftWidth = useUiStore((s) => s.setLeftWidth);
   const setBottomHeight = useUiStore((s) => s.setBottomHeight);
+  const setLeftOpen = useUiStore((s) => s.setLeftOpen);
   const setWindowFocused = useUiStore((s) => s.setWindowFocused);
+
+  const isNarrow = useNarrowViewport();
 
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const recentWorkspaces = useWorkspaceStore((s) => s.recentWorkspaces);
@@ -84,6 +90,16 @@ export default function App() {
   const [draggingBottom, setDraggingBottom] = useState(false);
   const [terminalActivated, setTerminalActivated] = useState(false);
   const sessionReadyRef = useRef(false);
+
+  // Collapse the sidebar the first time the viewport becomes narrow so the
+  // editor keeps usable width; the drawer reopens from the tool window rail.
+  const wasNarrowRef = useRef(isNarrow);
+  useEffect(() => {
+    if (isNarrow && !wasNarrowRef.current) {
+      useUiStore.getState().setLeftOpen(false);
+    }
+    wasNarrowRef.current = isNarrow;
+  }, [isNarrow]);
 
   // Apply active IDE theme to root element
   useEffect(() => {
@@ -402,7 +418,7 @@ export default function App() {
       )}
 
       {/* 中间核心工作区 */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
         {/* 区域 3：22px 竖排 Tool Window 条 */}
         {!zenMode && (
           <div className="houxue-no-print flex">
@@ -410,21 +426,35 @@ export default function App() {
           </div>
         )}
 
-        {/* 区域 4：左侧可折叠侧边栏 */}
+        {/* 区域 4：左侧可折叠侧边栏（窄视口下降级为覆盖式抽屉） */}
         {!zenMode && leftOpen && (
           <>
+            {isNarrow && (
+              <div
+                onPointerDown={() => setLeftOpen(false)}
+                className="houxue-no-print absolute inset-0 z-30 bg-black/20"
+              />
+            )}
             <aside
-              style={{ width: `${leftWidth}px` }}
-              className="houxue-no-print h-full shrink-0 overflow-hidden"
+              style={{
+                width: `${isNarrow ? Math.min(leftWidth, 320) : leftWidth}px`,
+              }}
+              className={`houxue-no-print h-full shrink-0 overflow-hidden ${
+                isNarrow
+                  ? "absolute inset-y-0 left-0 z-40 bg-[#F2F2F2] shadow-lg"
+                  : ""
+              }`}
             >
               {leftTab === "project" ? <ProjectTree /> : <OutlinePanel />}
             </aside>
-            <div
-              onPointerDown={startLeftDrag}
-              onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
-              title="Drag to resize sidebar, double-click to reset"
-              className={`houxue-no-print houxue-splitter-v ${draggingLeft ? "dragging" : ""}`}
-            />
+            {!isNarrow && (
+              <div
+                onPointerDown={startLeftDrag}
+                onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
+                title="Drag to resize sidebar, double-click to reset"
+                className={`houxue-no-print houxue-splitter-v ${draggingLeft ? "dragging" : ""}`}
+              />
+            )}
           </>
         )}
 

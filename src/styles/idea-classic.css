@@ -1030,3 +1030,9 @@ html.platform-mobile .houxue-titlebar {
 .platform-mobile select {
   min-height: calc(34px * var(--ui-row-scale, 1));
 }
+
+/* Suppress the WebView's native long-press callout; the app owns the gesture
+   and dispatches its own context menu. Text selection stays available. */
+.platform-mobile {
+  -webkit-touch-callout: none;
+}

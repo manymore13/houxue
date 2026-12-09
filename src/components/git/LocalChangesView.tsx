@@ -785,6 +785,7 @@ export function LocalChangesView() {
     return (
       <div
         key={key}
+        data-longpress
         onClick={(e) => handleRowClick(e, entry)}
         onDoubleClick={() => {
           if (rootPath && entry.status !== "D") {
@@ -962,6 +963,7 @@ export function LocalChangesView() {
       >
         <div
           className="flex-1 min-h-0 overflow-y-auto py-0.5 select-none"
+          data-longpress
           onContextMenu={(e) => {
             if (e.defaultPrevented) return;
             e.preventDefault();
@@ -994,6 +996,7 @@ export function LocalChangesView() {
             <div>
               <div
                 onClick={() => setStagedOpen((v) => !v)}
+                data-longpress
                 onContextMenu={(e) => openGroupContextMenu(e, "Staged", staged)}
                 className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
               >
@@ -1013,6 +1016,7 @@ export function LocalChangesView() {
           <div>
             <div
               onClick={() => setChangesOpen((v) => !v)}
+              data-longpress
               onContextMenu={(e) => openGroupContextMenu(e, "Changes", trackedUnstaged)}
               className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
             >
@@ -1037,6 +1041,7 @@ export function LocalChangesView() {
             <div className="mt-0.5">
               <div
                 onClick={() => setUnversionedOpen((v) => !v)}
+                data-longpress
                 onContextMenu={(e) => openGroupContextMenu(e, "Unversioned Files", unversionedFiles)}
                 className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
               >

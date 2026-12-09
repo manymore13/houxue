@@ -720,6 +720,7 @@ export function ProjectTree() {
                     <div
                       key={row.path}
                       data-tree-path={row.path}
+                      data-longpress
                       style={{ height: `${ROW_HEIGHT}px` }}
                       onClick={() => {
                         setSelectedPath(rootPath);
@@ -770,6 +771,7 @@ export function ProjectTree() {
                   <div
                     key={node.path}
                     data-tree-path={node.path}
+                    data-longpress
                     style={{
                       height: `${ROW_HEIGHT}px`,
                       paddingLeft: `${depth * 14 + 6}px`,

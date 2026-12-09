@@ -129,6 +129,7 @@ export function TabBar() {
             <div
               key={tab.path}
               draggable
+              data-longpress
               onDragStart={() => setDragIdx(idx)}
               onDragOver={(e) => e.preventDefault()}
               onDrop={() => {

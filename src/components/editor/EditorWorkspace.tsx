@@ -5,6 +5,7 @@ import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { useNarrowViewport } from "../../hooks/useNarrowViewport";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { LargeFileViewer } from "./LargeFileViewer";
 import { MarkdownPreview } from "./MarkdownPreview";
@@ -39,6 +40,7 @@ export function EditorWorkspace() {
   const setQuickOpenVisible = useUiStore((s) => s.setQuickOpenVisible);
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
   const setGitCloneModalOpen = useUiStore((s) => s.setGitCloneModalOpen);
+  const isNarrow = useNarrowViewport();
   const theme = useUiStore((s) => s.theme);
 
   const [splitRatio, setSplitRatio] = useState(0.5);
@@ -115,13 +117,21 @@ export function EditorWorkspace() {
     (activeTab.name.toLowerCase().endsWith(".html") ||
       activeTab.name.toLowerCase().endsWith(".htm"));
 
+  // On narrow viewports a side-by-side split leaves both panes unusable, so
+  // "split" degrades to the editor pane; preview stays reachable via toggle.
+  const effectiveMdMode = isNarrow && markdownMode === "split" ? "edit" : markdownMode;
+  const effectiveHtmlMode =
+    isNarrow && htmlPreviewMode === "split" ? "edit" : htmlPreviewMode;
+
   const showEditor = isMarkdown
-    ? markdownMode === "edit" || markdownMode === "split"
+    ? effectiveMdMode === "edit" || effectiveMdMode === "split"
     : isHtml
-      ? htmlPreviewMode === "edit" || htmlPreviewMode === "split"
+      ? effectiveHtmlMode === "edit" || effectiveHtmlMode === "split"
       : true;
-  const showMdPreview = isMarkdown && (markdownMode === "split" || markdownMode === "preview");
-  const showHtmlPreview = isHtml && (htmlPreviewMode === "split" || htmlPreviewMode === "preview");
+  const showMdPreview =
+    isMarkdown && (effectiveMdMode === "split" || effectiveMdMode === "preview");
+  const showHtmlPreview =
+    isHtml && (effectiveHtmlMode === "split" || effectiveHtmlMode === "preview");
   const showPreview = showMdPreview || showHtmlPreview;
 
   const handleOpenHtmlInBrowser = async () => {
@@ -161,27 +171,29 @@ export function EditorWorkspace() {
               type="button"
               onClick={() => setMarkdownMode("edit")}
               className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
-                markdownMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+                effectiveMdMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
               }`}
               title="Editor only"
             >
               <IdeaMdEditorOnlyIcon size={14} />
             </button>
-            <button
-              type="button"
-              onClick={() => setMarkdownMode("split")}
-              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
-                markdownMode === "split" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
-              }`}
-              title="Editor and Preview"
-            >
-              <IdeaMdSplitIcon size={14} />
-            </button>
+            {!isNarrow && (
+              <button
+                type="button"
+                onClick={() => setMarkdownMode("split")}
+                className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
+                  markdownMode === "split" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+                }`}
+                title="Editor and Preview"
+              >
+                <IdeaMdSplitIcon size={14} />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMarkdownMode("preview")}
               className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
-                markdownMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+                effectiveMdMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
               }`}
               title="Preview only"
             >
@@ -190,7 +202,7 @@ export function EditorWorkspace() {
 
             <div className="w-[1px] h-[14px] bg-[#D1D1D1] mx-0.5" />
 
-            {markdownMode !== "edit" && (
+            {effectiveMdMode !== "edit" && (
               <button
                 type="button"
                 onClick={togglePreviewCentered}
@@ -222,27 +234,29 @@ export function EditorWorkspace() {
               type="button"
               onClick={() => setHtmlPreviewMode("edit")}
               className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
-                htmlPreviewMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+                effectiveHtmlMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
               }`}
               title="Editor only"
             >
               <IdeaMdEditorOnlyIcon size={14} />
             </button>
-            <button
-              type="button"
-              onClick={() => setHtmlPreviewMode("split")}
-              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
-                htmlPreviewMode === "split" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
-              }`}
-              title="Editor and Preview"
-            >
-              <IdeaMdSplitIcon size={14} />
-            </button>
+            {!isNarrow && (
+              <button
+                type="button"
+                onClick={() => setHtmlPreviewMode("split")}
+                className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
+                  htmlPreviewMode === "split" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+                }`}
+                title="Editor and Preview"
+              >
+                <IdeaMdSplitIcon size={14} />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setHtmlPreviewMode("preview")}
               className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
-                htmlPreviewMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+                effectiveHtmlMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
               }`}
               title="Preview only"
             >
@@ -251,7 +265,7 @@ export function EditorWorkspace() {
 
             <div className="w-[1px] h-[14px] bg-[#D1D1D1] mx-0.5" />
 
-            {htmlPreviewMode !== "edit" && (
+            {effectiveHtmlMode !== "edit" && (
               <button
                 type="button"
                 onClick={async () => {
@@ -414,8 +428,8 @@ export function EditorWorkspace() {
                 <MarkdownPreview
                   path={activeTab.path}
                   content={activeTab.content}
-                  syncTargetLine={markdownMode === "split" ? syncLineForPreview : null}
-                  onPreviewScroll={markdownMode === "split" ? handlePreviewScroll : undefined}
+                  syncTargetLine={effectiveMdMode === "split" ? syncLineForPreview : null}
+                  onPreviewScroll={effectiveMdMode === "split" ? handlePreviewScroll : undefined}
                 />
               </div>
             )}
