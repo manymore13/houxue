@@ -164,6 +164,13 @@ if target.contains("android") {
 - 失败信息里附带 `tls_diagnostics()`（`ca_file=... exists=... rc=... ca_dir=...`），
   真机排障时不用再猜。
 
+### 4.7.2 目录选择器在移动端不可用
+
+Tauri 的 `open({ directory: true })` 在 Android 返回 `content://` URI，任何工作区 fs 命令都无法寻址，
+表现为"点了没反应"。移动端改为 **`WorkspacePickerModal`**：列出
+`PlatformInfo.managedWorkspacesDir` 下的目录，标出当前工作区，点击即切换；底部带
+「New Workspace…」。桌面端仍走原生目录对话框。
+
 ### 4.7.1 网络可达性（中国大陆）
 
 实测该平板（ColorOS / Android 16）只有主站 `github.com:443` 被封，
