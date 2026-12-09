@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
-import { FolderOpen, Search, AlignCenter, Maximize2, RotateCw, ExternalLink } from "lucide-react";
+import { FolderOpen, Search, AlignCenter, Maximize2, RotateCw, ExternalLink, Download } from "lucide-react";
 import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -38,6 +38,7 @@ export function EditorWorkspace() {
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
   const setQuickOpenVisible = useUiStore((s) => s.setQuickOpenVisible);
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
+  const setGitCloneModalOpen = useUiStore((s) => s.setGitCloneModalOpen);
   const theme = useUiStore((s) => s.theme);
 
   const [splitRatio, setSplitRatio] = useState(0.5);
@@ -317,6 +318,14 @@ export function EditorWorkspace() {
                 <FolderOpen size={14} strokeWidth={1.5} />
                 <span>Open Folder...</span>
                 <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+O</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGitCloneModalOpen(true)}
+                className="flex items-center gap-2 hover:text-[#000000] text-left"
+              >
+                <Download size={14} strokeWidth={1.5} />
+                <span>Clone Repository...</span>
               </button>
               <button
                 type="button"

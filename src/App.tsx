@@ -35,6 +35,7 @@ import { UpdateModal } from "./components/modals/UpdateModal";
 import { GitNewTagModal } from "./components/modals/GitNewTagModal";
 import { GitDeleteTagModal } from "./components/modals/GitDeleteTagModal";
 import { GitPushModal } from "./components/modals/GitPushModal";
+import { GitCloneModal } from "./components/modals/GitCloneModal";
 import { ToastContainer } from "./components/chrome/ToastContainer";
 import { ContextMenuHost } from "./components/common/ContextMenu";
 
@@ -480,6 +481,7 @@ export default function App() {
       <GitNewTagModal />
       <GitDeleteTagModal />
       <GitPushModal />
+      <GitCloneModal />
       <ToastContainer />
       <ContextMenuHost />
     </div>

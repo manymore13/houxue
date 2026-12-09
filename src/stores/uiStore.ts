@@ -90,6 +90,7 @@ interface UiState {
   aboutModalVisible: boolean;
   updateModalVisible: boolean;
   gitPushModalOpen: boolean;
+  gitCloneModalOpen: boolean;
   gitNewTagTarget: GitNewTagTarget | null;
   gitDeleteTagName: string | null;
   commitFocusTrigger: number;
@@ -146,6 +147,7 @@ interface UiState {
   setUpdateModalVisible: (v: boolean) => void;
   setSkippedUpdateVersion: (v: string | null) => void;
   setGitPushModalOpen: (v: boolean) => void;
+  setGitCloneModalOpen: (v: boolean) => void;
   setGitNewTagTarget: (target: GitNewTagTarget | null) => void;
   setGitDeleteTagName: (name: string | null) => void;
   closeAllModals: () => void;
@@ -188,6 +190,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   aboutModalVisible: false,
   updateModalVisible: false,
   gitPushModalOpen: false,
+  gitCloneModalOpen: false,
   gitNewTagTarget: null,
   gitDeleteTagName: null,
   commitFocusTrigger: 0,
@@ -294,6 +297,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   setUpdateModalVisible: (v) => set({ updateModalVisible: v }),
   setSkippedUpdateVersion: (v) => set({ skippedUpdateVersion: v }),
   setGitPushModalOpen: (v) => set({ gitPushModalOpen: v }),
+  setGitCloneModalOpen: (v) => set({ gitCloneModalOpen: v }),
   setGitNewTagTarget: (target) => set({ gitNewTagTarget: target }),
   setGitDeleteTagName: (name) => set({ gitDeleteTagName: name }),
   setPlatformInfo: (info) => set({ platformInfo: info }),
@@ -309,6 +313,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       aboutModalVisible: false,
       updateModalVisible: false,
       gitPushModalOpen: false,
+      gitCloneModalOpen: false,
       gitNewTagTarget: null,
       gitDeleteTagName: null,
     }),

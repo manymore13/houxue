@@ -3,6 +3,7 @@ import {
   Check,
   ChevronRight,
   Copy,
+  Download,
   FileCode,
   FilePlus,
   FileText,
@@ -206,6 +207,7 @@ export function TitleMenuBar() {
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
   const setSettingsModalTab = useUiStore((s) => s.setSettingsModalTab);
   const setNewEntryModalMode = useUiStore((s) => s.setNewEntryModalMode);
+  const setGitCloneModalOpen = useUiStore((s) => s.setGitCloneModalOpen);
   const setLocalHistoryVisible = useUiStore((s) => s.setLocalHistoryVisible);
   const setPutLabelVisible = useUiStore((s) => s.setPutLabelVisible);
   const setInvalidateCachesVisible = useUiStore((s) => s.setInvalidateCachesVisible);
@@ -355,6 +357,11 @@ export function TitleMenuBar() {
         shortcut: sc("openFolder"),
         icon: <FolderOpen size={13} strokeWidth={1.6} />,
         onClick: () => void handleOpenFolder(),
+      },
+      {
+        label: "Clone Repository...",
+        icon: <Download size={13} strokeWidth={1.6} />,
+        onClick: () => setGitCloneModalOpen(true),
       },
       {
         label: "Recent Projects",
