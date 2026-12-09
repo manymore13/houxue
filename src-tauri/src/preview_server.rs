@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+#[cfg(desktop)]
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::Duration;

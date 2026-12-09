@@ -725,7 +725,7 @@ async fn execute_git_subcommand(
                 .map(|a| strip_verbatim(&resolve_target_path(&cwd, &initial_root, a)))
                 .unwrap_or_else(|| root.clone());
             fs::create_dir_all(&target).map_err(|e| format!("初始化目录失败: {e}"))?;
-            crate::git::git_init(target.clone()).await?;
+            crate::git_engine::git_init(target.clone()).await?;
             Ok(format!("Initialized empty Git repository in {target}"))
         }
         "clone" => {
@@ -752,7 +752,7 @@ async fn execute_git_subcommand(
                 .get(1)
                 .map(|d| resolve_target_path(&cwd, &initial_root, d))
                 .unwrap_or_else(|| cwd.join(if default_name.is_empty() { "repo" } else { default_name }));
-            let cloned = crate::git::git_clone(
+            let cloned = crate::git_engine::git_clone(
                 url.clone(),
                 strip_verbatim(&target_dir),
                 branch,
@@ -761,7 +761,7 @@ async fn execute_git_subcommand(
             Ok(format!("Cloned into {cloned}"))
         }
         "status" => {
-            let st = crate::git::git_status(root).await?;
+            let st = crate::git_engine::git_status(root).await?;
             if !st.is_repo {
                 return Err("fatal: not a git repository".to_string());
             }
@@ -790,10 +790,10 @@ async fn execute_git_subcommand(
         }
         "branch" => {
             if let Some(new_name) = rest.first().filter(|s| !s.starts_with('-')) {
-                crate::git::git_create_branch(root, new_name.clone()).await?;
+                crate::git_engine::git_create_branch(root, new_name.clone()).await?;
                 return Ok(format!("Switched to a new branch '{new_name}'"));
             }
-            let branches = crate::git::git_branches(root).await?;
+            let branches = crate::git_engine::git_branches(root).await?;
             let lines: Vec<String> = branches
                 .into_iter()
                 .map(|b| {
@@ -810,7 +810,7 @@ async fn execute_git_subcommand(
         }
         "checkout" => {
             let target = rest.first().ok_or("git checkout: 请指定分支名")?;
-            crate::git::git_checkout(root, target.clone()).await?;
+            crate::git_engine::git_checkout(root, target.clone()).await?;
             Ok(format!("Switched to '{target}'"))
         }
         "add" => {
@@ -822,7 +822,7 @@ async fn execute_git_subcommand(
             } else {
                 rest.to_vec()
             };
-            crate::git::git_stage(root, paths).await?;
+            crate::git_engine::git_stage(root, paths).await?;
             Ok(String::new())
         }
         "commit" => {
@@ -843,7 +843,7 @@ async fn execute_git_subcommand(
                 }
             }
             let message = msg.ok_or("git commit: 请使用 -m \"message\" 指定提交说明")?;
-            let out = crate::git::git_commit(root, message, amend).await?;
+            let out = crate::git_engine::git_commit(root, message, amend).await?;
             Ok(out)
         }
         "log" => {
@@ -862,7 +862,7 @@ async fn execute_git_subcommand(
                     i += 1;
                 }
             }
-            let entries = crate::git::git_log(root, 0, limit, None, None).await?;
+            let entries = crate::git_engine::git_log(root, 0, limit, None, None).await?;
             let lines: Vec<String> = entries
                 .into_iter()
                 .map(|c| {
@@ -882,15 +882,15 @@ async fn execute_git_subcommand(
         }
         "tag" => {
             if let Some(name) = rest.first().filter(|s| !s.starts_with('-')) {
-                crate::git::git_create_tag(root, name.clone(), None, None, false).await?;
+                crate::git_engine::git_create_tag(root, name.clone(), None, None, false).await?;
                 Ok(format!("Created tag '{name}'"))
             } else {
-                let tags = crate::git::git_tags(root).await?;
+                let tags = crate::git_engine::git_tags(root).await?;
                 Ok(tags.join("\n"))
             }
         }
-        "fetch" => crate::git::git_remote_op(root, "fetch".to_string()).await,
-        "pull" => crate::git::git_remote_op(root, "pull".to_string()).await,
+        "fetch" => crate::git_engine::git_remote_op(root, "fetch".to_string()).await,
+        "pull" => crate::git_engine::git_remote_op(root, "pull".to_string()).await,
         "push" => {
             let force = rest.iter().any(|a| a == "--force" || a == "-f" || a == "--force-with-lease");
             let tag_mode = if rest.iter().any(|a| a == "--tags") {
@@ -898,7 +898,7 @@ async fn execute_git_subcommand(
             } else {
                 "none"
             };
-            crate::git::git_push(root, tag_mode.to_string(), force).await
+            crate::git_engine::git_push(root, tag_mode.to_string(), force).await
         }
         other => Err(format!(
             "git {other}: 暂未在内置终端中支持，请在 Git 面板操作或使用 status/init/clone/branch/checkout/add/commit/log/tag/fetch/pull/push"

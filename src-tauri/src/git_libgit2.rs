@@ -10,6 +10,8 @@ use crate::git::{
     split_name_dir, BranchInfo, CommitEntry, CommitFileEntry, GitDiffPayload, GitFileEntry,
     GitStatusPayload, MAX_DIFF_TEXT_BYTES,
 };
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use crate::git::GitPushPreview;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use git2::{
     build::CheckoutBuilder, BranchType, Commit, Delta, DiffOptions, ObjectType, Oid, Repository,
@@ -1188,6 +1190,197 @@ pub fn engine_probe() -> Result<String, String> {
 /// True when `path` is inside a Git work tree.
 pub fn is_repository(path: &std::path::Path) -> bool {
     Repository::discover(path).is_ok()
+}
+
+// ---------------------------------------------------------------------------
+// Tauri command wrappers
+//
+// Same command names and argument shapes as `crate::git`, so `lib.rs` can alias
+// one module or the other at compile time. Mobile targets have no `git` binary,
+// so they must use these.
+// ---------------------------------------------------------------------------
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_init(root: String) -> Result<(), String> {
+    init(&root)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
+    status(&root)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_diff_content(
+    root: String,
+    rel_path: String,
+    staged: bool,
+    commit_hash: Option<String>,
+) -> Result<GitDiffPayload, String> {
+    diff_content(&root, &rel_path, staged, commit_hash.as_deref())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_stage(root: String, paths: Vec<String>) -> Result<(), String> {
+    stage(&root, &paths)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String> {
+    unstage(&root, &paths)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_rollback(
+    root: String,
+    paths: Vec<String>,
+    untracked_paths: Vec<String>,
+) -> Result<(), String> {
+    rollback(&root, &paths, &untracked_paths)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_commit(root: String, message: String, amend: bool) -> Result<String, String> {
+    commit(&root, &message, amend)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_last_commit_message(root: String) -> Result<String, String> {
+    Ok(last_commit_message(&root))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_log(
+    root: String,
+    skip: usize,
+    limit: usize,
+    filter: Option<String>,
+    branch: Option<String>,
+) -> Result<Vec<CommitEntry>, String> {
+    log(&root, skip, limit, filter.as_deref(), branch.as_deref())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_commit_files(
+    root: String,
+    hash: String,
+) -> Result<Vec<CommitFileEntry>, String> {
+    commit_files(&root, &hash)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_commit_branches(root: String, hash: String) -> Result<Vec<String>, String> {
+    commit_branches(&root, &hash)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_branches(root: String) -> Result<Vec<BranchInfo>, String> {
+    branches(&root)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_tags(root: String) -> Result<Vec<String>, String> {
+    tags(&root)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_checkout(root: String, branch: String) -> Result<(), String> {
+    checkout(&root, &branch)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_create_branch(root: String, name: String) -> Result<(), String> {
+    create_branch(&root, &name)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_create_tag(
+    root: String,
+    name: String,
+    target: Option<String>,
+    message: Option<String>,
+    force: bool,
+) -> Result<(), String> {
+    create_tag(&root, &name, target.as_deref(), message.as_deref(), force)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_delete_tag(
+    root: String,
+    name: String,
+    delete_remote: bool,
+    remote: Option<String>,
+) -> Result<(), String> {
+    let _ = remote;
+    if delete_remote {
+        return Err("移动端暂不支持删除远端 Tag".to_string());
+    }
+    delete_tag(&root, &name)
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_clone(
+    url: String,
+    target_dir: String,
+    branch: Option<String>,
+) -> Result<String, String> {
+    clone(&url, &target_dir, branch.as_deref())
+}
+
+// ---- Remote write operations -------------------------------------------------
+// Not yet ported to libgit2: keep the commands present so the frontend gets an
+// actionable message instead of an "unknown command" IPC failure.
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_remote_op(_root: String, op: String) -> Result<String, String> {
+    Err(format!(
+        "移动端暂不支持远程操作：{op}（fetch/pull/push 尚未接入 libgit2）"
+    ))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_push_tag(
+    _root: String,
+    _name: String,
+    _remote: Option<String>,
+) -> Result<String, String> {
+    Err("移动端暂不支持推送 Tag".to_string())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_push_preview(_root: String) -> Result<GitPushPreview, String> {
+    Err("移动端暂不支持推送预览".to_string())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_push(
+    _root: String,
+    _push_tags: String,
+    _force: bool,
+) -> Result<String, String> {
+    Err("移动端暂不支持推送".to_string())
 }
 
 #[cfg(test)]

@@ -2,6 +2,13 @@ pub mod fs;
 pub mod git;
 pub mod git_credentials;
 pub mod git_libgit2;
+
+// Mobile targets ship no `git` binary, so the in-process libgit2 engine takes
+// over every version-control command there. Desktop keeps the proven CLI path.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub use git as git_engine;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub use git_libgit2 as git_engine;
 pub mod large_file;
 pub mod platform;
 pub mod preview_server;
@@ -78,28 +85,28 @@ pub fn run() {
             search::refresh_workspace_index,
             search::search_workspace_files,
             search::search_in_files,
-            git::git_init,
-            git::git_status,
-            git::git_diff_content,
-            git::git_stage,
-            git::git_unstage,
-            git::git_rollback,
-            git::git_commit,
-            git::git_last_commit_message,
-            git::git_log,
-            git::git_commit_files,
-            git::git_commit_branches,
-            git::git_branches,
-            git::git_tags,
-            git::git_checkout,
-            git::git_create_branch,
-            git::git_remote_op,
-            git::git_create_tag,
-            git::git_delete_tag,
-            git::git_push_tag,
-            git::git_push_preview,
-            git::git_push,
-            git::git_clone,
+            git_engine::git_init,
+            git_engine::git_status,
+            git_engine::git_diff_content,
+            git_engine::git_stage,
+            git_engine::git_unstage,
+            git_engine::git_rollback,
+            git_engine::git_commit,
+            git_engine::git_last_commit_message,
+            git_engine::git_log,
+            git_engine::git_commit_files,
+            git_engine::git_commit_branches,
+            git_engine::git_branches,
+            git_engine::git_tags,
+            git_engine::git_checkout,
+            git_engine::git_create_branch,
+            git_engine::git_remote_op,
+            git_engine::git_create_tag,
+            git_engine::git_delete_tag,
+            git_engine::git_push_tag,
+            git_engine::git_push_preview,
+            git_engine::git_push,
+            git_engine::git_clone,
             git_credentials::list_git_credentials,
             git_credentials::save_git_credential,
             git_credentials::delete_git_credential,

@@ -352,12 +352,14 @@ pub(crate) fn mime_for_rel(rel: &str) -> &'static str {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_init(root: String) -> Result<(), String> {
     run_git(&root, &["init"]).await?;
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
     match run_git(&root, &["rev-parse", "--is-inside-work-tree"]).await {
@@ -410,6 +412,7 @@ pub(crate) fn join_rel_path(root: &str, rel_path: &str) -> PathBuf {
     full
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_diff_content(
     root: String,
@@ -545,6 +548,7 @@ pub async fn git_diff_content(
     })
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_stage(root: String, paths: Vec<String>) -> Result<(), String> {
     if paths.is_empty() {
@@ -558,6 +562,7 @@ pub async fn git_stage(root: String, paths: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String> {
     if paths.is_empty() {
@@ -578,6 +583,7 @@ pub async fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String>
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_rollback(
     root: String,
@@ -597,12 +603,24 @@ pub async fn git_rollback(
         }
         let full = join_rel_path(&root, &u);
         if full.exists() {
+            // `trash` is desktop-only; mobile deletes outright.
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             trash::delete(&full).map_err(|e| format!("还原未跟踪文件失败: {e}"))?;
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            {
+                if full.is_dir() {
+                    fs::remove_dir_all(&full)
+                        .map_err(|e| format!("还原未跟踪目录失败: {e}"))?;
+                } else {
+                    fs::remove_file(&full).map_err(|e| format!("还原未跟踪文件失败: {e}"))?;
+                }
+            }
         }
     }
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_commit(root: String, message: String, amend: bool) -> Result<String, String> {
     if message.trim().is_empty() {
@@ -617,6 +635,7 @@ pub async fn git_commit(root: String, message: String, amend: bool) -> Result<St
     Ok(String::from_utf8_lossy(&hash_bytes).trim().to_string())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_last_commit_message(root: String) -> Result<String, String> {
     match run_git(&root, &["log", "-1", "--pretty=%B"]).await {
@@ -625,6 +644,7 @@ pub async fn git_last_commit_message(root: String) -> Result<String, String> {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_log(
     root: String,
@@ -667,6 +687,7 @@ pub async fn git_log(
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_commit_files(root: String, hash: String) -> Result<Vec<CommitFileEntry>, String> {
     let clean_hash = hash.trim();
@@ -722,6 +743,7 @@ pub async fn git_commit_files(root: String, hash: String) -> Result<Vec<CommitFi
     Ok(files)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_commit_branches(root: String, hash: String) -> Result<Vec<String>, String> {
     let clean_hash = hash.trim();
@@ -777,6 +799,7 @@ pub fn parse_upstream_track(track: &str) -> (u32, u32) {
     (ahead, behind)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_branches(root: String) -> Result<Vec<BranchInfo>, String> {
     let bytes = run_git(
@@ -835,6 +858,7 @@ pub async fn git_branches(root: String) -> Result<Vec<BranchInfo>, String> {
     Ok(list)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_tags(root: String) -> Result<Vec<String>, String> {
     let bytes = run_git(&root, &["tag", "--sort=-creatordate"])
@@ -850,6 +874,7 @@ pub async fn git_tags(root: String) -> Result<Vec<String>, String> {
     Ok(tags)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_checkout(root: String, branch: String) -> Result<(), String> {
     let clean = branch.trim().strip_prefix("origin/").unwrap_or(branch.trim());
@@ -860,6 +885,7 @@ pub async fn git_checkout(root: String, branch: String) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_create_branch(root: String, name: String) -> Result<(), String> {
     let clean = name.trim();
@@ -870,6 +896,7 @@ pub async fn git_create_branch(root: String, name: String) -> Result<(), String>
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_remote_op(root: String, op: String) -> Result<String, String> {
     let out = match op.as_str() {
@@ -927,6 +954,7 @@ async fn resolve_push_target(root: &str) -> (String, String, String, bool, bool)
     (branch, remote, remote_branch, false, has_remote)
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_create_tag(
     root: String,
@@ -977,6 +1005,7 @@ pub async fn git_create_tag(
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_delete_tag(
     root: String,
@@ -1007,6 +1036,7 @@ pub async fn git_delete_tag(
     Ok(())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_push_tag(
     root: String,
@@ -1032,6 +1062,7 @@ pub async fn git_push_tag(
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_push_preview(root: String) -> Result<GitPushPreview, String> {
     let (branch, remote, remote_branch, has_upstream, has_remote) = resolve_push_target(&root).await;
@@ -1089,6 +1120,7 @@ pub async fn git_push_preview(root: String) -> Result<GitPushPreview, String> {
     })
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_push(root: String, push_tags: String, force: bool) -> Result<String, String> {
     let (branch, remote, _remote_branch, has_upstream, has_remote) = resolve_push_target(&root).await;
@@ -1152,6 +1184,7 @@ pub async fn git_push(root: String, push_tags: String, force: bool) -> Result<St
     Ok(outputs.join("\n"))
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_clone(
     url: String,
