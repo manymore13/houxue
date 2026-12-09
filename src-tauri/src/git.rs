@@ -6,7 +6,7 @@ use tokio::process::Command;
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const MAX_DIFF_TEXT_BYTES: usize = 1024 * 1024; // 1 MB guard
+pub(crate) const MAX_DIFF_TEXT_BYTES: usize = 1024 * 1024; // 1 MB guard
 const BINARY_PROBE_BYTES: usize = 8192;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -142,7 +142,7 @@ fn map_xy_status(c: char) -> &'static str {
     }
 }
 
-fn has_binary_null(bytes: &[u8]) -> bool {
+pub(crate) fn has_binary_null(bytes: &[u8]) -> bool {
     bytes[..bytes.len().min(BINARY_PROBE_BYTES)].contains(&0)
 }
 
@@ -324,7 +324,7 @@ pub fn parse_git_log_records(raw: &str) -> Vec<CommitEntry> {
     commits
 }
 
-fn is_image_rel(rel: &str) -> bool {
+pub(crate) fn is_image_rel(rel: &str) -> bool {
     let lower = rel.to_ascii_lowercase();
     lower.ends_with(".png")
         || lower.ends_with(".jpg")
@@ -335,7 +335,7 @@ fn is_image_rel(rel: &str) -> bool {
         || lower.ends_with(".bmp")
 }
 
-fn mime_for_rel(rel: &str) -> &'static str {
+pub(crate) fn mime_for_rel(rel: &str) -> &'static str {
     let lower = rel.to_ascii_lowercase();
     if lower.ends_with(".png") {
         "image/png"

@@ -6,9 +6,11 @@
 //! satisfy the same behaviour tests.
 
 use crate::git::{
-    is_safe_relative_subpath, join_rel_path, split_name_dir, BranchInfo, CommitEntry,
-    CommitFileEntry, GitFileEntry, GitStatusPayload,
+    has_binary_null, is_image_rel, is_safe_relative_subpath, join_rel_path, mime_for_rel,
+    split_name_dir, BranchInfo, CommitEntry, CommitFileEntry, GitDiffPayload, GitFileEntry,
+    GitStatusPayload, MAX_DIFF_TEXT_BYTES,
 };
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use git2::{
     build::CheckoutBuilder, BranchType, Commit, Delta, DiffOptions, ObjectType, Oid, Repository,
     Sort, Status, StatusOptions,
@@ -899,6 +901,175 @@ pub fn delete_tag(root: &str, name: &str) -> Result<(), String> {
         .map_err(|e| format!("删除 Tag 失败: {e}"))
 }
 
+// ---------------------------------------------------------------------------
+// Diff
+// ---------------------------------------------------------------------------
+
+fn blob_at_tree(repo: &Repository, tree: &git2::Tree<'_>, path: &str) -> Option<Vec<u8>> {
+    let entry = tree.get_path(Path::new(path)).ok()?;
+    let object = entry.to_object(repo).ok()?;
+    Some(object.as_blob()?.content().to_vec())
+}
+
+fn head_blob(repo: &Repository, path: &str) -> Option<Vec<u8>> {
+    let tree = repo.head().ok()?.peel_to_tree().ok()?;
+    blob_at_tree(repo, &tree, path)
+}
+
+fn index_blob(repo: &Repository, path: &str) -> Option<Vec<u8>> {
+    let index = repo.index().ok()?;
+    let entry = index.get_path(Path::new(path), 0)?;
+    let blob = repo.find_blob(entry.id).ok()?;
+    Some(blob.content().to_vec())
+}
+
+fn large_diff(
+    path: &str,
+    status: &str,
+    old_size: Option<u64>,
+    new_size: Option<u64>,
+) -> GitDiffPayload {
+    GitDiffPayload {
+        path: path.to_string(),
+        status: status.to_string(),
+        is_image: false,
+        is_large: true,
+        old_text: String::new(),
+        new_text: String::new(),
+        old_image_url: None,
+        new_image_url: None,
+        old_size,
+        new_size,
+        old_dimensions: None,
+        new_dimensions: None,
+    }
+}
+
+/// Full old/new contents for the diff viewer.
+///
+/// Modes mirror `git_diff_content`: a specific commit, the staged index vs
+/// HEAD, or the working tree vs the index. Images become data URLs and anything
+/// above the 1 MB / binary guard degrades to `is_large` placeholders.
+pub fn diff_content(
+    root: &str,
+    rel_path: &str,
+    staged: bool,
+    commit_hash: Option<&str>,
+) -> Result<GitDiffPayload, String> {
+    let repo = open_repo(root)?;
+    let norm = rel_path.replace('\\', "/");
+    let is_image = is_image_rel(&norm);
+
+    let (old_bytes, new_bytes) = if let Some(hash) = commit_hash {
+        let clean = hash.trim();
+        if clean.is_empty() || clean.starts_with('-') {
+            return Err("无效的提交哈希".to_string());
+        }
+        let object = repo
+            .revparse_single(clean)
+            .map_err(|e| format!("无法解析提交 {clean}: {e}"))?;
+        let commit = object
+            .peel_to_commit()
+            .map_err(|e| format!("{clean} 不是提交对象: {e}"))?;
+        let new_tree = commit.tree().map_err(|e| format!("读取提交树失败: {e}"))?;
+        let new_blob = blob_at_tree(&repo, &new_tree, &norm).unwrap_or_default();
+        let old_blob = commit
+            .parent(0)
+            .ok()
+            .and_then(|parent| parent.tree().ok())
+            .and_then(|tree| blob_at_tree(&repo, &tree, &norm))
+            .unwrap_or_default();
+        (old_blob, new_blob)
+    } else if staged {
+        (
+            head_blob(&repo, &norm).unwrap_or_default(),
+            index_blob(&repo, &norm).unwrap_or_default(),
+        )
+    } else {
+        let full = join_rel_path(root, &norm);
+        if !is_image {
+            if let Ok(meta) = std::fs::metadata(&full) {
+                if meta.len() as usize > MAX_DIFF_TEXT_BYTES {
+                    return Ok(large_diff(&norm, "M", None, Some(meta.len())));
+                }
+            }
+        }
+        (
+            index_blob(&repo, &norm).unwrap_or_default(),
+            std::fs::read(&full).unwrap_or_default(),
+        )
+    };
+
+    let status = if old_bytes.is_empty() && !new_bytes.is_empty() {
+        "A"
+    } else if !old_bytes.is_empty() && new_bytes.is_empty() {
+        "D"
+    } else {
+        "M"
+    };
+
+    if is_image {
+        let mime = mime_for_rel(&norm);
+        let old_url = if old_bytes.is_empty() {
+            None
+        } else {
+            Some(format!("data:{mime};base64,{}", STANDARD.encode(&old_bytes)))
+        };
+        let new_url = if new_bytes.is_empty() {
+            None
+        } else {
+            Some(format!("data:{mime};base64,{}", STANDARD.encode(&new_bytes)))
+        };
+        let ext_label = norm
+            .rsplit('.')
+            .next()
+            .unwrap_or("IMG")
+            .to_ascii_uppercase();
+        return Ok(GitDiffPayload {
+            path: norm,
+            status: status.to_string(),
+            is_image: true,
+            is_large: false,
+            old_text: String::new(),
+            new_text: String::new(),
+            old_image_url: old_url,
+            new_image_url: new_url,
+            old_size: Some(old_bytes.len() as u64),
+            new_size: Some(new_bytes.len() as u64),
+            old_dimensions: Some(ext_label.clone()),
+            new_dimensions: Some(ext_label),
+        });
+    }
+
+    if old_bytes.len() > MAX_DIFF_TEXT_BYTES
+        || new_bytes.len() > MAX_DIFF_TEXT_BYTES
+        || has_binary_null(&old_bytes)
+        || has_binary_null(&new_bytes)
+    {
+        return Ok(large_diff(
+            &norm,
+            status,
+            Some(old_bytes.len() as u64),
+            Some(new_bytes.len() as u64),
+        ));
+    }
+
+    Ok(GitDiffPayload {
+        path: norm,
+        status: status.to_string(),
+        is_image: false,
+        is_large: false,
+        old_text: String::from_utf8_lossy(&old_bytes).to_string(),
+        new_text: String::from_utf8_lossy(&new_bytes).to_string(),
+        old_image_url: None,
+        new_image_url: None,
+        old_size: None,
+        new_size: None,
+        old_dimensions: None,
+        new_dimensions: None,
+    })
+}
+
 /// Sanity check that libgit2 is linked and can create a repository.
 pub fn engine_probe() -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!(
@@ -1353,5 +1524,77 @@ mod tests {
 
         assert!(create_tag(&root, "-bad", None, None, false).is_err());
         assert!(delete_tag(&root, "").is_err());
+    }
+
+    #[test]
+    fn diff_content_tracks_worktree_and_index() {
+        let fixture = TempRepo::new("diff");
+        let root = fixture.root();
+        fixture.write("a.txt", "line1\n");
+        fixture.commit("first");
+
+        fixture.write("a.txt", "line1\nline2\n");
+        let unstaged = diff_content(&root, "a.txt", false, None).unwrap();
+        assert!(!unstaged.is_image);
+        assert!(!unstaged.is_large);
+        assert_eq!(unstaged.status, "M");
+        assert_eq!(unstaged.old_text, "line1\n");
+        assert_eq!(unstaged.new_text, "line1\nline2\n");
+
+        stage(&root, &["a.txt".to_string()]).unwrap();
+        let staged = diff_content(&root, "a.txt", true, None).unwrap();
+        assert_eq!(staged.old_text, "line1\n");
+        assert_eq!(staged.new_text, "line1\nline2\n");
+    }
+
+    #[test]
+    fn diff_content_handles_commit_mode_and_root_commit() {
+        let fixture = TempRepo::new("diffcommit");
+        let root = fixture.root();
+        fixture.write("a.txt", "v1\n");
+        let first = fixture.commit("first");
+        fixture.write("a.txt", "v2\n");
+        let second = fixture.commit("second");
+
+        let at_second = diff_content(&root, "a.txt", false, Some(&second.to_string())).unwrap();
+        assert_eq!(at_second.old_text, "v1\n");
+        assert_eq!(at_second.new_text, "v2\n");
+
+        let at_first = diff_content(&root, "a.txt", false, Some(&first.to_string())).unwrap();
+        assert_eq!(at_first.old_text, "");
+        assert_eq!(at_first.new_text, "v1\n");
+        assert_eq!(at_first.status, "A");
+
+        assert!(diff_content(&root, "a.txt", false, Some("--bad")).is_err());
+    }
+
+    #[test]
+    fn diff_content_marks_binary_payload_as_large() {
+        let fixture = TempRepo::new("diffbin");
+        let root = fixture.root();
+        fixture.write("a.txt", "text\n");
+        fixture.commit("first");
+
+        std::fs::write(fixture.dir.join("a.txt"), [0u8, 1, 2, 3, 0, 5]).unwrap();
+        let payload = diff_content(&root, "a.txt", false, None).unwrap();
+        assert!(payload.is_large);
+        assert!(!payload.is_image);
+        assert!(payload.old_text.is_empty());
+    }
+
+    #[test]
+    fn diff_content_encodes_images_as_data_urls() {
+        let fixture = TempRepo::new("diffimg");
+        let root = fixture.root();
+        std::fs::write(fixture.dir.join("logo.png"), b"\x89PNG\r\n\x1a\nstub").unwrap();
+
+        let payload = diff_content(&root, "logo.png", false, None).unwrap();
+        assert!(payload.is_image);
+        assert!(payload
+            .new_image_url
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("data:image/png;base64,"));
+        assert!(payload.old_image_url.is_none());
     }
 }
