@@ -30,6 +30,11 @@ ignore = "=0.4.23"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 regex = "1"
+# In-process Git engine for mobile targets, where no system `git` binary exists.
+# libgit2 is statically vendored so the APK carries no external dependency.
+git2 = { version = "0.20.4", default-features = false, features = [
+    "vendored-libgit2",
+] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

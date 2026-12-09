@@ -1,6 +1,7 @@
 pub mod fs;
 pub mod git;
 pub mod git_credentials;
+pub mod git_libgit2;
 pub mod large_file;
 pub mod platform;
 pub mod preview_server;
