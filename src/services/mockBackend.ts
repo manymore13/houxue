@@ -6,6 +6,7 @@ import type {
   FileNode,
   GitCredentialSummary,
   GitDiffPayload,
+  GitIdentity,
   GitFileEntry,
   GitStatusPayload,
   LargeFileInfo,
@@ -318,6 +319,10 @@ const ptyOutputListeners = new Map<string, Set<(data: string) => void>>();
 const ptyBuffers = new Map<string, string>();
 let ptyCounter = 1;
 const mockCredentials: GitCredentialSummary[] = [];
+let mockIdentity: GitIdentity | null = {
+  name: "Houxue User",
+  email: "houxue@example.com",
+};
 
 const SESSION_KEY = "houxue_mock_session_v1";
 
@@ -1010,6 +1015,20 @@ export const mockBackend: BackendAdapter = {
     const cleanHost = host.trim().replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
     const idx = mockCredentials.findIndex((c) => c.host === cleanHost);
     if (idx >= 0) mockCredentials.splice(idx, 1);
+  },
+
+  async getGitIdentity() {
+    return mockIdentity;
+  },
+
+  async saveGitIdentity(name, email) {
+    const cleanName = name.trim();
+    const cleanEmail = email.trim();
+    if (!cleanName || !cleanEmail) {
+      throw new Error("Name and Email are required");
+    }
+    mockIdentity = { name: cleanName, email: cleanEmail };
+    return mockIdentity;
   },
 
   async ptySpawn(shell, cwd) {

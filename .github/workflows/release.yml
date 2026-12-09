@@ -239,6 +239,10 @@ jobs:
         shell: bash
         run: node scripts/release.mjs "${{ needs.prepare.outputs.version }}" --no-git
 
+      - name: Clean previous dist output
+        shell: bash
+        run: npm run clean:dist
+
       - name: Build Tauri bundle
         shell: bash
         env:
@@ -252,3 +256,73 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/upload-release-assets.mjs --target "${{ matrix.label }}" --version "${{ needs.prepare.outputs.version }}"
+
+  publish-android:
+    name: Build & Release (android-arm64)
+    needs: prepare
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platform 36 & NDK 26
+        shell: bash
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;26.1.10909125"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - name: Sync version & clean dist
+        shell: bash
+        run: |
+          node scripts/release.mjs "${{ needs.prepare.outputs.version }}" --no-git
+          npm run clean:dist
+
+      - name: Configure Android release signing (optional)
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/houxue-release.jks
+            printf "storeFile=/tmp/houxue-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" \
+              "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" \
+              > src-tauri/gen/android/keystore.properties
+            echo "Android release signing configured."
+          else
+            echo "ANDROID_KEYSTORE_BASE64 not set; building unsigned release APK."
+          fi
+
+      - name: Build Android arm64 APK
+        shell: bash
+        env:
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/26.1.10909125
+        run: npx tauri android build --apk --target aarch64 --split-per-abi
+
+      - name: Rename & upload Android APK
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/upload-release-assets.mjs --target android-arm64 --version "${{ needs.prepare.outputs.version }}"

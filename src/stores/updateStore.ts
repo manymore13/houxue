@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { getPlatformCapabilities } from "../hooks/usePlatform";
 import { backend } from "../services/backend";
 import { persistSessionNow } from "../services/sessionPersistence";
 import type { UpdateCheckResult, UpdateProgressEvent } from "../types/models";
@@ -28,6 +29,79 @@ interface UpdateState {
 }
 
 const DEFAULT_RELEASES_URL = "https://github.com/manymore13/houxue/releases/latest";
+const GITHUB_LATEST_RELEASE_API =
+  "https://api.github.com/repos/manymore13/houxue/releases/latest";
+
+function parseSemverParts(raw: string): { nums: [number, number, number]; pre: string } {
+  const clean = raw.trim().replace(/^v/i, "");
+  const [core, pre = ""] = clean.split("-", 2);
+  const segs = core.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  return {
+    nums: [segs[0] ?? 0, segs[1] ?? 0, segs[2] ?? 0],
+    pre,
+  };
+}
+
+function compareSemver(a: string, b: string): number {
+  const pa = parseSemverParts(a);
+  const pb = parseSemverParts(b);
+  for (let i = 0; i < 3; i += 1) {
+    if (pa.nums[i] !== pb.nums[i]) {
+      return pa.nums[i] > pb.nums[i] ? 1 : -1;
+    }
+  }
+  if (!pa.pre && pb.pre) return 1;
+  if (pa.pre && !pb.pre) return -1;
+  return pa.pre.localeCompare(pb.pre);
+}
+
+function applyMirrorUrl(rawUrl: string, mirrorPrefix?: string): string {
+  const prefix = mirrorPrefix?.trim().replace(/\/+$/, "");
+  if (!prefix || !/^https?:\/\//i.test(prefix)) return rawUrl;
+  if (rawUrl.startsWith(`${prefix}/`)) return rawUrl;
+  return `${prefix}/${rawUrl}`;
+}
+
+async function checkGitHubReleaseFallback(
+  currentVersion: string,
+  mirrorPrefix?: string,
+): Promise<UpdateCheckResult> {
+  const res = await fetch(GITHUB_LATEST_RELEASE_API, {
+    headers: { Accept: "application/vnd.github+json" },
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to check GitHub Releases (HTTP ${res.status})`);
+  }
+  const data = (await res.json()) as {
+    tag_name?: string;
+    published_at?: string;
+    body?: string;
+    html_url?: string;
+    assets?: Array<{ name?: string; browser_download_url?: string }>;
+  };
+
+  const tagVersion = (data.tag_name ?? "").replace(/^v/i, "").trim();
+  const isNewer = tagVersion !== "" && compareSemver(tagVersion, currentVersion) > 0;
+  const apkAsset = data.assets?.find(
+    (a) => typeof a.name === "string" && /android.*arm64.*\.apk$/i.test(a.name),
+  );
+  const fallbackApk = data.assets?.find(
+    (a) => typeof a.name === "string" && /\.apk$/i.test(a.name),
+  );
+  const downloadUrl = apkAsset?.browser_download_url ?? fallbackApk?.browser_download_url;
+  const releaseUrl = downloadUrl
+    ? applyMirrorUrl(downloadUrl, mirrorPrefix)
+    : (data.html_url || DEFAULT_RELEASES_URL);
+
+  return {
+    available: isNewer,
+    currentVersion,
+    version: isNewer ? tagVersion : null,
+    date: data.published_at ?? null,
+    body: data.body ?? null,
+    releaseUrl,
+  };
+}
 
 export const useUpdateStore = create<UpdateState>((set, get) => ({
   status: "idle",
@@ -57,7 +131,23 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
     }
 
     try {
-      const result = await backend.updaterCheck(ui.updateMirrorPrefix || undefined);
+      let caps = getPlatformCapabilities();
+      if (!caps.detected && backend.isTauri) {
+        try {
+          const probed = await backend.getPlatformInfo();
+          useUiStore.getState().setPlatformInfo(probed);
+          caps = getPlatformCapabilities();
+        } catch {
+          // keep fallback
+        }
+      }
+      const result =
+        !caps.supportsNativeUpdater && backend.isTauri
+          ? await checkGitHubReleaseFallback(
+              typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.0.0",
+              ui.updateMirrorPrefix || undefined,
+            )
+          : await backend.updaterCheck(ui.updateMirrorPrefix || undefined);
       const now = Date.now();
 
       if (result.available && result.version) {

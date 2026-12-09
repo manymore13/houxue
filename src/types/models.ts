@@ -284,3 +284,8 @@ export interface GitCredentialSummary {
   tokenPreview: string;
   updatedAt: number;
 }
+
+export interface GitIdentity {
+  name: string;
+  email: string;
+}

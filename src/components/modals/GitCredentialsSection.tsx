@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { KeyRound, Trash2, X } from "lucide-react";
+import { KeyRound, Trash2, UserCheck, X } from "lucide-react";
 import { backend } from "../../services/backend";
 import { useUiStore } from "../../stores/uiStore";
 import type { GitCredentialSummary } from "../../types/models";
@@ -24,6 +24,11 @@ export function GitCredentialsSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [authorName, setAuthorName] = useState("");
+  const [authorEmail, setAuthorEmail] = useState("");
+  const [savingIdentity, setSavingIdentity] = useState(false);
+  const [identityError, setIdentityError] = useState<string | null>(null);
+
   const [host, setHost] = useState("");
   const [username, setUsername] = useState("");
   const [token, setToken] = useState("");
@@ -33,8 +38,15 @@ export function GitCredentialsSection() {
   const refresh = async () => {
     setLoading(true);
     try {
-      const list = await backend.listGitCredentials();
+      const [list, identity] = await Promise.all([
+        backend.listGitCredentials(),
+        backend.getGitIdentity(),
+      ]);
       setCredentials(list);
+      if (identity) {
+        setAuthorName(identity.name);
+        setAuthorEmail(identity.email);
+      }
       setError(null);
     } catch (err) {
       setError(String(err));
@@ -46,6 +58,25 @@ export function GitCredentialsSection() {
   useEffect(() => {
     void refresh();
   }, []);
+
+  const canSaveIdentity =
+    authorName.trim() !== "" && authorEmail.trim() !== "" && !savingIdentity;
+
+  const handleSaveIdentity = async () => {
+    if (!canSaveIdentity) return;
+    setSavingIdentity(true);
+    setIdentityError(null);
+    try {
+      const saved = await backend.saveGitIdentity(authorName, authorEmail);
+      setAuthorName(saved.name);
+      setAuthorEmail(saved.email);
+      pushToast("success", `Saved Git author: ${saved.name} <${saved.email}>`);
+    } catch (err) {
+      setIdentityError(String(err));
+    } finally {
+      setSavingIdentity(false);
+    }
+  };
 
   const canSave = host.trim() !== "" && username.trim() !== "" && token.trim() !== "" && !saving;
 
@@ -80,6 +111,71 @@ export function GitCredentialsSection() {
 
   return (
     <div className="space-y-4">
+      {/* Author identity */}
+      <div className="pb-1.5 border-b border-[#E5E5E5]">
+        <h3 className="text-[13px] font-semibold">Git Author Identity</h3>
+        <p className="text-[11px] text-[#787878] mt-0.5">
+          Used as commit author on mobile or when a repository has no local{" "}
+          <span className="font-mono">user.name</span> /{" "}
+          <span className="font-mono">user.email</span> configured.
+        </p>
+      </div>
+
+      <div className="border border-[#D9D9D9] rounded-[2px] p-3 space-y-2 bg-[#FAFAFA]">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#333333]">
+          <UserCheck size={12} className="text-[#6E6E6E]" />
+          <span>Default commit author</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="space-y-0.5">
+            <span className="block text-[11px] text-[#595959]">Name</span>
+            <input
+              type="text"
+              value={authorName}
+              spellCheck={false}
+              onChange={(e) => {
+                setAuthorName(e.target.value);
+                setIdentityError(null);
+              }}
+              placeholder="Your Name"
+              className={INPUT_CLASS}
+            />
+          </label>
+          <label className="space-y-0.5">
+            <span className="block text-[11px] text-[#595959]">Email</span>
+            <input
+              type="email"
+              value={authorEmail}
+              spellCheck={false}
+              onChange={(e) => {
+                setAuthorEmail(e.target.value);
+                setIdentityError(null);
+              }}
+              placeholder="you@example.com"
+              className={`${INPUT_CLASS} font-mono`}
+            />
+          </label>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] text-[#8A8A8A]">
+            Stored locally; takes effect immediately for new commits and tags.
+          </span>
+          <button
+            type="button"
+            disabled={!canSaveIdentity}
+            onClick={() => void handleSaveIdentity()}
+            className="px-3 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium"
+          >
+            {savingIdentity ? "Saving…" : "Save Identity"}
+          </button>
+        </div>
+        {identityError && (
+          <div className="text-[11px] text-[#C93B3B] whitespace-pre-wrap border border-[#E8C4C4] bg-[#FDF4F4] px-2 py-1.5 rounded-[2px]">
+            {identityError}
+          </div>
+        )}
+      </div>
+
       <div className="pb-1.5 border-b border-[#E5E5E5]">
         <h3 className="text-[13px] font-semibold">Git Credentials</h3>
         <p className="text-[11px] text-[#787878] mt-0.5">

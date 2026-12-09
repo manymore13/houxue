@@ -7,6 +7,7 @@ import type {
   FsChangedEvent,
   GitCredentialSummary,
   GitDiffPayload,
+  GitIdentity,
   GitPushPreview,
   GitPushTagMode,
   GitStatusPayload,
@@ -130,6 +131,8 @@ export interface BackendAdapter {
   listGitCredentials: () => Promise<GitCredentialSummary[]>;
   saveGitCredential: (host: string, username: string, token: string) => Promise<GitCredentialSummary>;
   deleteGitCredential: (host: string) => Promise<void>;
+  getGitIdentity: () => Promise<GitIdentity | null>;
+  saveGitIdentity: (name: string, email: string) => Promise<GitIdentity>;
 
   ptySpawn: (shell: TerminalShell, cwd: string, cols: number, rows: number) => Promise<string>;
   ptyWrite: (ptyId: string, data: string) => Promise<void>;

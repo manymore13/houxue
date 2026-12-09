@@ -28,6 +28,13 @@ const TARGET_SPECS = {
       assetName: (version) => `Houxue-${version}-linux-x64.deb`,
     },
   ],
+  "android-arm64": [
+    {
+      dir: "src-tauri/gen/android/app/build/outputs/apk/arm64/release",
+      match: (name) => name.endsWith(".apk"),
+      assetName: (version) => `Houxue-${version}-android-arm64.apk`,
+    },
+  ],
 };
 
 function parseArgs(argv) {

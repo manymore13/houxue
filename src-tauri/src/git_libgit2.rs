@@ -736,9 +736,7 @@ pub fn commit(root: &str, message: &str, amend: bool) -> Result<String, String> 
     let tree = repo
         .find_tree(tree_id)
         .map_err(|e| format!("读取提交树失败: {e}"))?;
-    let sig = repo
-        .signature()
-        .map_err(|e| format!("缺少 user.name / user.email 配置: {e}"))?;
+    let sig = resolve_signature(&repo)?;
 
     let head_commit = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
 
@@ -877,9 +875,7 @@ pub fn create_tag(
 
     match message.map(str::trim).filter(|m| !m.is_empty()) {
         Some(msg) => {
-            let sig = repo
-                .signature()
-                .map_err(|e| format!("缺少 user.name / user.email 配置: {e}"))?;
+            let sig = resolve_signature(&repo)?;
             repo.tag(clean, &object, &sig, msg, force)
                 .map(|_| ())
                 .map_err(|e| format!("创建附注 Tag 失败: {e}"))
@@ -1082,9 +1078,39 @@ use std::sync::OnceLock;
 /// libgit2 invokes the credential callback from C, where no Tauri `AppHandle`
 /// is reachable, so the resolved path is parked in a process-wide cell.
 static CREDENTIALS_PATH: OnceLock<PathBuf> = OnceLock::new();
+static IDENTITY_PATH: OnceLock<PathBuf> = OnceLock::new();
 
 pub fn configure_credentials_path(path: PathBuf) {
     let _ = CREDENTIALS_PATH.set(path);
+}
+
+pub fn configure_identity_path(path: PathBuf) {
+    let _ = IDENTITY_PATH.set(path);
+}
+
+fn resolve_signature_with_fallback(
+    repo: &Repository,
+    fallback_path: Option<&Path>,
+) -> Result<git2::Signature<'static>, String> {
+    if let Ok(sig) = repo.signature() {
+        let name = sig.name().unwrap_or("").trim().to_string();
+        let email = sig.email().unwrap_or("").trim().to_string();
+        if !name.is_empty() && !email.is_empty() {
+            return git2::Signature::now(&name, &email)
+                .map_err(|e| format!("创建 Git 签名失败: {e}"));
+        }
+    }
+    if let Some(path) = fallback_path {
+        if let Ok(Some(identity)) = crate::git_credentials::load_identity_from_path(path) {
+            return git2::Signature::now(&identity.name, &identity.email)
+                .map_err(|e| format!("创建 Git 签名失败: {e}"));
+        }
+    }
+    Err("缺少 Git 作者配置：请在 Settings → Git 中设置 Name 和 Email".to_string())
+}
+
+fn resolve_signature(repo: &Repository) -> Result<git2::Signature<'static>, String> {
+    resolve_signature_with_fallback(repo, IDENTITY_PATH.get().map(PathBuf::as_path))
 }
 
 fn credential_callbacks() -> git2::RemoteCallbacks<'static> {
@@ -1450,7 +1476,8 @@ fn pull_current_branch(root: &str) -> Result<String, String> {
 
         let mut index = repo.index().map_err(|e| format!("读取索引失败: {e}"))?;
         if index.has_conflicts() {
-            repo.cleanup_state();
+            let _ = repo.checkout_head(Some(&mut CheckoutBuilder::new().force()));
+            let _ = repo.cleanup_state();
             return Err("合并存在冲突，请在桌面端解决后重试".to_string());
         }
         let tree_oid = index
@@ -1464,9 +1491,7 @@ fn pull_current_branch(root: &str) -> Result<String, String> {
         let incoming = repo
             .find_commit(fetch_commit.id())
             .map_err(|e| format!("读取远端提交失败: {e}"))?;
-        let sig = repo
-            .signature()
-            .map_err(|e| format!("缺少 Git 用户配置 (user.name / user.email): {e}"))?;
+        let sig = resolve_signature(&repo)?;
         let message = format!(
             "Merge branch '{}' of {}",
             target.remote_branch, target.remote
@@ -1480,7 +1505,7 @@ fn pull_current_branch(root: &str) -> Result<String, String> {
             &[&head_commit, &incoming],
         )
         .map_err(|e| format!("创建合并提交失败: {e}"))?;
-        repo.cleanup_state();
+        let _ = repo.cleanup_state();
         repo.checkout_head(Some(&mut CheckoutBuilder::new().safe()))
             .map_err(|e| format!("更新工作区失败: {e}"))?;
         return Ok(format!("合并完成: {message}"));
@@ -1714,7 +1739,9 @@ pub async fn git_clone(
     target_dir: String,
     branch: Option<String>,
 ) -> Result<String, String> {
-    clone(&url, &target_dir, branch.as_deref())
+    tokio::task::spawn_blocking(move || clone(&url, &target_dir, branch.as_deref()))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
 }
 
 // ---- Remote write operations -------------------------------------------------
@@ -1722,7 +1749,7 @@ pub async fn git_clone(
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn git_remote_op(root: String, op: String) -> Result<String, String> {
-    match op.as_str() {
+    tokio::task::spawn_blocking(move || match op.as_str() {
         "fetch" => {
             let repo = open_repo(&root)?;
             init_tls();
@@ -1741,7 +1768,9 @@ pub async fn git_remote_op(root: String, op: String) -> Result<String, String> {
         "pull" => pull_current_branch(&root),
         "push" => push_current_branch(&root, false),
         _ => Err(format!("不支持的远程操作: {op}")),
-    }
+    })
+    .await
+    .map_err(|e| format!("Git 任务执行异常: {e}"))?
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -1751,49 +1780,56 @@ pub async fn git_push_tag(
     name: String,
     remote: Option<String>,
 ) -> Result<String, String> {
-    let clean_name = name.trim();
-    if clean_name.is_empty() || clean_name.starts_with('-') {
-        return Err("无效的 Tag 名称".to_string());
-    }
-
-    let refspec = format!("refs/tags/{clean_name}:refs/tags/{clean_name}");
-    let repo = open_repo(&root)?;
-    if repo.find_reference(&format!("refs/tags/{clean_name}")).is_err() {
-        return Err(format!("Tag 不存在: {clean_name}"));
-    }
-
-    // A caller-supplied remote must exist, otherwise fall back to the branch's
-    // upstream remote like the CLI path does.
-    let explicit = remote
-        .as_deref()
-        .map(str::trim)
-        .filter(|r| !r.is_empty() && !r.starts_with('-'));
-    if let Some(target) = explicit {
-        if repo.find_remote(target).is_err() {
-            return Err(format!("找不到远程仓库: {target}"));
+    tokio::task::spawn_blocking(move || {
+        let clean_name = name.trim();
+        if clean_name.is_empty() || clean_name.starts_with('-') {
+            return Err("无效的 Tag 名称".to_string());
         }
-    }
 
-    if explicit.is_some() {
-        // Push against the named remote directly, bypassing the default lookup.
-        let mut found = repo
-            .find_remote(explicit.unwrap())
-            .map_err(|e| format!("找不到远程仓库: {e}"))?;
-        let mut opts = git2::PushOptions::new();
-        opts.remote_callbacks(credential_callbacks());
-        found
-            .push(&[refspec.as_str()], Some(&mut opts))
-            .map_err(|e| format!("推送 Tag 失败: {e}"))?;
-        return Ok(format!("已推送 Tag {clean_name}"));
-    }
+        let refspec = format!("refs/tags/{clean_name}:refs/tags/{clean_name}");
+        let repo = open_repo(&root)?;
+        if repo.find_reference(&format!("refs/tags/{clean_name}")).is_err() {
+            return Err(format!("Tag 不存在: {clean_name}"));
+        }
 
-    push_refspecs(&root, &[refspec], false)
+        // A caller-supplied remote must exist, otherwise fall back to the branch's
+        // upstream remote like the CLI path does.
+        let explicit = remote
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty() && !r.starts_with('-'));
+        if let Some(target) = explicit {
+            if repo.find_remote(target).is_err() {
+                return Err(format!("找不到远程仓库: {target}"));
+            }
+        }
+
+        if let Some(target) = explicit {
+            init_tls();
+            // Push against the named remote directly, bypassing the default lookup.
+            let mut found = repo
+                .find_remote(target)
+                .map_err(|e| format!("找不到远程仓库: {e}"))?;
+            let mut opts = git2::PushOptions::new();
+            opts.remote_callbacks(credential_callbacks());
+            found
+                .push(&[refspec.as_str()], Some(&mut opts))
+                .map_err(|e| format!("推送 Tag 失败: {e}"))?;
+            return Ok(format!("已推送 Tag {clean_name}"));
+        }
+
+        push_refspecs(&root, &[refspec], false)
+    })
+    .await
+    .map_err(|e| format!("Git 任务执行异常: {e}"))?
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn git_push_preview(root: String) -> Result<GitPushPreview, String> {
-    push_preview(&root)
+    tokio::task::spawn_blocking(move || push_preview(&root))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -1803,53 +1839,57 @@ pub async fn git_push(
     push_tags: String,
     force: bool,
 ) -> Result<String, String> {
-    let mut outputs: Vec<String> = Vec::new();
+    tokio::task::spawn_blocking(move || {
+        let mut outputs: Vec<String> = Vec::new();
 
-    let repo = open_repo(&root)?;
-    let target = resolve_push_target(&repo);
-    if !target.has_remote {
-        return Err("当前仓库尚未配置远程仓库 (remote)".to_string());
-    }
-    let head_oid = repo.head().ok().and_then(|h| h.target());
-    drop(repo);
-
-    if target.branch.is_empty() {
-        if push_tags == "none" {
-            return Err("当前处于游离 HEAD 状态，无法直接推送分支".to_string());
+        let repo = open_repo(&root)?;
+        let target = resolve_push_target(&repo);
+        if !target.has_remote {
+            return Err("当前仓库尚未配置远程仓库 (remote)".to_string());
         }
-    } else {
-        outputs.push(push_current_branch(&root, force)?);
-    }
+        let head_oid = repo.head().ok().and_then(|h| h.target());
+        drop(repo);
 
-    match push_tags.as_str() {
-        "all" => {
-            let all = tags(&root)?;
-            let spec: Vec<String> = all
-                .iter()
-                .map(|t| format!("refs/tags/{t}:refs/tags/{t}"))
-                .collect();
-            if !spec.is_empty() {
-                outputs.push(push_refspecs(&root, &spec, false)?);
+        if target.branch.is_empty() {
+            if push_tags == "none" {
+                return Err("当前处于游离 HEAD 状态，无法直接推送分支".to_string());
             }
+        } else {
+            outputs.push(push_current_branch(&root, force)?);
         }
-        "current" => {
-            let reachable = match (head_oid, open_repo(&root)) {
-                (Some(oid), Ok(repo)) => tags_reachable_from(&repo, oid),
-                _ => Vec::new(),
-            };
-            let spec: Vec<String> = reachable
-                .iter()
-                .map(|t| format!("refs/tags/{t}:refs/tags/{t}"))
-                .collect();
-            if !spec.is_empty() {
-                outputs.push(push_refspecs(&root, &spec, false)?);
-            }
-        }
-        "none" => {}
-        other => return Err(format!("不支持的 push_tags 模式: {other}")),
-    }
 
-    Ok(outputs.join("\n"))
+        match push_tags.as_str() {
+            "all" => {
+                let all = tags(&root)?;
+                let spec: Vec<String> = all
+                    .iter()
+                    .map(|t| format!("refs/tags/{t}:refs/tags/{t}"))
+                    .collect();
+                if !spec.is_empty() {
+                    outputs.push(push_refspecs(&root, &spec, false)?);
+                }
+            }
+            "current" => {
+                let reachable = match (head_oid, open_repo(&root)) {
+                    (Some(oid), Ok(repo)) => tags_reachable_from(&repo, oid),
+                    _ => Vec::new(),
+                };
+                let spec: Vec<String> = reachable
+                    .iter()
+                    .map(|t| format!("refs/tags/{t}:refs/tags/{t}"))
+                    .collect();
+                if !spec.is_empty() {
+                    outputs.push(push_refspecs(&root, &spec, false)?);
+                }
+            }
+            "none" => {}
+            other => return Err(format!("不支持的 push_tags 模式: {other}")),
+        }
+
+        Ok(outputs.join("\n"))
+    })
+    .await
+    .map_err(|e| format!("Git 任务执行异常: {e}"))?
 }
 
 #[cfg(test)]
@@ -2514,5 +2554,34 @@ mod tests {
         assert!(preview.current_branch_tags.contains(&"v1".to_string()));
         // No remote configured: preview must not panic, just report no remote.
         assert!(!preview.has_remote);
+    }
+
+    #[test]
+    fn resolve_signature_uses_identity_fallback_when_repo_unconfigured() {
+        let dir = std::env::temp_dir().join(format!(
+            "houxue-libgit2-ident-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let repo = Repository::init(&dir).unwrap();
+        // Force empty local name/email in case the test machine has global ~/.gitconfig
+        {
+            let mut cfg = repo.config().unwrap();
+            cfg.set_str("user.name", "").unwrap();
+            cfg.set_str("user.email", "").unwrap();
+        }
+        let id_path = dir.join("git_identity.json");
+        assert!(resolve_signature_with_fallback(&repo, Some(&id_path)).is_err());
+
+        crate::git_credentials::save_identity_to_path(
+            &id_path,
+            "Pad Author",
+            "pad@houxue.app",
+        )
+        .unwrap();
+        let sig = resolve_signature_with_fallback(&repo, Some(&id_path)).unwrap();
+        assert_eq!(sig.name(), Some("Pad Author"));
+        assert_eq!(sig.email(), Some("pad@houxue.app"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

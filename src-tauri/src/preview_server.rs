@@ -401,7 +401,8 @@ pub fn stop_preview_server(state: State<'_, PreviewServerState>) -> Result<(), S
 }
 
 #[tauri::command]
-pub fn open_external_url(url: String) -> Result<(), String> {
+pub fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let _ = &app;
     let trimmed = url.trim();
     let lower = trimmed.to_ascii_lowercase();
     if !(lower.starts_with("http://")
@@ -443,8 +444,10 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = trimmed;
-        Err("移动端暂未启用外部链接跳转".to_string())
+        use tauri_plugin_opener::OpenerExt;
+        app.opener()
+            .open_url(trimmed, None::<&str>)
+            .map_err(|e| format!("打开外部链接失败: {e}"))
     }
 }
 

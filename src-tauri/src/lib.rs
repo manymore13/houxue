@@ -32,7 +32,9 @@ use watcher::WatcherState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init());
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_process::init())
@@ -40,21 +42,17 @@ pub fn run() {
 
     let app = builder
         .setup(|app| {
-            // OpenSSL has no default trust store on Android. The platform ships
-            // its CAs as hash-named files in this directory, which happens to be
-            // exactly the layout SSL_CERT_DIR expects, so libgit2 can verify
-            // HTTPS remotes without bundling a cacert.pem.
-            #[cfg(any(target_os = "android", target_os = "ios"))]
-            std::env::set_var("SSL_CERT_DIR", "/system/etc/security/cacerts");
-
             #[cfg(desktop)]
             if let Some(main_window) = app.get_webview_window("main") {
                 window_fix::install_window_fix(&main_window);
             }
-            // Park the credential store path where libgit2's credential callback
-            // can reach it; the callback runs inside Rust closures invoked from C.
+            // Park the credential and identity store paths where libgit2 callbacks
+            // can reach them without a Tauri AppHandle.
             if let Ok(path) = git_credentials::credentials_file_path(app.handle()) {
                 git_libgit2::configure_credentials_path(path);
+            }
+            if let Ok(path) = git_credentials::identity_file_path(app.handle()) {
+                git_libgit2::configure_identity_path(path);
             }
             Ok(())
         })
@@ -117,6 +115,8 @@ pub fn run() {
             git_credentials::list_git_credentials,
             git_credentials::save_git_credential,
             git_credentials::delete_git_credential,
+            git_credentials::get_git_identity,
+            git_credentials::save_git_identity,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,

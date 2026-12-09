@@ -12,6 +12,7 @@ import type {
   FsChangedEvent,
   GitCredentialSummary,
   GitDiffPayload,
+  GitIdentity,
   GitPushPreview,
   GitStatusPayload,
   LargeFileInfo,
@@ -348,6 +349,14 @@ export const tauriBackend: BackendAdapter = {
 
   async deleteGitCredential(host) {
     await invoke("delete_git_credential", { host });
+  },
+
+  async getGitIdentity() {
+    return invoke<GitIdentity | null>("get_git_identity");
+  },
+
+  async saveGitIdentity(name, email) {
+    return invoke<GitIdentity>("save_git_identity", { name, email });
   },
 
   async ptySpawn(shell, cwd, cols, rows) {

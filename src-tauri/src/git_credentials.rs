@@ -23,6 +23,13 @@ pub struct GitCredentialSummary {
     pub updated_at: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitIdentity {
+    pub name: String,
+    pub email: String,
+}
+
 fn now_epoch_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -31,17 +38,25 @@ fn now_epoch_secs() -> i64 {
 }
 
 pub(crate) fn credentials_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    config_file_path(app, "git_credentials.json")
+}
+
+pub(crate) fn identity_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    config_file_path(app, "git_identity.json")
+}
+
+fn config_file_path(app: &tauri::AppHandle, filename: &str) -> Result<PathBuf, String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         if let Some(base) = dirs::config_dir() {
-            return Ok(base.join("com.houxue.app").join("git_credentials.json"));
+            return Ok(base.join("com.houxue.app").join(filename));
         }
     }
     let base = app
         .path()
         .app_config_dir()
         .map_err(|e| format!("无法定位系统配置目录: {e}"))?;
-    Ok(base.join("git_credentials.json"))
+    Ok(base.join(filename))
 }
 
 pub fn normalize_host(raw: &str) -> Result<String, String> {
@@ -204,6 +219,72 @@ pub fn delete_git_credential(app: tauri::AppHandle, host: String) -> Result<(), 
     delete_credential_from_path(&path, &host)
 }
 
+pub fn load_identity_from_path(path: &Path) -> Result<Option<GitIdentity>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(path).map_err(|e| format!("读取 Git 作者配置失败: {e}"))?;
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    let identity = serde_json::from_str::<GitIdentity>(&raw)
+        .map_err(|e| format!("解析 Git 作者配置失败: {e}"))?;
+    if identity.name.trim().is_empty() || identity.email.trim().is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(identity))
+}
+
+pub fn save_identity_to_path(
+    path: &Path,
+    name: &str,
+    email: &str,
+) -> Result<GitIdentity, String> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() {
+        return Err("Git 作者名称 (Name) 不能为空".to_string());
+    }
+    let clean_email = email.trim();
+    if clean_email.is_empty() {
+        return Err("Git 作者邮箱 (Email) 不能为空".to_string());
+    }
+
+    let identity = GitIdentity {
+        name: clean_name.to_string(),
+        email: clean_email.to_string(),
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    }
+    let json = serde_json::to_string_pretty(&identity)
+        .map_err(|e| format!("序列化 Git 作者配置失败: {e}"))?;
+    let tmp_path = path.with_extension("json.tmp");
+    if fs::write(&tmp_path, &json).is_ok() {
+        if fs::rename(&tmp_path, path).is_ok() {
+            return Ok(identity);
+        }
+        let _ = fs::remove_file(&tmp_path);
+    }
+    fs::write(path, json).map_err(|e| format!("写入 Git 作者配置失败: {e}"))?;
+    Ok(identity)
+}
+
+#[tauri::command]
+pub fn get_git_identity(app: tauri::AppHandle) -> Result<Option<GitIdentity>, String> {
+    let path = identity_file_path(&app)?;
+    load_identity_from_path(&path)
+}
+
+#[tauri::command]
+pub fn save_git_identity(
+    app: tauri::AppHandle,
+    name: String,
+    email: String,
+) -> Result<GitIdentity, String> {
+    let path = identity_file_path(&app)?;
+    save_identity_to_path(&path, &name, &email)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,6 +361,27 @@ mod tests {
 
         delete_credential_from_path(&path, "github.com").unwrap();
         assert!(list_credentials_from_path(&path).unwrap().is_empty());
+
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn identity_crud_round_trip() {
+        let path = temp_cred_path("identity").with_file_name("git_identity.json");
+        assert_eq!(load_identity_from_path(&path).unwrap(), None);
+
+        assert!(save_identity_to_path(&path, "   ", "a@example.com").is_err());
+        assert!(save_identity_to_path(&path, "Alice", "   ").is_err());
+
+        let saved = save_identity_to_path(&path, "  Alice  ", " alice@example.com ").unwrap();
+        assert_eq!(
+            saved,
+            GitIdentity {
+                name: "Alice".to_string(),
+                email: "alice@example.com".to_string(),
+            }
+        );
+        assert_eq!(load_identity_from_path(&path).unwrap(), Some(saved));
 
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
