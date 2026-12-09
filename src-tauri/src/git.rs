@@ -146,7 +146,7 @@ fn has_binary_null(bytes: &[u8]) -> bool {
     bytes[..bytes.len().min(BINARY_PROBE_BYTES)].contains(&0)
 }
 
-fn is_safe_relative_subpath(rel: &str) -> bool {
+pub(crate) fn is_safe_relative_subpath(rel: &str) -> bool {
     let p = Path::new(rel);
     if p.is_absolute() {
         return false;
@@ -400,7 +400,7 @@ pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
     Ok(parse_porcelain_v2_z(&bytes))
 }
 
-fn join_rel_path(root: &str, rel_path: &str) -> PathBuf {
+pub(crate) fn join_rel_path(root: &str, rel_path: &str) -> PathBuf {
     let mut full = PathBuf::from(root);
     for seg in rel_path.replace('\\', "/").split('/') {
         if !seg.is_empty() {

@@ -6,11 +6,14 @@
 //! satisfy the same behaviour tests.
 
 use crate::git::{
-    split_name_dir, BranchInfo, CommitEntry, CommitFileEntry, GitFileEntry, GitStatusPayload,
+    is_safe_relative_subpath, join_rel_path, split_name_dir, BranchInfo, CommitEntry,
+    CommitFileEntry, GitFileEntry, GitStatusPayload,
 };
 use git2::{
-    BranchType, Commit, Delta, DiffOptions, Oid, Repository, Sort, Status, StatusOptions,
+    build::CheckoutBuilder, BranchType, Commit, Delta, DiffOptions, ObjectType, Oid, Repository,
+    Sort, Status, StatusOptions,
 };
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SHORT_HASH_LEN: usize = 7;
@@ -584,6 +587,318 @@ pub fn commit_branches(root: &str, hash: &str) -> Result<Vec<String>, String> {
     Ok(result)
 }
 
+// ---------------------------------------------------------------------------
+// Write operations
+// ---------------------------------------------------------------------------
+
+/// `git init`
+pub fn init(root: &str) -> Result<(), String> {
+    Repository::init(root)
+        .map(|_| ())
+        .map_err(|e| format!("初始化仓库失败: {e}"))
+}
+
+/// `git add -- <paths>`. Removed files are dropped from the index instead.
+pub fn stage(root: &str, paths: &[String]) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let repo = open_repo(root)?;
+    let workdir = repo
+        .workdir()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from(root));
+    let mut index = repo.index().map_err(|e| format!("读取索引失败: {e}"))?;
+
+    for raw in paths {
+        let rel = raw.replace('\\', "/");
+        if rel.is_empty() || rel.starts_with('-') {
+            continue;
+        }
+        let rel_path = Path::new(&rel);
+        if workdir.join(&rel).exists() {
+            index
+                .add_path(rel_path)
+                .map_err(|e| format!("暂存 {rel} 失败: {e}"))?;
+        } else {
+            index
+                .remove_path(rel_path)
+                .map_err(|e| format!("暂存删除 {rel} 失败: {e}"))?;
+        }
+    }
+
+    index.write().map_err(|e| format!("写入索引失败: {e}"))
+}
+
+/// `git reset HEAD -- <paths>`, falling back to dropping index entries when the
+/// repository has no commit yet.
+pub fn unstage(root: &str, paths: &[String]) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let repo = open_repo(root)?;
+    let clean: Vec<String> = paths
+        .iter()
+        .map(|p| p.replace('\\', "/"))
+        .filter(|p| !p.is_empty() && !p.starts_with('-'))
+        .collect();
+    if clean.is_empty() {
+        return Ok(());
+    }
+
+    let head_oid = repo.head().ok().and_then(|h| h.target());
+    match head_oid {
+        Some(oid) => {
+            let target = repo
+                .find_object(oid, Some(ObjectType::Commit))
+                .map_err(|e| format!("读取 HEAD 提交失败: {e}"))?;
+            repo.reset_default(Some(&target), clean.iter().map(|s| s.as_str()))
+                .map_err(|e| format!("取消暂存失败: {e}"))
+        }
+        None => {
+            let mut index = repo.index().map_err(|e| format!("读取索引失败: {e}"))?;
+            for rel in &clean {
+                let _ = index.remove_path(Path::new(rel));
+            }
+            index.write().map_err(|e| format!("写入索引失败: {e}"))
+        }
+    }
+}
+
+/// `git checkout -- <paths>` for tracked files, plus deletion of untracked ones.
+pub fn rollback(
+    root: &str,
+    paths: &[String],
+    untracked_paths: &[String],
+) -> Result<(), String> {
+    let repo = open_repo(root)?;
+
+    if !paths.is_empty() {
+        let mut opts = CheckoutBuilder::new();
+        opts.force();
+        let mut matched = false;
+        for raw in paths {
+            let rel = raw.replace('\\', "/");
+            if !rel.is_empty() && !rel.starts_with('-') {
+                opts.path(&rel);
+                matched = true;
+            }
+        }
+        if matched {
+            repo.checkout_index(None, Some(&mut opts))
+                .map_err(|e| format!("还原已跟踪文件失败: {e}"))?;
+        }
+    }
+
+    for rel in untracked_paths {
+        if !is_safe_relative_subpath(rel) {
+            return Err(format!("拒绝越界路径还原: {rel}"));
+        }
+        let full = join_rel_path(root, rel);
+        if !full.exists() {
+            continue;
+        }
+        remove_untracked(&full)?;
+    }
+
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn remove_untracked(path: &Path) -> Result<(), String> {
+    trash::delete(path).map_err(|e| format!("还原未跟踪文件失败: {e}"))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn remove_untracked(path: &Path) -> Result<(), String> {
+    if path.is_dir() {
+        std::fs::remove_dir_all(path).map_err(|e| format!("还原未跟踪目录失败: {e}"))
+    } else {
+        std::fs::remove_file(path).map_err(|e| format!("还原未跟踪文件失败: {e}"))
+    }
+}
+
+/// `git commit -m <message> [--amend]`, returning the short hash.
+pub fn commit(root: &str, message: &str, amend: bool) -> Result<String, String> {
+    let trimmed = message.trim();
+    if trimmed.is_empty() {
+        return Err("提交信息不能为空".to_string());
+    }
+
+    let repo = open_repo(root)?;
+    let mut index = repo.index().map_err(|e| format!("读取索引失败: {e}"))?;
+    let tree_id = index
+        .write_tree()
+        .map_err(|e| format!("写入提交树失败: {e}"))?;
+    let tree = repo
+        .find_tree(tree_id)
+        .map_err(|e| format!("读取提交树失败: {e}"))?;
+    let sig = repo
+        .signature()
+        .map_err(|e| format!("缺少 user.name / user.email 配置: {e}"))?;
+
+    let head_commit = repo.head().ok().and_then(|h| h.peel_to_commit().ok());
+
+    // `--amend` rewrites HEAD but keeps its parents, so the history graph holds.
+    let parents: Vec<Commit> = if amend {
+        head_commit
+            .iter()
+            .flat_map(|c| c.parents().collect::<Vec<_>>())
+            .collect()
+    } else {
+        head_commit.iter().cloned().collect()
+    };
+    let parent_refs: Vec<&Commit> = parents.iter().collect();
+
+    if amend {
+        // `commit(Some("HEAD"), ..)` refuses a tip that is not the first parent,
+        // which is exactly the amend case. Write the object first, then move the
+        // branch ref, mirroring how git rewrites HEAD.
+        let oid = repo
+            .commit(None, &sig, &sig, trimmed, &tree, &parent_refs)
+            .map_err(|e| format!("提交失败: {e}"))?;
+        let mut head_ref = repo
+            .head()
+            .map_err(|e| format!("读取 HEAD 失败: {e}"))?;
+        head_ref
+            .set_target(oid, "commit: amend")
+            .map_err(|e| format!("更新 HEAD 失败: {e}"))?;
+        return Ok(oid.to_string().chars().take(SHORT_HASH_LEN).collect());
+    }
+
+    let oid = repo
+        .commit(Some("HEAD"), &sig, &sig, trimmed, &tree, &parent_refs)
+        .map_err(|e| format!("提交失败: {e}"))?;
+
+    Ok(oid.to_string().chars().take(SHORT_HASH_LEN).collect())
+}
+
+/// `git checkout <branch>`, with DWIM for `origin/<branch>` like the CLI has.
+pub fn checkout(root: &str, branch: &str) -> Result<(), String> {
+    let clean = branch
+        .trim()
+        .strip_prefix("origin/")
+        .unwrap_or(branch.trim())
+        .to_string();
+    if clean.is_empty() || clean.starts_with('-') {
+        return Err("无效的分支名称".to_string());
+    }
+
+    let repo = open_repo(root)?;
+    let local_ref = format!("refs/heads/{clean}");
+
+    let oid = match repo.find_reference(&local_ref) {
+        Ok(reference) => reference
+            .target()
+            .ok_or_else(|| format!("分支 {clean} 未指向任何提交"))?,
+        Err(_) => {
+            let remote_ref = format!("refs/remotes/{clean}");
+            let reference = repo
+                .find_reference(&remote_ref)
+                .map_err(|_| format!("找不到分支 {clean}"))?;
+            let oid = reference
+                .target()
+                .ok_or_else(|| format!("远程分支 {clean} 未指向任何提交"))?;
+            let commit = repo
+                .find_commit(oid)
+                .map_err(|e| format!("读取远程分支提交失败: {e}"))?;
+            repo.branch(&clean, &commit, false)
+                .map_err(|e| format!("创建本地跟踪分支失败: {e}"))?;
+            oid
+        }
+    };
+
+    let object = repo
+        .find_object(oid, None)
+        .map_err(|e| format!("读取目标提交失败: {e}"))?;
+    repo.checkout_tree(&object, Some(CheckoutBuilder::new().safe()))
+        .map_err(|e| format!("检出工作区失败: {e}"))?;
+    repo.set_head(&local_ref)
+        .map_err(|e| format!("更新 HEAD 失败: {e}"))
+}
+
+/// `git checkout -b <name>`
+pub fn create_branch(root: &str, name: &str) -> Result<(), String> {
+    let clean = name.trim();
+    if clean.is_empty() || clean.starts_with('-') {
+        return Err("无效的分支名称".to_string());
+    }
+    let repo = open_repo(root)?;
+    let head = repo
+        .head()
+        .map_err(|e| format!("当前仓库还没有可用的提交: {e}"))?;
+    let commit = head
+        .peel_to_commit()
+        .map_err(|e| format!("读取 HEAD 提交失败: {e}"))?;
+    repo.branch(clean, &commit, false)
+        .map_err(|e| format!("创建分支失败: {e}"))?;
+    repo.set_head(&format!("refs/heads/{clean}"))
+        .map_err(|e| format!("切换到新分支失败: {e}"))
+}
+
+/// `git tag [-f] [-a -m <msg>] <name> [target]`
+pub fn create_tag(
+    root: &str,
+    name: &str,
+    target: Option<&str>,
+    message: Option<&str>,
+    force: bool,
+) -> Result<(), String> {
+    let clean = name.trim();
+    if clean.is_empty() || clean.starts_with('-') {
+        return Err("无效的 Tag 名称".to_string());
+    }
+    let full_ref = format!("refs/tags/{clean}");
+    if !git2::Reference::is_valid_name(&full_ref) {
+        return Err(format!("Tag 名称格式不合法: {clean}"));
+    }
+
+    let repo = open_repo(root)?;
+    let object = match target.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => {
+            if t.starts_with('-') {
+                return Err("无效的目标提交".to_string());
+            }
+            repo.revparse_single(t)
+                .map_err(|e| format!("无法解析目标 {t}: {e}"))?
+        }
+        None => repo
+            .head()
+            .and_then(|h| h.peel(ObjectType::Commit))
+            .map_err(|e| format!("读取 HEAD 失败: {e}"))?,
+    };
+
+    if force {
+        let _ = repo.tag_delete(clean);
+    }
+
+    match message.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(msg) => {
+            let sig = repo
+                .signature()
+                .map_err(|e| format!("缺少 user.name / user.email 配置: {e}"))?;
+            repo.tag(clean, &object, &sig, msg, force)
+                .map(|_| ())
+                .map_err(|e| format!("创建附注 Tag 失败: {e}"))
+        }
+        None => repo
+            .tag_lightweight(clean, &object, force)
+            .map(|_| ())
+            .map_err(|e| format!("创建 Tag 失败: {e}")),
+    }
+}
+
+/// `git tag -d <name>` (local-only; remote deletion belongs to the push path).
+pub fn delete_tag(root: &str, name: &str) -> Result<(), String> {
+    let clean = name.trim();
+    if clean.is_empty() || clean.starts_with('-') {
+        return Err("无效的 Tag 名称".to_string());
+    }
+    let repo = open_repo(root)?;
+    repo.tag_delete(clean)
+        .map_err(|e| format!("删除 Tag 失败: {e}"))
+}
+
 /// Sanity check that libgit2 is linked and can create a repository.
 pub fn engine_probe() -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!(
@@ -622,6 +937,13 @@ mod tests {
                 uuid::Uuid::new_v4()
             ));
             let repo = Repository::init(&dir).unwrap();
+            {
+                let mut cfg = repo.config().unwrap();
+                cfg.set_str("user.name", "Tester").unwrap();
+                cfg.set_str("user.email", "tester@example.com").unwrap();
+                // Keep checkout byte-exact on Windows; mobile never sets autocrlf.
+                cfg.set_str("core.autocrlf", "false").unwrap();
+            }
             Self { dir, repo }
         }
 
@@ -868,5 +1190,168 @@ mod tests {
 
         assert!(commit_branches(&fixture.root(), "--evil").is_err());
         assert!(commit_files(&fixture.root(), "").is_err());
+    }
+
+    #[test]
+    fn init_creates_a_repository() {
+        let dir = std::env::temp_dir().join(format!(
+            "houxue-libgit2-init-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().to_string();
+
+        assert!(!status(&root).unwrap().is_repo);
+        init(&root).unwrap();
+        assert!(status(&root).unwrap().is_repo);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stage_commit_and_amend_round_trip() {
+        let fixture = TempRepo::new("stagecommit");
+        let root = fixture.root();
+        fixture.write("a.txt", "hello\n");
+
+        stage(&root, &["a.txt".to_string()]).unwrap();
+        let staged = status(&root).unwrap();
+        assert_eq!(staged.staged.len(), 1);
+        assert_eq!(staged.staged[0].status, "A");
+
+        let short = commit(&root, "first commit", false).unwrap();
+        assert_eq!(short.len(), SHORT_HASH_LEN);
+        assert!(!status(&root)
+            .unwrap()
+            .staged
+            .iter()
+            .any(|e| e.path == "a.txt"));
+
+        fixture.write("b.txt", "b\n");
+        stage(&root, &["b.txt".to_string()]).unwrap();
+        commit(&root, "second commit", false).unwrap();
+        assert_eq!(log(&root, 0, 10, None, None).unwrap().len(), 2);
+
+        fixture.write("b.txt", "b2\n");
+        stage(&root, &["b.txt".to_string()]).unwrap();
+        commit(&root, "second amended", true).unwrap();
+
+        let entries = log(&root, 0, 10, None, None).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].message, "second amended");
+
+        assert!(commit(&root, "   ", false).is_err());
+    }
+
+    #[test]
+    fn stage_handles_deleted_files() {
+        let fixture = TempRepo::new("stagedelete");
+        let root = fixture.root();
+        fixture.write("a.txt", "a\n");
+        fixture.write("b.txt", "b\n");
+        fixture.commit("first");
+
+        std::fs::remove_file(fixture.dir.join("b.txt")).unwrap();
+        stage(&root, &["b.txt".to_string()]).unwrap();
+
+        let payload = status(&root).unwrap();
+        let deleted = payload
+            .staged
+            .iter()
+            .find(|e| e.path == "b.txt")
+            .expect("b.txt deletion should be staged");
+        assert_eq!(deleted.status, "D");
+    }
+
+    #[test]
+    fn unstage_removes_file_from_index_without_touching_worktree() {
+        let fixture = TempRepo::new("unstage");
+        let root = fixture.root();
+        fixture.write("a.txt", "a\n");
+
+        stage(&root, &["a.txt".to_string()]).unwrap();
+        assert_eq!(status(&root).unwrap().staged.len(), 1);
+
+        unstage(&root, &["a.txt".to_string()]).unwrap();
+
+        let after = status(&root).unwrap();
+        assert!(after.staged.is_empty());
+        assert!(after
+            .unstaged
+            .iter()
+            .any(|e| e.path == "a.txt" && e.untracked));
+        assert!(fixture.dir.join("a.txt").exists());
+    }
+
+    #[test]
+    fn rollback_discards_worktree_edits() {
+        let fixture = TempRepo::new("rollback");
+        let root = fixture.root();
+        fixture.write("a.txt", "original\n");
+        fixture.commit("first");
+
+        fixture.write("a.txt", "changed\n");
+        assert!(status(&root)
+            .unwrap()
+            .unstaged
+            .iter()
+            .any(|e| e.path == "a.txt"));
+
+        rollback(&root, &["a.txt".to_string()], &[]).unwrap();
+
+        let content = std::fs::read_to_string(fixture.dir.join("a.txt")).unwrap();
+        assert_eq!(content, "original\n");
+        assert!(status(&root).unwrap().unstaged.is_empty());
+
+        assert!(rollback(&root, &[], &["../escape.txt".to_string()]).is_err());
+    }
+
+    #[test]
+    fn create_branch_and_checkout_switch_head() {
+        let fixture = TempRepo::new("checkout");
+        let root = fixture.root();
+        fixture.write("a.txt", "a\n");
+        fixture.commit("first");
+
+        let original = branches(&root)
+            .unwrap()
+            .into_iter()
+            .find(|b| b.current)
+            .expect("current branch")
+            .name;
+
+        create_branch(&root, "feature").unwrap();
+        assert!(branches(&root)
+            .unwrap()
+            .iter()
+            .any(|b| b.name == "feature" && b.current));
+
+        checkout(&root, &original).unwrap();
+        assert!(branches(&root)
+            .unwrap()
+            .iter()
+            .any(|b| b.name == original && b.current));
+
+        assert!(create_branch(&root, "-bad").is_err());
+    }
+
+    #[test]
+    fn create_and_delete_tags() {
+        let fixture = TempRepo::new("tagwrite");
+        let root = fixture.root();
+        fixture.write("a.txt", "a\n");
+        fixture.commit("first");
+
+        create_tag(&root, "v2.0.0", None, None, false).unwrap();
+        assert!(tags(&root).unwrap().contains(&"v2.0.0".to_string()));
+
+        create_tag(&root, "v2.1.0", None, Some("annotated"), false).unwrap();
+        assert!(tags(&root).unwrap().contains(&"v2.1.0".to_string()));
+
+        delete_tag(&root, "v2.0.0").unwrap();
+        assert!(!tags(&root).unwrap().contains(&"v2.0.0".to_string()));
+
+        assert!(create_tag(&root, "-bad", None, None, false).is_err());
+        assert!(delete_tag(&root, "").is_err());
     }
 }
