@@ -112,9 +112,18 @@ libgit2 不支持 rustls，Android 上只能用 OpenSSL。`openssl-src` 通过 p
 **改了 `openssl-src` 必须清宿主 build script**，否则 cargo 不会重编（registry 依赖视为不可变）：
 
 ```bash
-rm -rf src-tauri/target/debug/build/openssl-sys-*
+# debug 与 release 是两套独立的宿主产物，两边都要清
+rm -rf src-tauri/target/debug/build/openssl-sys-* \
+       src-tauri/target/release/build/openssl-sys-* \
+       src-tauri/target/debug/deps/libopenssl_src-* \
+       src-tauri/target/release/deps/libopenssl_src-* \
+       src-tauri/target/debug/.fingerprint/openssl-src-* \
+       src-tauri/target/release/.fingerprint/openssl-src-*
 # 注意：只清 --target aarch64-linux-android 是无效的，build script 跑在宿主
 ```
+
+> 实测坑：只清了 debug 侧就编 release，得到的 APK 里仍是旧的 `no-stdio` OpenSSL，
+> 表现为"debug 包能 clone、release 包 BIO lib 报错"。release 冷编约 28 分钟，别省这一步。
 
 > 上述补丁是**本机环境适配**，不属于仓库代码。CI（Linux runner）的 perl 完整，
 > 直接 `cargo build` 即可，无需任何补丁。
