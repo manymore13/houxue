@@ -12,6 +12,7 @@ import type {
   LargeFileInfo,
   LargeFileLinesPayload,
   LargeFileSearchResult,
+  PlatformInfo,
   QuickOpenSearchResult,
   SearchResponse,
   SessionState,
@@ -24,6 +25,7 @@ import { mockBackend } from "./mockBackend";
 
 export interface BackendAdapter {
   isTauri: boolean;
+  getPlatformInfo: () => Promise<PlatformInfo>;
   pickFolder: () => Promise<string | null>;
   saveFileDialog: (defaultName: string, filterName?: string, extensions?: string[]) => Promise<string | null>;
   watchWorkspace: (root: string) => Promise<void>;

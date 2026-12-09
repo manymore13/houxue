@@ -427,13 +427,23 @@ pub fn open_external_url(url: String) -> Result<(), String> {
             .map_err(|e| format!("打开外部浏览器失败: {e}"))?;
         Ok(())
     }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    #[cfg(all(
+        not(target_os = "windows"),
+        not(target_os = "macos"),
+        not(target_os = "android"),
+        not(target_os = "ios")
+    ))]
     {
         Command::new("xdg-open")
             .arg(trimmed)
             .spawn()
             .map_err(|e| format!("打开外部浏览器失败: {e}"))?;
         Ok(())
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = trimmed;
+        Err("移动端暂未启用外部链接跳转".to_string())
     }
 }
 

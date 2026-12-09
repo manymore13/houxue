@@ -1,20 +1,32 @@
 use serde::Serialize;
+#[cfg(desktop)]
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(desktop)]
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
+#[cfg(desktop)]
+use tauri::Emitter;
+#[cfg(desktop)]
 use tauri_plugin_updater::{Update, UpdaterExt};
+#[cfg(desktop)]
 use tokio::sync::Mutex;
 use url::Url;
 
 pub const DEFAULT_UPDATE_ENDPOINT: &str =
     "https://github.com/manymore13/houxue/releases/latest/download/latest.json";
 pub const RELEASES_BASE_URL: &str = "https://github.com/manymore13/houxue/releases";
+#[cfg(desktop)]
 const PLACEHOLDER_PUBKEY: &str = "REPLACE_WITH_YOUR_TAURI_UPDATER_PUBLIC_KEY";
 
+#[cfg(desktop)]
 #[derive(Default)]
 pub struct PendingUpdateState {
     pending: Mutex<Option<Update>>,
 }
+
+#[cfg(not(desktop))]
+#[derive(Default)]
+pub struct PendingUpdateState;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +83,7 @@ fn release_url_for_version(version: Option<&str>) -> String {
     }
 }
 
+#[cfg(desktop)]
 fn is_placeholder_pubkey(app: &AppHandle) -> bool {
     app.config()
         .plugins
@@ -82,6 +95,7 @@ fn is_placeholder_pubkey(app: &AppHandle) -> bool {
         .unwrap_or(true)
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn updater_check(
     app: AppHandle,
@@ -158,6 +172,25 @@ pub async fn updater_check(
     }
 }
 
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn updater_check(
+    app: AppHandle,
+    _state: State<'_, PendingUpdateState>,
+    _mirror_prefix: Option<String>,
+) -> Result<UpdateCheckResult, String> {
+    let current_version = app.package_info().version.to_string();
+    Ok(UpdateCheckResult {
+        available: false,
+        current_version,
+        version: None,
+        date: None,
+        body: None,
+        release_url: release_url_for_version(None),
+    })
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn updater_install(
     app: AppHandle,
@@ -206,6 +239,15 @@ pub async fn updater_install(
     // On macOS / Linux (or MSI), restart the application to apply the update.
     // On Windows NSIS passive mode, the installer typically exits the app automatically.
     app.restart();
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn updater_install(
+    _app: AppHandle,
+    _state: State<'_, PendingUpdateState>,
+) -> Result<(), String> {
+    Err("移动端暂不支持应用内自动安装，请从 GitHub Releases 下载安装包".to_string())
 }
 
 #[cfg(test)]

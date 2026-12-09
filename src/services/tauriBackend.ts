@@ -16,6 +16,7 @@ import type {
   LargeFileInfo,
   LargeFileLinesPayload,
   LargeFileSearchResult,
+  PlatformInfo,
   QuickOpenSearchResult,
   SearchResponse,
   SessionState,
@@ -24,27 +25,54 @@ import type {
 } from "../types/models";
 
 function joinLocalPath(baseFile: string, rel: string): string {
-  const cleanRel = rel.replace(/\//g, "\\");
-  if (/^[a-zA-Z]:[\\/]/.test(cleanRel) || cleanRel.startsWith("\\\\")) {
+  const isWindowsPath =
+    /^[a-zA-Z]:[\\/]/.test(baseFile) || baseFile.startsWith("\\\\") || baseFile.includes("\\");
+  if (isWindowsPath) {
+    const cleanRel = rel.replace(/\//g, "\\");
+    if (/^[a-zA-Z]:[\\/]/.test(cleanRel) || cleanRel.startsWith("\\\\")) {
+      return cleanRel;
+    }
+    const normalizedBase = baseFile.replace(/\//g, "\\");
+    const lastSlash = normalizedBase.lastIndexOf("\\");
+    const dir = lastSlash >= 0 ? normalizedBase.slice(0, lastSlash) : normalizedBase;
+    const parts = dir.split("\\");
+    for (const seg of cleanRel.split("\\")) {
+      if (!seg || seg === ".") continue;
+      if (seg === "..") {
+        if (parts.length > 1) parts.pop();
+      } else {
+        parts.push(seg);
+      }
+    }
+    return parts.join("\\");
+  }
+
+  const cleanRel = rel.replace(/\\/g, "/");
+  if (cleanRel.startsWith("/")) {
     return cleanRel;
   }
-  const normalizedBase = baseFile.replace(/\//g, "\\");
-  const lastSlash = normalizedBase.lastIndexOf("\\");
-  const dir = lastSlash >= 0 ? normalizedBase.slice(0, lastSlash) : normalizedBase;
-  const parts = dir.split("\\");
-  for (const seg of cleanRel.split("\\")) {
+  const normalizedBase = baseFile.replace(/\\/g, "/");
+  const lastSlash = normalizedBase.lastIndexOf("/");
+  const dir = lastSlash >= 0 ? normalizedBase.slice(0, lastSlash) : "";
+  const isAbs = dir.startsWith("/");
+  const parts = dir.split("/").filter(Boolean);
+  for (const seg of cleanRel.split("/")) {
     if (!seg || seg === ".") continue;
     if (seg === "..") {
-      if (parts.length > 1) parts.pop();
+      if (parts.length > 0) parts.pop();
     } else {
       parts.push(seg);
     }
   }
-  return parts.join("\\");
+  return (isAbs ? "/" : "") + parts.join("/");
 }
 
 export const tauriBackend: BackendAdapter = {
   isTauri: true,
+
+  async getPlatformInfo() {
+    return invoke<PlatformInfo>("get_platform_info");
+  },
 
   async pickFolder() {
     const res = await open({ directory: true, multiple: false, title: "打开本地目录" });

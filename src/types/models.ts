@@ -265,3 +265,15 @@ export interface UpdateProgressEvent {
 export interface FsChangedEvent {
   paths: string[];
 }
+
+export type PlatformKind = "desktop" | "android" | "ios" | "harmonyos";
+
+export interface PlatformInfo {
+  os: string;
+  kind: PlatformKind;
+  supportsLocalPty: boolean;
+  supportsNativeUpdater: boolean;
+  supportsSystemTrash: boolean;
+  supportsWindowControls: boolean;
+  managedWorkspacesDir: string | null;
+}

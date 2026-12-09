@@ -1,20 +1,28 @@
+#[cfg(desktop)]
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+#[cfg(desktop)]
 use std::collections::HashMap;
+#[cfg(desktop)]
 use std::io::{Read, Write};
+#[cfg(desktop)]
 use std::path::Path;
+#[cfg(desktop)]
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter};
+#[cfg(desktop)]
 use uuid::Uuid;
 
-#[cfg(target_os = "windows")]
+#[cfg(all(desktop, target_os = "windows"))]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+#[cfg(desktop)]
 struct PtySession {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
 }
 
+#[cfg(desktop)]
 fn kill_process_tree(pid: Option<u32>) {
     #[cfg(target_os = "windows")]
     if let Some(pid) = pid {
@@ -28,6 +36,7 @@ fn kill_process_tree(pid: Option<u32>) {
     let _ = pid;
 }
 
+#[cfg(desktop)]
 fn terminate_session(mut session: PtySession) {
     let pid = session.child.process_id();
     // Drop PTY handles first so ConPTY closes and any blocked reader thread wakes up immediately
@@ -75,11 +84,13 @@ pub(crate) fn decode_utf8_stream(pending: &mut Vec<u8>, incoming: &[u8]) -> Stri
     out
 }
 
+#[cfg(desktop)]
 #[derive(Clone, Default)]
 pub struct PtyManager {
     sessions: Arc<Mutex<HashMap<String, PtySession>>>,
 }
 
+#[cfg(desktop)]
 impl PtyManager {
     pub fn kill_all(&self) {
         let drained: Vec<PtySession> = if let Ok(mut map) = self.sessions.lock() {
@@ -261,6 +272,51 @@ impl PtyManager {
         if let Some(session) = removed {
             terminate_session(session);
         }
+        Ok(())
+    }
+}
+
+#[cfg(not(desktop))]
+#[derive(Clone, Default)]
+pub struct PtyManager;
+
+#[cfg(not(desktop))]
+impl PtyManager {
+    pub fn kill_all(&self) {}
+
+    pub fn pid(&self, _pty_id: &str) -> Option<u32> {
+        None
+    }
+
+    pub fn active_count(&self) -> usize {
+        0
+    }
+
+    pub fn spawn_with_callbacks<FOut, FExit>(
+        &self,
+        _shell: &str,
+        _cwd: &str,
+        _cols: u16,
+        _rows: u16,
+        _on_output: FOut,
+        _on_exit: FExit,
+    ) -> Result<String, String>
+    where
+        FOut: Fn(&str, String) + Send + 'static,
+        FExit: Fn(&str, i32) + Send + 'static,
+    {
+        Err("移动端工作区终端将在下一步启用".to_string())
+    }
+
+    pub fn write(&self, _pty_id: &str, _data: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn resize(&self, _pty_id: &str, _cols: u16, _rows: u16) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn kill(&self, _pty_id: &str) -> Result<(), String> {
         Ok(())
     }
 }

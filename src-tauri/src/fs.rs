@@ -469,7 +469,19 @@ pub fn rename_entry(old_path: String, new_name: String) -> Result<String, String
 
 #[tauri::command]
 pub fn trash_entry(path: String) -> Result<(), String> {
-    trash::delete(&path).map_err(|e| format!("移入回收站失败: {e}"))
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        trash::delete(&path).map_err(|e| format!("移入回收站失败: {e}"))
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let p = Path::new(&path);
+        if p.is_dir() {
+            fs::remove_dir_all(p).map_err(|e| format!("删除目录失败: {e}"))
+        } else {
+            fs::remove_file(p).map_err(|e| format!("删除文件失败: {e}"))
+        }
+    }
 }
 
 #[tauri::command]

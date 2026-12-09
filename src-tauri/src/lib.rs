@@ -1,6 +1,7 @@
 pub mod fs;
 pub mod git;
 pub mod large_file;
+pub mod platform;
 pub mod preview_server;
 pub mod pty;
 pub mod search;
@@ -21,14 +22,20 @@ use watcher::WatcherState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+
+    let app = builder
         .setup(|app| {
+            #[cfg(desktop)]
             if let Some(main_window) = app.get_webview_window("main") {
                 window_fix::install_window_fix(&main_window);
             }
+            #[cfg(not(desktop))]
+            let _ = app;
             Ok(())
         })
         .manage(SelfWriteGuard::default())
@@ -90,6 +97,7 @@ pub fn run() {
             pty::pty_write,
             pty::pty_resize,
             pty::pty_kill,
+            platform::get_platform_info,
             updater::updater_check,
             updater::updater_install,
         ])

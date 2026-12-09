@@ -345,6 +345,18 @@ function resolveDocRelative(docPath: string, rel: string): string {
 export const mockBackend: BackendAdapter = {
   isTauri: false,
 
+  async getPlatformInfo() {
+    return {
+      os: "browser",
+      kind: "desktop",
+      supportsLocalPty: true,
+      supportsNativeUpdater: false,
+      supportsSystemTrash: true,
+      supportsWindowControls: true,
+      managedWorkspacesDir: null,
+    };
+  },
+
   async pickFolder() {
     return ROOT;
   },

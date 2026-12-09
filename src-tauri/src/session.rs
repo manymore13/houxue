@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use tauri::Manager;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -77,11 +78,21 @@ impl Default for SessionState {
     }
 }
 
-fn session_file_path() -> Result<PathBuf, String> {
-    let base = dirs::config_dir().ok_or("无法定位系统配置目录")?;
-    Ok(base.join("com.houxue.app").join("session.json"))
+fn session_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if let Some(base) = dirs::config_dir() {
+            return Ok(base.join("com.houxue.app").join("session.json"));
+        }
+    }
+    let base = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("无法定位系统配置目录: {e}"))?;
+    Ok(base.join("session.json"))
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn legacy_session_file_path() -> Option<PathBuf> {
     dirs::config_dir().map(|base| base.join("com.ider.app").join("session.json"))
 }
@@ -113,11 +124,12 @@ pub fn save_session_to_path(path: &Path, state: &SessionState) -> Result<(), Str
 }
 
 #[tauri::command]
-pub fn load_session() -> Result<Option<SessionState>, String> {
-    let path = session_file_path()?;
+pub fn load_session(app: tauri::AppHandle) -> Result<Option<SessionState>, String> {
+    let path = session_file_path(&app)?;
     if path.exists() {
         return load_session_from_path(&path);
     }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Some(legacy_path) = legacy_session_file_path() {
         if let Ok(Some(state)) = load_session_from_path(&legacy_path) {
             let _ = save_session_to_path(&path, &state);
@@ -128,8 +140,8 @@ pub fn load_session() -> Result<Option<SessionState>, String> {
 }
 
 #[tauri::command]
-pub fn save_session(state: SessionState) -> Result<(), String> {
-    let path = session_file_path()?;
+pub fn save_session(app: tauri::AppHandle, state: SessionState) -> Result<(), String> {
+    let path = session_file_path(&app)?;
     save_session_to_path(&path, &state)
 }
 
