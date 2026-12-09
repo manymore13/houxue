@@ -66,10 +66,34 @@ missing=()
 for pkg in "${APT_PKGS[@]}"; do
   dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
 done
+
 if [ ${#missing[@]} -gt 0 ]; then
   say "Installing apt packages: ${missing[*]}"
-  sudo apt-get update -qq
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}"
+  # Ask for the sudo password once, up front and visibly: a password prompt
+  # inside `apt-get` looks exactly like a hung build when output is piped.
+  if ! sudo -n true 2>/dev/null; then
+    printf '\n[sudo] 需要管理员权限安装依赖，请输入密码（只问这一次）：\n'
+    sudo -v || die "sudo failed; run 'sudo -v' manually and retry"
+  fi
+
+  # archive.ubuntu.com is slow from this network, TUNA is not. The sed is
+  # idempotent and keeps a backup next to every rewritten file.
+  if ! sudo grep -rqs 'mirrors.tuna.tsinghua.edu.cn' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; then
+    say "Switching apt sources to TUNA mirror"
+    for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list; do
+      [ -f "$f" ] || continue
+      sudo cp -n "$f" "$f.bak-houxue" 2>/dev/null || true
+      sudo sed -i \
+        -e 's|http://archive.ubuntu.com|https://mirrors.tuna.tsinghua.edu.cn|g' \
+        -e 's|http://security.ubuntu.com|https://mirrors.tuna.tsinghua.edu.cn|g' \
+        -e 's|http://cn.archive.ubuntu.com|https://mirrors.tuna.tsinghua.edu.cn|g' \
+        -e 's|http://ports.ubuntu.com|https://mirrors.tuna.tsinghua.edu.cn|g' \
+        "$f"
+    done
+  fi
+
+  sudo apt-get update
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
 else
   say "apt packages already present"
 fi
@@ -92,33 +116,34 @@ if command -v node >/dev/null 2>&1; then
 fi
 if [ "$NODE_MAJOR" -lt 20 ]; then
   say "Installing Node 20 (found ${NODE_MAJOR:-none})"
-  curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs
+  if [ ! -f /etc/apt/sources.list.d/nodesource.list ]; then
+    curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+  fi
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
 fi
 say "Node $(node -v) / npm $(npm -v)"
 
 # ---------------------------------------------------------------- android sdk
-if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "${ANDROID_HOME:-/nonexistent}/platforms/android-$ANDROID_API" ]; then
-  SDK_ROOT="$HOME/android-sdk"
+SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
+if [ ! -d "$SDK_ROOT/platforms/android-$ANDROID_API" ]; then
   CMDLINE_ZIP="commandlinetools-linux-11076708_latest.zip"
   if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
     say "Installing Android command-line tools into $SDK_ROOT"
     mkdir -p "$SDK_ROOT/cmdline-tools"
-    tmpzip="$(mktemp -d)/$CMDLINE_ZIP"
-    curl -fL --retry 3 -o "$tmpzip" "https://dl.google.com/android/repository/$CMDLINE_ZIP"
-    unzip -q "$tmpzip" -d "$SDK_ROOT/cmdline-tools"
+    tmpdir="$(mktemp -d)"
+    curl -fL --retry 3 -o "$tmpdir/$CMDLINE_ZIP" "https://dl.google.com/android/repository/$CMDLINE_ZIP"
+    unzip -q "$tmpdir/$CMDLINE_ZIP" -d "$SDK_ROOT/cmdline-tools"
     mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+    rm -rf "$tmpdir"
   fi
-  export ANDROID_HOME="$SDK_ROOT"
-  export ANDROID_SDK_ROOT="$SDK_ROOT"
   say "Installing platform $ANDROID_API, build-tools $BUILD_TOOLS, NDK $NDK_VERSION"
   yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
     "platform-tools" "platforms;android-$ANDROID_API" \
     "build-tools;$BUILD_TOOLS" "ndk;$NDK_VERSION"
 fi
-export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
-export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export ANDROID_HOME="$SDK_ROOT"
+export ANDROID_SDK_ROOT="$SDK_ROOT"
 export NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
 [ -d "$NDK_HOME" ] || die "NDK not found at $NDK_HOME"
 say "ANDROID_HOME=$ANDROID_HOME"
@@ -154,6 +179,7 @@ fi
 # Signing material is machine-local: reuse the Windows keystore when present.
 KEYSTORE_SRC="/mnt/c/Users/leiyanlian/.workbuddy/secrets/houxue-release.jks"
 KEYSTORE_PROP="$REPO_WIN/src-tauri/gen/android/keystore.properties"
+WS_KEYSTORE_PROP=""
 if [ -f "$KEYSTORE_SRC" ] && [ -f "$KEYSTORE_PROP" ]; then
   storepass=$(grep -m1 '^storePassword=' "$KEYSTORE_PROP" | cut -d= -f2-)
   keyalias=$(grep -m1 '^keyAlias=' "$KEYSTORE_PROP" | cut -d= -f2-)
@@ -165,7 +191,6 @@ if [ -f "$KEYSTORE_SRC" ] && [ -f "$KEYSTORE_PROP" ]; then
   WS_KEYSTORE_PROP="$KEYSTORE_DST|$storepass|$keyalias|$keypass"
   say "Keystore staged at $KEYSTORE_DST"
 else
-  WS_KEYSTORE_PROP=""
   say "No keystore found; a release build will be unsigned"
 fi
 

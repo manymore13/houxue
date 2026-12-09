@@ -12,6 +12,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Indexed **Large File Viewer** for streaming multi-hundred-MB files with fast search.
 - Local HTML preview server and unified IntelliJ-style context menus.
 
+## [0.2.2] - 2026-12-10
+
+### Added
+- **Android (tablet) app**: Same IntelliJ Classic workspace, now on `com.houxue.app` (minSdk 24, targetSdk 36), shipping a signed arm64 APK.
+- **In-process Git engine for mobile**: libgit2 1.9.7 is statically linked, so the tablet needs no system `git` binary. `status`/`diff`/`stage`/`commit`/`log`/`branches`/`tags`/`clone`/`fetch`/`pull`/`push` all run through it.
+- **New Workspace**: creates an empty repository under the app-managed workspace directory, the only way to get a working tree on a device with no usable file picker.
+- **Clone Repository** dialog with live target preview, plus **Git credentials** management in Settings (host/username/PAT, masked preview, two-step delete).
+- **Touch UI**: pointer-driven splitters, 500 ms long-press that maps to the existing context menus, `<900px` drawer sidebar, single-column Markdown on narrow screens, software-keyboard viewport inset, and a collapsible Esc/Tab/arrow key strip.
+- **On-demand Android CI**: `workflow_dispatch` workflow builds a signed release or debug APK for a chosen ABI and attaches it to the run without creating a Release.
+
+### Fixed
+- **HTTPS on Android**: `clone()` never installed the platform CA store, so the first TLS handshake failed with `the SSL certificate is invalid (CERTIFICATE -17)`. Every network entry point now points libgit2 at the readable hashed CA directory.
+- **Mobile capabilities**: `updater`/`process` permissions moved to a desktop-only capability file, since those plugins are not compiled for mobile.
+- **Build sandbox**: `vite build` no longer bulk-deletes `dist` (blocked by host sandbox); `npm run clean:dist` handles it explicitly.
+
 ## [0.2.1] - 2026-12-09
 
 ### Changed
