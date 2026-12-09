@@ -264,6 +264,15 @@ export function TitleMenuBar() {
   }, [openMenu]);
 
   const handleOpenFolder = async () => {
+    // Android's folder picker returns a content:// URI, which none of the
+    // workspace fs commands can address. Point at the two entry points that do
+    // produce a real path instead of opening a broken tree.
+    if (platform.isMobile) {
+      setStatusMessage(
+        "On mobile use File > New Workspace... or Clone Repository..."
+      );
+      return;
+    }
     const chosen = await backend.pickFolder();
     if (chosen) {
       await useEditorStore.getState().saveAllDirty();

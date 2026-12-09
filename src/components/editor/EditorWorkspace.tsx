@@ -325,6 +325,14 @@ export function EditorWorkspace() {
               <button
                 type="button"
                 onClick={async () => {
+                  if (platform.isMobile) {
+                    useUiStore
+                      .getState()
+                      .setStatusMessage(
+                        "On mobile use New Workspace or Clone Repository below"
+                      );
+                    return;
+                  }
                   const chosen = await backend.pickFolder();
                   if (chosen) {
                     await openWorkspace(chosen);
