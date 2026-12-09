@@ -39,3 +39,7 @@ Desktop.ini
 
 # Local-only internal docs
 docs/LAUNCH_PLAYBOOK.md
+
+# Local Android build artifacts
+/dist-android
+/.tmp-shots
