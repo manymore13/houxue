@@ -199,16 +199,16 @@ jobs:
         include:
           - platform: windows-latest
             label: windows-x64
-            args: ""
+            target_flag: ""
+            bundles: "nsis"
           - platform: macos-latest
-            label: macos-arm64
-            args: "--target aarch64-apple-darwin"
-          - platform: macos-latest
-            label: macos-x64
-            args: "--target x86_64-apple-darwin"
+            label: macos-universal
+            target_flag: "--target universal-apple-darwin"
+            bundles: "dmg"
           - platform: ubuntu-22.04
             label: linux-x64
-            args: ""
+            target_flag: ""
+            bundles: "appimage,deb"
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -239,37 +239,16 @@ jobs:
         shell: bash
         run: node scripts/release.mjs "${{ needs.prepare.outputs.version }}" --no-git
 
-      - uses: tauri-apps/tauri-action@v0
+      - name: Build Tauri bundle
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: ${{ needs.prepare.outputs.tag_name }}
-          releaseName: "Houxue ${{ needs.prepare.outputs.tag_name }}"
-          releaseBody: ${{ needs.prepare.outputs.release_body }}
-          releaseDraft: true
-          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
-          args: ${{ matrix.args }} ${{ needs.prepare.outputs.updater_config_arg }}
+        run: npx tauri build ${{ matrix.target_flag }} --bundles ${{ matrix.bundles }} ${{ needs.prepare.outputs.updater_config_arg }}
 
-      - name: Package & upload Windows portable zip
-        if: matrix.platform == 'windows-latest'
-        shell: pwsh
+      - name: Rename & upload release assets
+        shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $tag = "v$ver"
-          $zipName = "houxue_${ver}_x64-portable.zip"
-          Compress-Archive -Path "src-tauri/target/release/houxue.exe" -DestinationPath $zipName -Force
-          $releases = gh api "repos/${{ github.repository }}/releases" | ConvertFrom-Json
-          $rel = $releases | Where-Object { $_.tag_name -eq $tag } | Select-Object -First 1
-          if (-not $rel) { throw "Release for tag $tag not found" }
-          $existing = $rel.assets | Where-Object { $_.name -eq $zipName } | Select-Object -First 1
-          if ($existing) {
-            Write-Host "Deleting existing asset $zipName (id=$($existing.id)) before re-upload..."
-            gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$($existing.id)" | Out-Null
-          }
-          $uploadUrl = ($rel.upload_url -replace '\{\?name,label\}$', '') + "?name=$zipName"
-          $bytes = [System.IO.File]::ReadAllBytes($zipName)
-          Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github+json" } -ContentType "application/zip" -Body $bytes | Out-Null
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/upload-release-assets.mjs --target "${{ matrix.label }}" --version "${{ needs.prepare.outputs.version }}"

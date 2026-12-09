@@ -87,11 +87,14 @@ function resolveNextVersion(currentVersion, target) {
 }
 
 function replaceOnce(content, pattern, replacer, label) {
+  if (typeof replacer !== "function") {
+    throw new TypeError(`replacer for ${label} must be a function`);
+  }
   let count = 0;
   const next = content.replace(pattern, (...args) => {
     count += 1;
     if (count > 1) return args[0];
-    return typeof replacer === "function" ? replacer(...args) : replacer;
+    return replacer(...args);
   });
   if (count !== 1) {
     throw new Error(`Expected exactly 1 match for ${label}, found ${count}`);
@@ -108,9 +111,13 @@ function updateJsonVersion(filePath, nextVersion, dryRun) {
   const updated = replaceOnce(
     raw,
     /^(\s*"version":\s*)"[^"]+"/m,
-    `$1"${nextVersion}"`,
+    (_match, prefix) => `${prefix}"${nextVersion}"`,
     `${filePath} version`
   );
+  const validated = JSON.parse(updated);
+  if (validated.version !== nextVersion) {
+    throw new Error(`Failed to verify updated version in ${filePath}`);
+  }
   if (!dryRun) {
     fs.writeFileSync(filePath, updated, "utf8");
   }
@@ -123,15 +130,16 @@ function updatePackageLockVersion(filePath, nextVersion, dryRun) {
   const updated = raw
     .replace(
       /^(\s{2}"version":\s*)"[^"]+"/m,
-      `$1"${nextVersion}"`
+      (_match, prefix) => `${prefix}"${nextVersion}"`
     )
     .replace(
       /("packages":\s*\{\s*\r?\n\s*""\s*:\s*\{[\s\S]*?\r?\n\s*"version":\s*)"[^"]+"/,
-      `$1"${nextVersion}"`
+      (_match, prefix) => `${prefix}"${nextVersion}"`
     );
   if (updated === raw) {
     return false;
   }
+  JSON.parse(updated);
   if (!dryRun) {
     fs.writeFileSync(filePath, updated, "utf8");
   }
@@ -143,7 +151,7 @@ function updateCargoTomlVersion(filePath, nextVersion, dryRun) {
   const updated = replaceOnce(
     raw,
     /(\[package\][\s\S]*?\r?\nversion\s*=\s*)"[^"]+"/,
-    `$1"${nextVersion}"`,
+    (_match, prefix) => `${prefix}"${nextVersion}"`,
     `${filePath} [package] version`
   );
   if (updated === raw) return false;
@@ -162,7 +170,7 @@ function updateCargoLockVersion(filePath, packageName, nextVersion, dryRun) {
   const updated = replaceOnce(
     raw,
     pattern,
-    `$1"${nextVersion}"`,
+    (_match, prefix) => `${prefix}"${nextVersion}"`,
     `${filePath} package ${packageName} version`
   );
   if (updated === raw) return false;
