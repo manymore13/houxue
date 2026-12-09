@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { backend } from "../../services/backend";
 import { persistSessionNow } from "../../services/sessionPersistence";
+import { usePlatform } from "../../hooks/usePlatform";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -56,6 +57,9 @@ function MenuDropdown({
   widthClass?: string;
 }) {
   const [hoveredSub, setHoveredSub] = useState<string | null>(null);
+  const [clickedSub, setClickedSub] = useState<string | null>(null);
+  const platform = usePlatform();
+  const isTouch = platform.isMobile;
 
   return (
     <div
@@ -69,7 +73,10 @@ function MenuDropdown({
         const key = item.id ?? `${item.label}-${idx}`;
         const hasChildren = !!(item.children && item.children.length > 0);
         const isDisabled = !!item.disabled;
-        const isSubOpen = hasChildren && !isDisabled && hoveredSub === key;
+        const isSubOpen =
+          hasChildren &&
+          !isDisabled &&
+          (isTouch ? clickedSub === key : hoveredSub === key);
 
         return (
           <div
@@ -83,7 +90,14 @@ function MenuDropdown({
               type="button"
               disabled={isDisabled}
               onClick={() => {
-                if (isDisabled || hasChildren) return;
+                if (isDisabled) return;
+                if (hasChildren) {
+                  // Touch devices have no hover: tap toggles the submenu.
+                  if (isTouch) {
+                    setClickedSub((current) => (current === key ? null : key));
+                  }
+                  return;
+                }
                 onClose();
                 item.onClick?.();
               }}
@@ -170,6 +184,7 @@ function MenuDropdown({
 
 export function TitleMenuBar() {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const platform = usePlatform();
   const [maximized, setMaximized] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -781,7 +796,7 @@ export function TitleMenuBar() {
   };
 
   return (
-    <header className="houxue-no-print h-[28px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between text-[12px] shrink-0 select-none">
+    <header className="houxue-titlebar houxue-no-print h-[28px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between text-[12px] shrink-0 select-none">
       {/* 左侧 Houxue Logo + 完整菜单栏 */}
       <div ref={menuRef} className="flex items-center pl-2 gap-0 h-full">
         <div
@@ -796,6 +811,9 @@ export function TitleMenuBar() {
               type="button"
               onClick={() => setOpenMenu(openMenu === name ? null : name)}
               onMouseEnter={() => {
+                // Touch platforms synthesize mouseenter before click; honouring
+                // it would open a menu only to have the following click close it.
+                if (platform.isMobile) return;
                 if (openMenu && openMenu !== name) setOpenMenu(name);
               }}
               className={`px-[7px] h-full text-[12px] transition-colors ${
@@ -834,44 +852,46 @@ export function TitleMenuBar() {
         </span>
       </div>
 
-      {/* 右侧 Windows 窗口控制按钮 */}
-      <div className="flex items-center h-full shrink-0">
-        <button
-          type="button"
-          onClick={() => void backend.windowMinimize()}
-          className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#DFDFDF]"
-          title="Minimize"
-        >
-          <Minus size={12} strokeWidth={1.5} />
-        </button>
-        <button
-          type="button"
-          onClick={async () => {
-            await backend.windowToggleMaximize();
-            setMaximized(await backend.windowIsMaximized());
-          }}
-          className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#DFDFDF]"
-          title={maximized ? "Restore Down" : "Maximize"}
-        >
-          {maximized ? (
-            <Copy size={10} strokeWidth={1.5} />
-          ) : (
-            <Square size={10} strokeWidth={1.5} />
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={async () => {
-            await useEditorStore.getState().saveAllDirty();
-            await persistSessionNow();
-            await backend.windowClose();
-          }}
-          className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#E81123] hover:text-white"
-          title="Close"
-        >
-          <X size={13} strokeWidth={1.5} />
-        </button>
-      </div>
+      {/* 右侧 Windows 窗口控制按钮（移动端没有系统窗口，整组隐藏） */}
+      {platform.supportsWindowControls && (
+        <div className="flex items-center h-full shrink-0">
+          <button
+            type="button"
+            onClick={() => void backend.windowMinimize()}
+            className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#DFDFDF]"
+            title="Minimize"
+          >
+            <Minus size={12} strokeWidth={1.5} />
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              await backend.windowToggleMaximize();
+              setMaximized(await backend.windowIsMaximized());
+            }}
+            className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#DFDFDF]"
+            title={maximized ? "Restore Down" : "Maximize"}
+          >
+            {maximized ? (
+              <Copy size={10} strokeWidth={1.5} />
+            ) : (
+              <Square size={10} strokeWidth={1.5} />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              await useEditorStore.getState().saveAllDirty();
+              await persistSessionNow();
+              await backend.windowClose();
+            }}
+            className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#E81123] hover:text-white"
+            title="Close"
+          >
+            <X size={13} strokeWidth={1.5} />
+          </button>
+        </div>
+      )}
     </header>
   );
 }

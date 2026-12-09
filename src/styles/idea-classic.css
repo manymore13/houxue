@@ -979,3 +979,54 @@ html .h-\[30px\] {
 html .h-\[38px\] {
   height: calc(38px * var(--ui-row-scale, 1));
 }
+
+/* ==========================================================================
+   Mobile / tablet adaptation
+   Activated by `platform-mobile` on <html>, set from backend PlatformInfo.
+   The desktop grid stays untouched: every rule below is scoped.
+   ========================================================================== */
+
+/* Respect hardware safe areas (notch, rounded corners, gesture bar). */
+.houxue-app-shell {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/* Fingers need a taller menu bar than a mouse does. */
+html.platform-mobile .houxue-titlebar {
+  height: calc(38px * var(--ui-row-scale, 1));
+}
+
+/* Enlarge splitter hit areas without moving the 1px visual line. */
+.platform-mobile .houxue-splitter-v::before,
+.platform-mobile .houxue-splitter-h::before {
+  content: "";
+  position: absolute;
+  background-color: transparent;
+}
+.platform-mobile .houxue-splitter-v::before {
+  top: 0;
+  bottom: 0;
+  left: -7px;
+  right: -7px;
+}
+.platform-mobile .houxue-splitter-h::before {
+  left: 0;
+  right: 0;
+  top: -7px;
+  bottom: -7px;
+}
+
+/* Pointer drags on a splitter must not be stolen by page scrolling. */
+.houxue-splitter-v,
+.houxue-splitter-h {
+  touch-action: none;
+}
+
+/* Comfortable touch targets for form controls in dialogs and settings. */
+.platform-mobile input:not([type="checkbox"]):not([type="radio"]),
+.platform-mobile select {
+  min-height: calc(34px * var(--ui-row-scale, 1));
+}

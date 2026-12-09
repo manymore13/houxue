@@ -341,50 +341,56 @@ export default function App() {
     };
   }, []);
 
-  const startLeftDrag = (e: React.MouseEvent) => {
+  const startLeftDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     setDraggingLeft(true);
     document.body.classList.add("houxue-resizing-col");
     const startX = e.clientX;
     const startW = leftWidth;
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       setLeftWidth(startW + (ev.clientX - startX));
     };
     const onUp = () => {
       setDraggingLeft(false);
       document.body.classList.remove("houxue-resizing-col");
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("blur", onUp);
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     window.addEventListener("blur", onUp);
   };
 
-  const startBottomDrag = (e: React.MouseEvent) => {
+  const startBottomDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     setDraggingBottom(true);
     document.body.classList.add("houxue-resizing-row");
     const startY = e.clientY;
     const startH = bottomHeight;
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       setBottomHeight(startH - (ev.clientY - startY));
     };
     const onUp = () => {
       setDraggingBottom(false);
       document.body.classList.remove("houxue-resizing-row");
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("blur", onUp);
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     window.addEventListener("blur", onUp);
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-chrome text-ink overflow-hidden border border-subtle">
+    <div className="houxue-app-shell h-[100dvh] w-screen flex flex-col bg-chrome text-ink overflow-hidden border border-subtle">
       {/* 区域 1：自定义标题栏 + 经典菜单栏 (28px) */}
       <TitleMenuBar />
 
@@ -414,7 +420,7 @@ export default function App() {
               {leftTab === "project" ? <ProjectTree /> : <OutlinePanel />}
             </aside>
             <div
-              onMouseDown={startLeftDrag}
+              onPointerDown={startLeftDrag}
               onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
               title="Drag to resize sidebar, double-click to reset"
               className={`houxue-no-print houxue-splitter-v ${draggingLeft ? "dragging" : ""}`}
@@ -429,7 +435,7 @@ export default function App() {
           {!zenMode && bottomOpen && (
             <>
               <div
-                onMouseDown={startBottomDrag}
+                onPointerDown={startBottomDrag}
                 onDoubleClick={() => setBottomHeight(DEFAULT_BOTTOM_HEIGHT)}
                 title="Drag to resize panel height, double-click to reset"
                 className={`houxue-no-print houxue-splitter-h ${draggingBottom ? "dragging" : ""}`}
