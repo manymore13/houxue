@@ -12,6 +12,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Indexed **Large File Viewer** for streaming multi-hundred-MB files with fast search.
 - Local HTML preview server and unified IntelliJ-style context menus.
 
+## [0.2.0] - 2026-12-09
+
+### Added
+- **In-App OTA Updater**: Added built-in update checking (`tauri-plugin-updater` + Minisign signature verification), update modal, status bar indicator, and menu entry.
+- **Update Mirror Support**: Added configurable mirror/proxy prefix in Settings for faster GitHub Release downloads without compromising signature verification.
+- **Automated Tag-Based Release Pipeline**: GitHub Actions now runs a two-stage `prepare` → `publish-tauri` pipeline with per-version concurrency protection, automatic pre-release detection (`-` tags), single-job Draft Release creation, automatic Release Notes fallback, and build-time version syncing from Git tags.
+
+### Fixed
+- **About Modal Version**: Injected `__APP_VERSION__` from `package.json` at build time so the About dialog always displays the matching release version.
+
 ## [0.1.0] - 2026-12-08
 
 ### Added
