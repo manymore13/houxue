@@ -30,7 +30,7 @@ fn now_epoch_secs() -> i64 {
         .unwrap_or(0)
 }
 
-fn credentials_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn credentials_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         if let Some(base) = dirs::config_dir() {

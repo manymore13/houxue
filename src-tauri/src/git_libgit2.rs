@@ -1070,6 +1070,105 @@ pub fn diff_content(
     })
 }
 
+// ---------------------------------------------------------------------------
+// Remote operations
+// ---------------------------------------------------------------------------
+
+use std::sync::OnceLock;
+
+/// Path to `git_credentials.json`, injected once at app setup.
+///
+/// libgit2 invokes the credential callback from C, where no Tauri `AppHandle`
+/// is reachable, so the resolved path is parked in a process-wide cell.
+static CREDENTIALS_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn configure_credentials_path(path: PathBuf) {
+    let _ = CREDENTIALS_PATH.set(path);
+}
+
+fn credential_callbacks() -> git2::RemoteCallbacks<'static> {
+    let mut callbacks = git2::RemoteCallbacks::new();
+    callbacks.credentials(|url, username_from_url, allowed| {
+        if let Some(path) = CREDENTIALS_PATH.get() {
+            if let Some((username, token)) =
+                crate::git_credentials::resolve_credential_from_path(path, url)
+            {
+                return git2::Cred::userpass_plaintext(&username, &token);
+            }
+        }
+        if allowed.contains(git2::CredentialType::SSH_KEY) {
+            if let Some(username) = username_from_url {
+                return git2::Cred::ssh_key_from_agent(username);
+            }
+        }
+        Err(git2::Error::from_str(
+            "没有可用于该远端的凭据，请在 Settings > Git 中配置访问令牌",
+        ))
+    });
+    callbacks
+}
+
+#[cfg(target_os = "windows")]
+fn normalize_path(path: PathBuf) -> String {
+    let raw = path.to_string_lossy().to_string();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        raw
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn normalize_path(path: PathBuf) -> String {
+    path.to_string_lossy().to_string()
+}
+
+/// `git clone [--branch <b>] <url> <target>`, returning the absolute path.
+pub fn clone(url: &str, target_dir: &str, branch: Option<&str>) -> Result<String, String> {
+    let clean_url = url.trim();
+    if clean_url.is_empty() {
+        return Err("仓库地址不能为空".to_string());
+    }
+    let clean_target = target_dir.trim();
+    if clean_target.is_empty() {
+        return Err("目标目录不能为空".to_string());
+    }
+
+    let target = PathBuf::from(clean_target);
+    if target.exists() {
+        if target.is_file() {
+            return Err(format!("目标路径已存在且为文件: {clean_target}"));
+        }
+        let mut entries =
+            std::fs::read_dir(&target).map_err(|e| format!("无法读取目标目录: {e}"))?;
+        if entries.next().is_some() {
+            return Err(format!("目标目录非空，无法克隆: {clean_target}"));
+        }
+    } else if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败: {e}"))?;
+        }
+    }
+
+    let mut fetch_opts = git2::FetchOptions::new();
+    fetch_opts.remote_callbacks(credential_callbacks());
+
+    let mut builder = git2::build::RepoBuilder::new();
+    builder.fetch_options(fetch_opts);
+    if let Some(name) = branch.map(str::trim).filter(|b| !b.is_empty()) {
+        builder.branch(name);
+    }
+
+    builder
+        .clone(clean_url, &target)
+        .map_err(|e| format!("git clone 失败: {e}"))?;
+
+    let resolved = std::fs::canonicalize(&target).unwrap_or(target);
+    Ok(normalize_path(resolved))
+}
+
 /// Sanity check that libgit2 is linked and can create a repository.
 pub fn engine_probe() -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!(
@@ -1094,7 +1193,7 @@ pub fn is_repository(path: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     struct TempRepo {
         dir: PathBuf,
@@ -1596,5 +1695,29 @@ mod tests {
             .unwrap_or("")
             .starts_with("data:image/png;base64,"));
         assert!(payload.old_image_url.is_none());
+    }
+
+    #[test]
+    fn clone_creates_working_copy_and_rejects_non_empty_target() {
+        let source = TempRepo::new("clonesrc");
+        source.write("a.txt", "hello\n");
+        source.commit("first");
+
+        let target = std::env::temp_dir().join(format!(
+            "houxue-clone-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let cloned = clone(&source.root(), target.to_string_lossy().as_ref(), None).unwrap();
+
+        assert!(Path::new(&cloned).join("a.txt").exists());
+        // A fresh clone inherits the machine's global autocrlf, exactly like
+        // `git clone`, so compare content modulo the line ending.
+        let content = std::fs::read_to_string(Path::new(&cloned).join("a.txt")).unwrap();
+        assert_eq!(content.trim_end(), "hello");
+
+        assert!(clone(&source.root(), &cloned, None).is_err());
+        assert!(clone("   ", target.to_string_lossy().as_ref(), None).is_err());
+
+        let _ = std::fs::remove_dir_all(&target);
     }
 }

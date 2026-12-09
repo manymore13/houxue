@@ -37,8 +37,11 @@ pub fn run() {
             if let Some(main_window) = app.get_webview_window("main") {
                 window_fix::install_window_fix(&main_window);
             }
-            #[cfg(not(desktop))]
-            let _ = app;
+            // Park the credential store path where libgit2's credential callback
+            // can reach it; the callback runs inside Rust closures invoked from C.
+            if let Ok(path) = git_credentials::credentials_file_path(app.handle()) {
+                git_libgit2::configure_credentials_path(path);
+            }
             Ok(())
         })
         .manage(SelfWriteGuard::default())
