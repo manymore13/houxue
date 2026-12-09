@@ -30,11 +30,6 @@ ignore = "=0.4.23"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 regex = "1"
-# In-process Git engine for mobile targets, where no system `git` binary exists.
-# libgit2 is statically vendored so the APK carries no external dependency.
-git2 = { version = "0.20.4", default-features = false, features = [
-    "vendored-libgit2",
-] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
@@ -42,6 +37,23 @@ tauri-plugin-process = "2"
 trash = "5"
 portable-pty = "0.8"
 dirs = "5"
+# In-process Git engine. Desktop already has a `git` binary, so libgit2 is only
+# exercised by tests here and never opens a network connection.
+git2 = { version = "0.20.4", default-features = false, features = [
+    "vendored-libgit2",
+] }
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+# Mobile ships no `git` binary: libgit2 is the only engine.
+# HTTPS is intentionally NOT enabled yet: libgit2 cannot use rustls, and
+# vendored OpenSSL cannot be configured on this Windows host (Git's perl is
+# stripped of Locale::Maketext::Simple / ExtUtils::MakeMaker / Pod::Usage, and
+# OpenSSL's Configure erases PERL5LIB for its configdata.pm sub-process).
+# Enable `https` + `vendored-openssl` when building on a Linux CI runner, where
+# the host perl is complete and cross-compiling OpenSSL is routine.
+git2 = { version = "0.20.4", default-features = false, features = [
+    "vendored-libgit2",
+] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

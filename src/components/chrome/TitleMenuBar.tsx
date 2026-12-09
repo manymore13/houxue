@@ -223,6 +223,7 @@ export function TitleMenuBar() {
   const setSettingsModalTab = useUiStore((s) => s.setSettingsModalTab);
   const setNewEntryModalMode = useUiStore((s) => s.setNewEntryModalMode);
   const setGitCloneModalOpen = useUiStore((s) => s.setGitCloneModalOpen);
+  const setNewWorkspaceModalOpen = useUiStore((s) => s.setNewWorkspaceModalOpen);
   const setLocalHistoryVisible = useUiStore((s) => s.setLocalHistoryVisible);
   const setPutLabelVisible = useUiStore((s) => s.setPutLabelVisible);
   const setInvalidateCachesVisible = useUiStore((s) => s.setInvalidateCachesVisible);
@@ -377,6 +378,11 @@ export function TitleMenuBar() {
         label: "Clone Repository...",
         icon: <Download size={13} strokeWidth={1.6} />,
         onClick: () => setGitCloneModalOpen(true),
+      },
+      {
+        label: "New Workspace...",
+        icon: <FolderPlus size={13} strokeWidth={1.6} />,
+        onClick: () => setNewWorkspaceModalOpen(true),
       },
       {
         label: "Recent Projects",

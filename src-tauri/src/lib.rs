@@ -40,6 +40,13 @@ pub fn run() {
 
     let app = builder
         .setup(|app| {
+            // OpenSSL has no default trust store on Android. The platform ships
+            // its CAs as hash-named files in this directory, which happens to be
+            // exactly the layout SSL_CERT_DIR expects, so libgit2 can verify
+            // HTTPS remotes without bundling a cacert.pem.
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            std::env::set_var("SSL_CERT_DIR", "/system/etc/security/cacerts");
+
             #[cfg(desktop)]
             if let Some(main_window) = app.get_webview_window("main") {
                 window_fix::install_window_fix(&main_window);
