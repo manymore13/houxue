@@ -35,7 +35,7 @@
 7. **Git Tag 与 Push 语义**：
    - `GitPushModal`（`Ctrl+Shift+K` / 工具栏与菜单 Push / `Commit and Push...`）提供双栏待推送 Commits + 变更文件预览、Tag 预览、`Push tags`（`Current Branch` / `All`，持久化上次偏好）与 `Force Push`（`--force-with-lease`）。
    - 后端 `git_push` 分步执行分支推送与 Tag 推送（避免 `git push --tags` 漏推分支），且 `Current Branch` 模式通过 `git tag --merged HEAD` 一并推送当前分支可达的轻量与附注 Tag（避免原生 `--follow-tags` 忽略轻量 Tag）。
-8. **CI 发布约束**：`.github/workflows/release.yml` 依赖 `package.json` 的 `version` 生成 Release（`v__VERSION__`）；打新版本 Tag 前须同步更新 `package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`，Windows 便携版 zip 上传前已支持删除同名旧资产保证幂等。
+8. **CI 发布约束**：`.github/workflows/release.yml` 会在构建前从推送的 `v*` Git Tag（或 `workflow_dispatch` 的 `version` 输入）自动解析版本号并运行 `node scripts/release.mjs <version> --no-git`，临时同步更新 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 和 `src-tauri/Cargo.lock`，因此只需打 Tag 并推送即可触发打包，无需提前在源码中手动修改版本号（本地同步工具 `npm run release` 仍保留可用）；前端 `AboutModal.tsx` 通过 `vite.config.ts` 注入的 `__APP_VERSION__` 自动读取 `package.json` 版本号；Windows 便携版 zip 上传前支持删除同名旧资产保证幂等。
 
 ## 4. 常用命令与验证标准
 - 前端浏览器预览：`npm run dev`（`http://localhost:5173/`）

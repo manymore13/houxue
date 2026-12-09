@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.1.2 or v0.1.2; leave empty to use package.json)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -54,16 +59,71 @@ jobs:
 
       - run: npm ci
 
+      - name: Sync version from Git tag
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          TARGET_VERSION=""
+          if [ "$REF_TYPE" = "tag" ]; then
+            TARGET_VERSION="${REF_NAME#v}"
+          elif [ -n "$INPUT_VERSION" ]; then
+            TARGET_VERSION="${INPUT_VERSION#v}"
+          fi
+          if [ -n "$TARGET_VERSION" ]; then
+            echo "Syncing build version to $TARGET_VERSION"
+            node scripts/release.mjs "$TARGET_VERSION" --no-git
+          else
+            echo "No tag or input version provided; using version from package.json"
+          fi
+
+      - name: Prepare release notes and updater build flags
+        id: release_meta
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const version = pkg.version;
+            const fallback = "See [CHANGELOG.md](https://github.com/manymore13/houxue/blob/main/CHANGELOG.md) for full release notes.";
+            let body = fallback;
+
+            if (fs.existsSync("CHANGELOG.md")) {
+              const raw = fs.readFileSync("CHANGELOG.md", "utf8");
+              const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+              const re = new RegExp(`^## \\[${escaped}\\][^\\r\\n]*\\r?\\n([\\s\\S]*?)(?=^## \\[|(?![\\s\\S]))`, "m");
+              const m = re.exec(raw);
+              if (m && m[1].trim()) {
+                body = m[1].trim();
+              }
+            }
+
+            const hasKey = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY && process.env.TAURI_SIGNING_PRIVATE_KEY.trim());
+            const updaterArg = hasKey ? "--config src-tauri/tauri.updater.ci.json" : "";
+
+            const out = process.env.GITHUB_OUTPUT;
+            const delim = "HOUXUE_RELEASE_BODY_EOF";
+            fs.appendFileSync(out, `release_body<<${delim}\n${body}\n${delim}\n`);
+            fs.appendFileSync(out, `updater_config_arg=${updaterArg}\n`);
+            console.log(`Version ${version}: signing=${hasKey ? "enabled" : "disabled (no TAURI_SIGNING_PRIVATE_KEY)"}`);
+          '
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
           releaseName: "Houxue v__VERSION__"
-          releaseBody: "See [CHANGELOG.md](https://github.com/manymore13/houxue/blob/main/CHANGELOG.md) for full release notes."
+          releaseBody: ${{ steps.release_meta.outputs.release_body }}
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ steps.release_meta.outputs.updater_config_arg }}
 
       - name: Package & upload Windows portable zip
         if: matrix.platform == 'windows-latest'

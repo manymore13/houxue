@@ -1,10 +1,13 @@
-import { X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { useUiStore } from "../../stores/uiStore";
+import { useUpdateStore } from "../../stores/updateStore";
 import { HouxueLogoIcon } from "../icons/IdeaIcons";
 
 export function AboutModal() {
   const visible = useUiStore((s) => s.aboutModalVisible);
   const setVisible = useUiStore((s) => s.setAboutModalVisible);
+  const checkForUpdates = useUpdateStore((s) => s.checkForUpdates);
+  const updateStatus = useUpdateStore((s) => s.status);
 
   if (!visible) return null;
 
@@ -36,7 +39,7 @@ export function AboutModal() {
               Houxue
             </div>
             <div className="text-[12px] text-[#595959]">
-              Version 0.1.0 · Classic Desktop Workbench
+              Version {__APP_VERSION__} · Classic Desktop Workbench
             </div>
             <div className="pt-1 text-[11px] text-[#6E6E6E] space-y-0.5">
               <div>Runtime: Tauri 2 + Rust + Native WebView</div>
@@ -47,7 +50,19 @@ export function AboutModal() {
           </div>
         </div>
 
-        <div className="h-[38px] px-3 bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-end">
+        <div className="h-[38px] px-3 bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between">
+          <button
+            type="button"
+            disabled={updateStatus === "checking"}
+            onClick={() => {
+              setVisible(false);
+              void checkForUpdates({ silent: false });
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-[#B5B5B5] text-[#1D1D1D] rounded-[3px] hover:bg-[#EAEAEA] disabled:opacity-50"
+          >
+            <RefreshCw size={11} className={updateStatus === "checking" ? "animate-spin" : ""} />
+            <span>Check for Updates...</span>
+          </button>
           <button
             type="button"
             onClick={() => setVisible(false)}
