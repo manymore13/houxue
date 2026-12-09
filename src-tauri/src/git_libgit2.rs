@@ -5,8 +5,12 @@
 //! desktop build keeps using the CLI implementation; both are expected to
 //! satisfy the same behaviour tests.
 
-use crate::git::{split_name_dir, CommitEntry, GitFileEntry, GitStatusPayload};
-use git2::{Commit, Oid, Repository, Sort, Status, StatusOptions};
+use crate::git::{
+    split_name_dir, BranchInfo, CommitEntry, CommitFileEntry, GitFileEntry, GitStatusPayload,
+};
+use git2::{
+    BranchType, Commit, Delta, DiffOptions, Oid, Repository, Sort, Status, StatusOptions,
+};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SHORT_HASH_LEN: usize = 7;
@@ -367,6 +371,219 @@ pub fn last_commit_message(root: &str) -> String {
     commit.message().unwrap_or("").trim().to_string()
 }
 
+fn upstream_counts(repo: &Repository, branch: &git2::Branch<'_>) -> Option<(u32, u32)> {
+    let upstream = branch.upstream().ok()?;
+    let local_oid = branch.get().target()?;
+    let upstream_oid = upstream.get().target()?;
+    repo.graph_ahead_behind(local_oid, upstream_oid)
+        .ok()
+        .map(|(a, b)| (a as u32, b as u32))
+}
+
+/// Branch list, equivalent to `git branch -a` with upstream tracking.
+pub fn branches(root: &str) -> Result<Vec<BranchInfo>, String> {
+    let repo = match open_repo(root) {
+        Ok(r) => r,
+        Err(_) => return Ok(Vec::new()),
+    };
+
+    let mut local: Vec<BranchInfo> = Vec::new();
+    let mut remote: Vec<BranchInfo> = Vec::new();
+
+    if let Ok(iter) = repo.branches(None) {
+        for entry in iter.flatten() {
+            let (branch, kind) = entry;
+            let Ok(Some(name)) = branch.name() else {
+                continue;
+            };
+            if name.ends_with("/HEAD") {
+                continue;
+            }
+            let is_current = branch.is_head();
+            let (ahead, behind) = if kind == BranchType::Local && is_current {
+                upstream_counts(&repo, &branch).unwrap_or((0, 0))
+            } else {
+                (0, 0)
+            };
+            let info = BranchInfo {
+                name: name.to_string(),
+                current: is_current,
+                remote: kind == BranchType::Remote,
+                ahead,
+                behind,
+            };
+            if kind == BranchType::Local {
+                local.push(info);
+            } else {
+                remote.push(info);
+            }
+        }
+    }
+
+    // Unborn HEAD in an empty repo: surface the initial branch name cleanly.
+    if local.is_empty() {
+        if let Ok(head_ref) = repo.find_reference("HEAD") {
+            if let Some(target) = head_ref.symbolic_target() {
+                if let Some(short) = target.strip_prefix("refs/heads/") {
+                    local.push(BranchInfo {
+                        name: short.to_string(),
+                        current: true,
+                        remote: false,
+                        ahead: 0,
+                        behind: 0,
+                    });
+                }
+            }
+        }
+    }
+
+    local.sort_by(|a, b| a.name.cmp(&b.name));
+    remote.sort_by(|a, b| a.name.cmp(&b.name));
+    local.extend(remote);
+    Ok(local)
+}
+
+/// Tag names ordered like `git tag --sort=-creatordate` (newest first).
+pub fn tags(root: &str) -> Result<Vec<String>, String> {
+    let repo = match open_repo(root) {
+        Ok(r) => r,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let Ok(names) = repo.tag_names(None) else {
+        return Ok(Vec::new());
+    };
+
+    let mut entries: Vec<(i64, String)> = Vec::new();
+    for name in names.iter().flatten() {
+        let seconds = match repo.revparse_single(&format!("refs/tags/{name}")) {
+            Ok(object) => {
+                if let Ok(tag) = object.clone().into_tag() {
+                    tag.tagger().map(|sig| sig.when().seconds())
+                } else {
+                    object.peel_to_commit().ok().map(|c| c.time().seconds())
+                }
+            }
+            Err(_) => None,
+        }
+        .unwrap_or(0);
+        entries.push((seconds, name.to_string()));
+    }
+
+    entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    Ok(entries.into_iter().map(|(_, name)| name).collect())
+}
+
+fn map_delta_status(status: Delta) -> &'static str {
+    match status {
+        Delta::Added => "A",
+        Delta::Deleted => "D",
+        Delta::Modified => "M",
+        Delta::Renamed | Delta::Copied => "R",
+        _ => "M",
+    }
+}
+
+/// Files touched by a commit, equivalent to
+/// `git show -m --first-parent --name-status <hash>`.
+pub fn commit_files(root: &str, hash: &str) -> Result<Vec<CommitFileEntry>, String> {
+    let repo = open_repo(root)?;
+    let clean = hash.trim();
+    if clean.is_empty() || clean.starts_with('-') {
+        return Err("无效的提交哈希".to_string());
+    }
+    let oid = Oid::from_str(clean).map_err(|e| format!("无效的提交哈希: {e}"))?;
+    let commit = repo
+        .find_commit(oid)
+        .map_err(|e| format!("找不到提交 {clean}: {e}"))?;
+    let tree = commit.tree().map_err(|e| format!("读取提交树失败: {e}"))?;
+    let parent_tree = commit.parent(0).ok().and_then(|p| p.tree().ok());
+
+    let mut opts = DiffOptions::new();
+    let diff = repo
+        .diff_tree_to_tree(parent_tree.as_ref(), Some(&tree), Some(&mut opts))
+        .map_err(|e| format!("计算提交差异失败: {e}"))?;
+
+    let mut files = Vec::new();
+    diff.foreach(
+        &mut |delta, _| {
+            let path = delta
+                .new_file()
+                .path()
+                .or_else(|| delta.old_file().path())
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            if !path.is_empty() {
+                let (name, dir) = split_name_dir(&path);
+                files.push(CommitFileEntry {
+                    path,
+                    name,
+                    dir,
+                    status: map_delta_status(delta.status()).to_string(),
+                });
+            }
+            true
+        },
+        None,
+        None,
+        None,
+    )
+    .map_err(|e| format!("遍历提交文件失败: {e}"))?;
+
+    Ok(files)
+}
+
+/// Branches containing a commit, equivalent to `git branch -a --contains <hash>`.
+/// `HEAD` is prepended when the checked-out branch contains it.
+pub fn commit_branches(root: &str, hash: &str) -> Result<Vec<String>, String> {
+    let repo = open_repo(root)?;
+    let clean = hash.trim();
+    if clean.is_empty() || clean.starts_with('-') {
+        return Err("无效的提交哈希".to_string());
+    }
+    let oid = Oid::from_str(clean).map_err(|e| format!("无效的提交哈希: {e}"))?;
+    repo.find_commit(oid)
+        .map_err(|e| format!("找不到提交 {clean}: {e}"))?;
+
+    let mut local: Vec<String> = Vec::new();
+    let mut remote: Vec<String> = Vec::new();
+    let mut has_head = false;
+
+    if let Ok(iter) = repo.branches(None) {
+        for entry in iter.flatten() {
+            let (branch, kind) = entry;
+            let Ok(Some(name)) = branch.name() else {
+                continue;
+            };
+            if name.ends_with("/HEAD") {
+                continue;
+            }
+            let Some(target) = branch.get().target() else {
+                continue;
+            };
+            let contains = target == oid || repo.graph_descendant_of(target, oid).unwrap_or(false);
+            if !contains {
+                continue;
+            }
+            if branch.is_head() {
+                has_head = true;
+            }
+            if kind == BranchType::Local {
+                local.push(name.to_string());
+            } else {
+                remote.push(name.to_string());
+            }
+        }
+    }
+
+    local.sort();
+    remote.sort();
+    let mut result: Vec<String> = local.into_iter().chain(remote).collect();
+    if has_head {
+        result.insert(0, "HEAD".to_string());
+    }
+    Ok(result)
+}
+
 /// Sanity check that libgit2 is linked and can create a repository.
 pub fn engine_probe() -> Result<String, String> {
     let dir = std::env::temp_dir().join(format!(
@@ -561,5 +778,95 @@ mod tests {
         let message = last_commit_message(&fixture.root());
         assert!(message.starts_with("subject line"));
         assert!(message.contains("body paragraph"));
+    }
+
+    #[test]
+    fn branches_report_current_and_local_names() {
+        let fixture = TempRepo::new("branches");
+        fixture.write("a.txt", "a\n");
+        fixture.commit("first");
+
+        let list = branches(&fixture.root()).unwrap();
+        let current = list.iter().find(|b| b.current).expect("current branch");
+        assert!(!current.remote);
+        assert!(!current.name.is_empty());
+    }
+
+    #[test]
+    fn branches_surface_unborn_head_in_empty_repo() {
+        let fixture = TempRepo::new("unborn");
+        let list = branches(&fixture.root()).unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(list[0].current);
+        assert!(!list[0].name.is_empty());
+    }
+
+    #[test]
+    fn tags_are_listed_newest_first() {
+        let fixture = TempRepo::new("tags");
+        fixture.write("a.txt", "a\n");
+        let first = fixture.commit("first");
+        fixture.write("b.txt", "b\n");
+        let second = fixture.commit("second");
+
+        let old_sig = git2::Signature::new(
+            "Tester",
+            "tester@example.com",
+            &git2::Time::new(1_600_000_000, 0),
+        )
+        .unwrap();
+        let new_sig = git2::Signature::new(
+            "Tester",
+            "tester@example.com",
+            &git2::Time::new(1_700_000_000, 0),
+        )
+        .unwrap();
+
+        let first_obj = fixture.repo.find_object(first, None).unwrap();
+        let second_obj = fixture.repo.find_object(second, None).unwrap();
+        fixture
+            .repo
+            .tag("v1.0.0", &first_obj, &old_sig, "first release", false)
+            .unwrap();
+        fixture
+            .repo
+            .tag("v1.1.0", &second_obj, &new_sig, "second release", false)
+            .unwrap();
+
+        let list = tags(&fixture.root()).unwrap();
+        assert_eq!(list, vec!["v1.1.0".to_string(), "v1.0.0".to_string()]);
+    }
+
+    #[test]
+    fn commit_files_reports_added_then_modified() {
+        let fixture = TempRepo::new("commitfiles");
+        fixture.write("a.txt", "a\n");
+        fixture.write("b.txt", "b\n");
+        let first = fixture.commit("first");
+
+        let added = commit_files(&fixture.root(), &first.to_string()).unwrap();
+        assert_eq!(added.len(), 2);
+        assert!(added.iter().all(|f| f.status == "A"));
+
+        fixture.write("a.txt", "a changed\n");
+        let second = fixture.commit("second");
+
+        let modified = commit_files(&fixture.root(), &second.to_string()).unwrap();
+        assert_eq!(modified.len(), 1);
+        assert_eq!(modified[0].path, "a.txt");
+        assert_eq!(modified[0].status, "M");
+    }
+
+    #[test]
+    fn commit_branches_contains_head_and_rejects_bad_hash() {
+        let fixture = TempRepo::new("commitbr");
+        fixture.write("a.txt", "a\n");
+        let first = fixture.commit("first");
+
+        let list = commit_branches(&fixture.root(), &first.to_string()).unwrap();
+        assert!(list.contains(&"HEAD".to_string()));
+
+        assert!(commit_branches(&fixture.root(), "--evil").is_err());
+        assert!(commit_files(&fixture.root(), "").is_err());
     }
 }
