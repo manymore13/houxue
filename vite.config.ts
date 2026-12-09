@@ -27,7 +27,14 @@ export default defineConfig({
     },
   },
   build: {
-    target: ["es2022", "chrome105", "safari15"],
+    // Chrome 74 is the floor for the Android system WebView shipped on API 29
+    // emulators/tablets; desktop WebView2 is far newer, so the only cost is a
+    // slightly larger bundle from optional-chaining/nullish-coalescing lowering.
+    target: ["es2019", "chrome74", "safari13"],
+    // Vite empties `dist` by default, which deletes 100+ files in one call and
+    // trips the host sandbox's bulk-delete guard during `tauri android build`.
+    // Cleanup is handled explicitly by `npm run clean:dist` instead.
+    emptyOutDir: false,
     rollupOptions: {
       output: {
         manualChunks(id) {

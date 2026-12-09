@@ -30,7 +30,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "release": "node scripts/release.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "clean:dist": "python scripts/clean-dist.py"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.18.6",
