@@ -1,4 +1,5 @@
 import { useUiStore } from "../../stores/uiStore";
+import { usePlatform } from "../../hooks/usePlatform";
 import {
   IdeaToolGitIcon,
   IdeaToolTerminalIcon,
@@ -11,6 +12,7 @@ export function BottomToolBar() {
   const bottomTab = useUiStore((s) => s.bottomTab);
   const toggleBottomTab = useUiStore((s) => s.toggleBottomTab);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
+  const { supportsLocalPty } = usePlatform();
 
   return (
     <div className="h-[22px] bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center px-6 gap-0.5 text-[11px] shrink-0 select-none">
@@ -48,6 +50,7 @@ export function BottomToolBar() {
         <span>Problems</span>
       </button>
 
+      {supportsLocalPty && (
       <button
         type="button"
         onClick={() => toggleBottomTab("terminal")}
@@ -61,6 +64,7 @@ export function BottomToolBar() {
         <IdeaToolTerminalIcon size={12} />
         <span>Terminal</span>
       </button>
+      )}
 
       <button
         type="button"

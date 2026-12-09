@@ -53,6 +53,7 @@ export default function App() {
   const leftTab = useUiStore((s) => s.leftTab);
   const bottomOpen = useUiStore((s) => s.bottomOpen);
   const bottomTab = useUiStore((s) => s.bottomTab);
+  const toggleBottomTab = useUiStore((s) => s.toggleBottomTab);
   const zenMode = useUiStore((s) => s.zenMode);
   const markdownMode = useUiStore((s) => s.markdownMode);
   const htmlPreviewMode = useUiStore((s) => s.htmlPreviewMode);
@@ -139,12 +140,18 @@ export default function App() {
     root.classList.toggle("platform-mobile", platformInfo.kind !== "desktop");
   }, [platformInfo]);
 
-  // Lazy-activate Terminal only when user actually opens it
+  // Lazy-activate Terminal only when the platform can host one. Mobile has no
+  // PTY, so a restored "terminal" tab would render an empty panel.
   useEffect(() => {
-    if (bottomOpen && bottomTab === "terminal") {
+    if (!platformInfo) return;
+    if (bottomTab === "terminal" && !platformInfo.supportsLocalPty) {
+      toggleBottomTab("git");
+      return;
+    }
+    if (bottomOpen && bottomTab === "terminal" && platformInfo.supportsLocalPty) {
       setTerminalActivated(true);
     }
-  }, [bottomOpen, bottomTab]);
+  }, [bottomOpen, bottomTab, platformInfo]);
 
   // Window focus/blur awareness, auto-save on blur & unsaved-changes guard on exit
   useEffect(() => {

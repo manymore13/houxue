@@ -609,6 +609,9 @@ export function TitleMenuBar() {
       {
         label: "Tool Windows: Terminal",
         shortcut: sc("toggleTerminal"),
+        // Mobile runs an in-process shell with no PTY: no job control, no
+        // Ctrl+C. Keep the entry visible but inert instead of pretending.
+        disabled: !platform.supportsLocalPty,
         onClick: () => toggleBottomTab("terminal"),
       },
       { label: "", divider: true },
@@ -709,6 +712,7 @@ export function TitleMenuBar() {
       {
         label: "Open Terminal",
         shortcut: "Alt+F12",
+        disabled: !platform.supportsLocalPty,
         onClick: () => toggleBottomTab("terminal"),
       },
     ],
