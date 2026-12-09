@@ -122,7 +122,7 @@ async fn run_git(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     Ok(output.stdout)
 }
 
-fn split_name_dir(rel: &str) -> (String, String) {
+pub(crate) fn split_name_dir(rel: &str) -> (String, String) {
     let norm = rel.replace('\\', "/");
     match norm.rsplit_once('/') {
         Some((dir, name)) => (name.to_string(), dir.replace('/', "\\")),
