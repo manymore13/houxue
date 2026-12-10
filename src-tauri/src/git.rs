@@ -122,12 +122,112 @@ async fn run_git(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     Ok(output.stdout)
 }
 
+/// Config overrides that make CLI git authenticate with the token saved in
+/// Settings instead of the OS credential manager.
+///
+/// Desktop `fetch` / `pull` / `push` shell out to the `git` binary, which falls
+/// back to GCM by default: the stored token was ignored, and a 401 could open an
+/// interactive prompt that hangs an operation started from the UI.
+async fn remote_auth_args(root: &str, remote: Option<&str>) -> Vec<String> {
+    let Some(remote) = remote else {
+        return Vec::new();
+    };
+    let Ok(bytes) = run_git(root, &["remote", "get-url", remote]).await else {
+        return Vec::new();
+    };
+    let url = String::from_utf8_lossy(&bytes).trim().to_string();
+    let Ok(parsed) = url::Url::parse(&url) else {
+        return Vec::new();
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Vec::new(); // SSH remotes authenticate through the agent
+    }
+    let Some(host) = parsed.host_str() else {
+        return Vec::new();
+    };
+    let Some((username, token)) = crate::git_credentials::resolve_credential_for_url(&url) else {
+        return Vec::new();
+    };
+
+    use base64::Engine;
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("{username}:{token}"));
+    let scope = match parsed.port() {
+        Some(port) => format!("{}://{}:{}/", parsed.scheme(), host, port),
+        None => format!("{}://{}/", parsed.scheme(), host),
+    };
+
+    vec![
+        "-c".to_string(),
+        format!("http.{scope}.extraheader=Authorization: Basic {basic}"),
+        "-c".to_string(),
+        // Keep the helper from duplicating the token into the OS credential store.
+        "credential.helper=".to_string(),
+    ]
+}
+
+/// `run_git` for network commands: non-interactive and token-aware.
+async fn run_git_net(root: &str, remote: Option<&str>, args: &[&str]) -> Result<Vec<u8>, String> {
+    let extra = remote_auth_args(root, remote).await;
+
+    let mut cmd = Command::new("git");
+    cmd.env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .current_dir(root)
+        .arg("-c")
+        .arg("core.quotepath=false")
+        .arg("-c")
+        .arg("credential.interactive=false");
+    for arg in &extra {
+        cmd.arg(arg);
+    }
+    cmd.args(args);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let output = cmd
+        .output()
+        .await
+        .map_err(|e| format!("无法执行 git 命令: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let msg = if !stderr.is_empty() { stderr } else { stdout };
+        let mut msg = if msg.is_empty() {
+            format!("git 命令失败 (退出码 {:?})", output.status.code())
+        } else {
+            msg
+        };
+        if looks_like_auth_failure(&msg) {
+            msg.push_str("\n认证失败：请在 设置 → Git → Git Credentials 检查该主机的访问令牌");
+        }
+        return Err(msg);
+    }
+    Ok(output.stdout)
+}
+
 pub(crate) fn split_name_dir(rel: &str) -> (String, String) {
     let norm = rel.replace('\\', "/");
     match norm.rsplit_once('/') {
         Some((dir, name)) => (name.to_string(), dir.replace('/', "\\")),
         None => (norm, String::new()),
     }
+}
+
+/// Recognises git's authentication failures so the UI can point at the token.
+fn looks_like_auth_failure(message: &str) -> bool {    let lower = message.to_lowercase();
+    [
+        "authentication failed",
+        "could not read username",
+        "could not read password",
+        "user interactivity",
+        "unable to get password",
+        "401",
+        "403",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
 }
 
 fn map_xy_status(c: char) -> &'static str {
@@ -899,10 +999,12 @@ pub async fn git_create_branch(root: String, name: String) -> Result<(), String>
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_remote_op(root: String, op: String) -> Result<String, String> {
+    let remote = resolve_default_remote(&root).await;
+    let remote = remote.as_deref();
     let out = match op.as_str() {
-        "fetch" => run_git(&root, &["fetch", "--all", "--prune"]).await?,
-        "pull" => run_git(&root, &["pull"]).await?,
-        "push" => run_git(&root, &["push"]).await?,
+        "fetch" => run_git_net(&root, remote, &["fetch", "--all", "--prune"]).await?,
+        "pull" => run_git_net(&root, remote, &["pull"]).await?,
+        "push" => run_git_net(&root, remote, &["push"]).await?,
         _ => return Err(format!("不支持的远程操作: {op}")),
     };
     Ok(String::from_utf8_lossy(&out).trim().to_string())
@@ -1031,7 +1133,7 @@ pub async fn git_delete_tag(
                 .ok_or_else(|| "当前仓库未配置远程仓库，无法删除远端 Tag".to_string())?,
         };
         let refspec = format!(":refs/tags/{clean_name}");
-        run_git(&root, &["push", target_remote.as_str(), refspec.as_str()]).await?;
+        run_git_net(&root, Some(target_remote.as_str()), &["push", target_remote.as_str(), refspec.as_str()]).await?;
     }
     Ok(())
 }
@@ -1058,7 +1160,12 @@ pub async fn git_push_tag(
             .ok_or_else(|| "当前仓库未配置远程仓库，无法推送 Tag".to_string())?,
     };
     let refspec = format!("refs/tags/{clean_name}");
-    let out = run_git(&root, &["push", target_remote.as_str(), refspec.as_str()]).await?;
+    let out = run_git_net(
+        &root,
+        Some(target_remote.as_str()),
+        &["push", target_remote.as_str(), refspec.as_str()],
+    )
+    .await?;
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
 
@@ -1140,7 +1247,7 @@ pub async fn git_push(root: String, push_tags: String, force: bool) -> Result<St
             branch_args.push(remote.as_str());
             branch_args.push(branch.as_str());
         }
-        let out = run_git(&root, &branch_args).await?;
+        let out = run_git_net(&root, Some(remote.as_str()), &branch_args).await?;
         let text = String::from_utf8_lossy(&out).trim().to_string();
         if !text.is_empty() {
             outputs.push(text);
@@ -1151,7 +1258,7 @@ pub async fn git_push(root: String, push_tags: String, force: bool) -> Result<St
 
     match push_tags.as_str() {
         "all" => {
-            let out = run_git(&root, &["push", remote.as_str(), "--tags"]).await?;
+            let out = run_git_net(&root, Some(remote.as_str()), &["push", remote.as_str(), "--tags"]).await?;
             let text = String::from_utf8_lossy(&out).trim().to_string();
             if !text.is_empty() {
                 outputs.push(text);
@@ -1170,7 +1277,7 @@ pub async fn git_push(root: String, push_tags: String, force: bool) -> Result<St
                 for r in &tag_refs {
                     tag_args.push(r.as_str());
                 }
-                let out = run_git(&root, &tag_args).await?;
+                let out = run_git_net(&root, Some(remote.as_str()), &tag_args).await?;
                 let text = String::from_utf8_lossy(&out).trim().to_string();
                 if !text.is_empty() {
                     outputs.push(text);
@@ -1227,10 +1334,22 @@ pub async fn git_clone(
 
     let mut cmd = Command::new("git");
     cmd.env("GIT_TERMINAL_PROMPT", "0")
+        // Git Credential Manager opens an interactive prompt on 401 even with
+        // GIT_TERMINAL_PROMPT=0, which hangs a clone started from the UI.
+        .env("GCM_INTERACTIVE", "never")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .arg("-c")
         .arg("core.quotepath=false")
-        .arg("clone");
+        .arg("-c")
+        .arg("credential.interactive=false");
+
+    if authed_url.is_some() {
+        // The URL already carries the token; a helper would only duplicate it
+        // into the OS credential store.
+        cmd.arg("-c").arg("credential.helper=");
+    }
+
+    cmd.arg("clone");
 
     if let Some(ref b) = branch {
         let trimmed_branch = b.trim();
@@ -1262,9 +1381,16 @@ pub async fn git_clone(
         } else {
             msg
         };
-        if let Some(hint) = crate::git_credentials::missing_credential_hint(clean_url) {
-            failure.push('\n');
-            failure.push_str(&hint);
+        if looks_like_auth_failure(&failure) {
+            match crate::git_credentials::missing_credential_hint(clean_url) {
+                Some(hint) => {
+                    failure.push('\n');
+                    failure.push_str(&hint);
+                }
+                None => failure.push_str(
+                    "\n已保存的访问令牌被拒绝：请在 设置 → Git → Git Credentials 更新该主机的令牌",
+                ),
+            }
         }
         return Err(failure);
     }
@@ -1688,5 +1814,53 @@ mod tests {
         let _ = fs::remove_dir_all(&bare_dir);
         let _ = fs::remove_dir_all(&clone_default_dir);
         let _ = fs::remove_dir_all(&clone_branch_dir);
+    }
+
+    /// `fetch` / `pull` / `push` must authenticate with the token saved in
+    /// Settings instead of relying on the OS credential manager.
+    #[tokio::test]
+    async fn remote_auth_args_embed_saved_token_for_https_only() {
+        let root = make_temp_dir("remote-auth");
+        let root_str = root.to_string_lossy().to_string();
+        git_init(root_str.clone()).await.unwrap();
+
+        run_git(&root_str, &["remote", "add", "origin", "https://gitee.com/u/r.git"])
+            .await
+            .unwrap();
+
+        // No credential stored yet → nothing injected.
+        assert!(remote_auth_args(&root_str, Some("origin")).await.is_empty());
+        assert!(remote_auth_args(&root_str, None).await.is_empty());
+
+        let credentials_path = root.join("git_credentials.json");
+        crate::git_credentials::save_credential_to_path(
+            &credentials_path,
+            "https://gitee.com/u/r.git",
+            "alice",
+            "tok-1",
+        )
+        .unwrap();
+        crate::git_credentials::configure_credentials_path(credentials_path);
+
+        let args = remote_auth_args(&root_str, Some("origin")).await;
+        let header = args
+            .iter()
+            .find(|a| a.contains("extraheader=Authorization: Basic "))
+            .unwrap_or_else(|| panic!("no auth header in {args:?}"));
+        assert!(
+            header.starts_with("http.https://gitee.com/.extraheader=Authorization: Basic "),
+            "unexpected scope: {header}"
+        );
+        // base64("alice:tok-1")
+        assert!(header.ends_with("YWxpY2U6dG9rLTE="), "unexpected value: {header}");
+        assert!(args.iter().any(|a| a == "credential.helper="));
+
+        // SSH remotes authenticate through the agent, never with a token.
+        run_git(&root_str, &["remote", "set-url", "origin", "git@gitee.com:u/r.git"])
+            .await
+            .unwrap();
+        assert!(remote_auth_args(&root_str, Some("origin")).await.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
