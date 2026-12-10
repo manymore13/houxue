@@ -1,11 +1,65 @@
-import { useEffect, useState } from "react";
-import { KeyRound, Trash2, UserCheck, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ExternalLink, KeyRound, Trash2, UserCheck, X } from "lucide-react";
 import { backend } from "../../services/backend";
 import { useUiStore } from "../../stores/uiStore";
 import type { GitCredentialSummary } from "../../types/models";
 
 const INPUT_CLASS =
   "w-full px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white text-[12px] focus:outline-none focus:border-[#2675BF]";
+
+interface HostPreset {
+  id: string;
+  label: string;
+  host: string;
+  usernameHint: string;
+  tokenUrl: string;
+  scopeHint: string;
+}
+
+/** The three hosts people actually push to; clicking one fills everything but the token. */
+const HOST_PRESETS: HostPreset[] = [
+  {
+    id: "gitee",
+    label: "Gitee",
+    host: "gitee.com",
+    usernameHint: "个性地址（gitee.com/xxx 里的 xxx）",
+    tokenUrl: "https://gitee.com/profile/personal_access_tokens",
+    scopeHint: "勾选 projects（仓库读写），需要管理 Issue 再加 issues",
+  },
+  {
+    id: "github",
+    label: "GitHub",
+    host: "github.com",
+    usernameHint: "GitHub 用户名",
+    tokenUrl: "https://github.com/settings/tokens",
+    scopeHint: "勾选 repo（经典令牌），或用 fine-grained 令牌授予 Contents 读写",
+  },
+  {
+    id: "gitlab",
+    label: "GitLab",
+    host: "gitlab.com",
+    usernameHint: "GitLab 用户名",
+    tokenUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
+    scopeHint: "勾选 write_repository",
+  },
+];
+
+/**
+ * Mirrors `normalize_host()` on the Rust side so the UI can preview exactly what
+ * gets stored: accepts `gitee.com`, a full repo URL, or a URL with port.
+ */
+function previewHost(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed === "") return "";
+  const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const url = new URL(candidate);
+    return url.port ? `${url.hostname.toLowerCase()}:${url.port}` : url.hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 
 /** Rust stores `updatedAt` as epoch seconds. */
 function formatUpdatedAt(seconds: number): string {
@@ -34,6 +88,16 @@ export function GitCredentialsSection() {
   const [token, setToken] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const usernameRef = useRef<HTMLInputElement>(null);
+
+  const effectiveHost = previewHost(host);
+  const activePreset = HOST_PRESETS.find((p) => p.host === effectiveHost) ?? null;
+
+  const applyPreset = (preset: HostPreset) => {
+    setHost(preset.host);
+    setError(null);
+    usernameRef.current?.focus();
+  };
 
   const refresh = async () => {
     setLoading(true);
@@ -186,9 +250,29 @@ export function GitCredentialsSection() {
 
       {/* Add / overwrite */}
       <div className="border border-[#D9D9D9] rounded-[2px] p-3 space-y-2 bg-[#FAFAFA]">
-        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#333333]">
-          <KeyRound size={12} className="text-[#6E6E6E]" />
-          <span>Add or overwrite</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#333333]">
+            <KeyRound size={12} className="text-[#6E6E6E]" />
+            <span>Add or overwrite</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="text-[10px] text-[#8A8A8A]">快速填充</span>
+            {HOST_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyPreset(preset)}
+                className={`px-2 py-0.5 rounded-[2px] border text-[11px] transition-colors ${
+                  activePreset?.id === preset.id
+                    ? "border-[#2675BF] bg-[#EDF5FC] text-[#1E63A6] font-medium"
+                    : "border-[#C4C4C4] bg-white text-[#333333] hover:border-[#2675BF] hover:text-[#1E63A6]"
+                }`}
+                title={`填充 host=${preset.host}`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-0.5">
@@ -201,13 +285,21 @@ export function GitCredentialsSection() {
                 setHost(e.target.value);
                 setError(null);
               }}
-              placeholder="github.com"
+              placeholder="gitee.com 或直接粘贴仓库地址"
               className={`${INPUT_CLASS} font-mono`}
             />
+            <span className="block text-[10px] text-[#8A8A8A] truncate">
+              {host.trim() === ""
+                ? "支持 https://host/user/repo.git 形式，自动取主机"
+                : effectiveHost
+                  ? `将保存为 ${effectiveHost}`
+                  : "无法识别该地址"}
+            </span>
           </label>
           <label className="space-y-0.5">
             <span className="block text-[11px] text-[#595959]">Username</span>
             <input
+              ref={usernameRef}
               type="text"
               value={username}
               spellCheck={false}
@@ -215,14 +307,27 @@ export function GitCredentialsSection() {
                 setUsername(e.target.value);
                 setError(null);
               }}
-              placeholder="git"
+              placeholder={activePreset?.usernameHint ?? "git"}
               className={`${INPUT_CLASS} font-mono`}
             />
+            <span className="block text-[10px] text-[#8A8A8A] truncate">
+              {activePreset?.usernameHint ?? "该主机上的账号名"}
+            </span>
           </label>
         </div>
         <label className="space-y-0.5 block">
-          <span className="block text-[11px] text-[#595959]">
-            Personal Access Token
+          <span className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[#595959]">Personal Access Token</span>
+            {activePreset && (
+              <button
+                type="button"
+                onClick={() => void backend.openExternalUrl(activePreset.tokenUrl)}
+                className="inline-flex items-center gap-0.5 text-[10px] text-[#2675BF] hover:underline"
+              >
+                去 {activePreset.label} 生成令牌
+                <ExternalLink size={9} />
+              </button>
+            )}
           </span>
           <input
             type="password"
@@ -231,11 +336,16 @@ export function GitCredentialsSection() {
               setToken(e.target.value);
               setError(null);
             }}
-            placeholder="ghp_..."
+            placeholder={activePreset?.id === "gitee" ? "粘贴私人令牌" : "ghp_..."}
             autoComplete="off"
             className={`${INPUT_CLASS} font-mono`}
           />
         </label>
+        {activePreset && (
+          <div className="text-[10px] text-[#6E6E6E] bg-[#F2F7FC] border border-[#CFE0F0] rounded-[2px] px-2 py-1">
+            权限：{activePreset.scopeHint}。令牌只显示一次，请立即复制。
+          </div>
+        )}
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] text-[#8A8A8A]">
             Saving an existing host replaces its token.
@@ -328,9 +438,10 @@ export function GitCredentialsSection() {
       </div>
 
       <p className="text-[11px] text-[#787878]">
-        Tip: for GitHub use a fine-grained token with <span className="font-mono">repo</span>{" "}
-        scope; for GitLab a <span className="font-mono">write_repository</span> token.
-        Credentials take effect immediately — they are not part of OK / Apply.
+        Token 只对该主机的 <span className="font-mono">HTTPS</span> 远端生效（
+        <span className="font-mono">git@host:</span> 形式的 SSH 地址走本机 SSH agent，
+        不使用这里的令牌）。设置后立即生效，不需要点 OK / Apply。克隆私有仓库仍需系统{" "}
+        <span className="font-mono">git</span> 的凭据，这里的令牌只覆盖 fetch / pull / push。
       </p>
     </div>
   );
