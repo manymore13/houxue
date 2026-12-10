@@ -43,3 +43,6 @@ docs/LAUNCH_PLAYBOOK.md
 # Local Android build artifacts
 /dist-android
 /.tmp-shots
+
+# Local agent workspace (memory + scratch)
+/.workbuddy
