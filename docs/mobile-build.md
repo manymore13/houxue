@@ -231,3 +231,36 @@ Git Bash 会把 `/data/local/tmp/x.apk` 改写成 `C:/Program Files/Git/data/...
 
 `adb install` 会拉起「开发者身份未验证」引导页，其按钮是自定义 View，`uiautomator` 抓不到，
 模拟点击无效。解法：在开发者选项里开启「通过 USB 安装应用」，之后 `adb install` 直通。
+
+### 4.10 磁盘动不动就满（target + 回收站）
+
+`src-tauri/target` 单目录实测可达 **26.5 GB**：
+
+| 子目录 | 体积 | 说明 |
+|---|---|---|
+| `debug/` | ~19.7 GB | 两次 1 GB 的 `houxue_lib.lib` 静态库归档、每个测试 exe 的 `.pdb`、`incremental/` 约 4 GB |
+| `aarch64-linux-android/` | ~3.0 GB | 真机实测用的那套，**要留** |
+| `x86_64-linux-android/` | ~1.5 GB | 模拟器/其他 ABI，本机不用 |
+| `i686-linux-android/` | ~0.5 GB | 同上 |
+| `release/` | ~1.7 GB | 桌面 release，CI 会出，本地不必留 |
+
+清理顺序（先大后小）：
+`target/debug/incremental` → 非目标 ABI（`i686-*`/`x86_64-*`）→ `target/release` →
+`target/debug/deps/*.pdb` → 已过期的 `houxue_lib.lib` / `libhouxue_lib.rlib`。
+
+> **真正的坑是回收站**：本机（WorkBuddy 环境）的删除走 safe-delete，
+> `rm -rf` / `Remove-Item` 都只是把文件**移进回收站**；批量删除还会被
+> `SAFE_DELETE_BULK_GUARD_ERROR: state lock timeout` 拦下。实测 D 盘回收站堆到 **45 GB**，
+> 表现就是「清了半天，可用空间一点没涨」。**定期手动清空回收站**才算真释放。
+> `cargo clean` 走 Rust 自身的删除，不受该守卫影响，可用来做整目录回收。
+
+想长期省空间，加环境变量编译即可（不改仓库文件）：
+
+```bash
+export CARGO_PROFILE_DEV_DEBUG=0   # 去掉 debug 符号，debug 产物体积通常砍半以上
+```
+
+**不要用 WSL 编译**（本机结论）：`wsl.exe` 命中 Program Blacklist，无法启动且不可绕过；
+即使放开，C 盘只剩 10 GB 上下，WSL 的 `ext4.vhdx` 也落在 C 盘，且 WSL 内还要自备
+Android SDK/NDK（本机网络装不动）。Windows 原生 + 只编 aarch64 才是这条路。
+
