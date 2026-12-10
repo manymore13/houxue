@@ -51,6 +51,8 @@
    - `tauri-build` 自身只对 `tauri.conf.json` 与 `capabilities` 声明 `cargo:rerun-if-changed`，**不监听 `icons/`**。因此只换图标文件时构建脚本不会重跑，即使 `cargo build` 也仍嵌入旧 ICO。`src-tauri/build.rs` 已补 `println!("cargo:rerun-if-changed=icons")`，勿删。
    - 验证方法：用 `win32gui.ExtractIconEx` 从目标 exe 抽图标比对，不要凭文件 mtime 判断（cargo 硬链接会保留旧 mtime）。
    - 运行中的 exe 无法直接覆盖（LNK1104），可先 `mv` 改名再写入新文件；任务栏图标需重启应用才刷新，pinned 快捷方式若仍显示旧图标可执行 `ie4uinit.exe -show` 重建图标缓存。
+   - **小尺寸必须扁平化**：母版 1024 是立体渲染（斜面 + 白晕 + 投影），等比缩到 16–64px 会塌成灰雾；且 Windows Shell 合成任务栏图标时还会再软掉约 1.5px（实测：48px 源帧锐度 42，任务栏实拍仅 16）。因此 `scripts/gen-icons.py` 对 ≤64px 生成「扁平简化版」（保留 H 轮廓与青色横梁位置，去掉渐变/光晕/投影），128px 以上仍用母版立体版。
+   - 图标梯度固定为 10 档 `16/20/24/32/40/48/64/96/128/256`（200% DPI 下任务栏取 48）；ICO 内 ≤128 用 32bpp DIB、256 用 PNG。改母版后重跑 `python scripts/gen-icons.py` 即可全量重生成。
 
 ## 4. 常用命令与验证标准
 - 前端浏览器预览：`npm run dev`（`http://localhost:5173/`）
