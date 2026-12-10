@@ -50,7 +50,7 @@ pub fn run() {
             // Park the credential and identity store paths where libgit2 callbacks
             // can reach them without a Tauri AppHandle.
             if let Ok(path) = git_credentials::credentials_file_path(app.handle()) {
-                git_libgit2::configure_credentials_path(path);
+                git_credentials::configure_credentials_path(path);
             }
             if let Ok(path) = git_credentials::identity_file_path(app.handle()) {
                 git_libgit2::configure_identity_path(path);

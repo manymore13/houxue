@@ -1216,6 +1216,15 @@ pub async fn git_clone(
         }
     }
 
+    // Private HTTPS remotes need the token stored under 设置 → Git: `git clone`
+    // runs non-interactively (GIT_TERMINAL_PROMPT=0), so credentials are embedded
+    // into the clone URL and then scrubbed from `origin` once the clone lands.
+    let credential = crate::git_credentials::resolve_credential_for_url(clean_url);
+    let authed_url = credential.as_ref().and_then(|(username, token)| {
+        crate::git_credentials::with_credentials(clean_url, username, token)
+    });
+    let token = credential.as_ref().map(|(_, token)| token.clone());
+
     let mut cmd = Command::new("git");
     cmd.env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -1230,7 +1239,8 @@ pub async fn git_clone(
         }
     }
 
-    cmd.arg(clean_url).arg(&target_path);
+    cmd.arg(authed_url.as_deref().unwrap_or(clean_url))
+        .arg(&target_path);
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
@@ -1243,11 +1253,31 @@ pub async fn git_clone(
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         let msg = if !stderr.is_empty() { stderr } else { stdout };
-        return Err(if msg.is_empty() {
+        let msg = match token.as_deref() {
+            Some(token) => crate::git_credentials::redact_secret(&msg, token),
+            None => msg,
+        };
+        let mut failure = if msg.is_empty() {
             format!("git clone 失败 (退出码 {:?})", output.status.code())
         } else {
             msg
-        });
+        };
+        if let Some(hint) = crate::git_credentials::missing_credential_hint(clean_url) {
+            failure.push('\n');
+            failure.push_str(&hint);
+        }
+        return Err(failure);
+    }
+
+    // The clone URL carried the token; drop it from origin so `.git/config` (and
+    // any later `git remote -v`) never shows the secret.
+    if authed_url.is_some() {
+        let _ = Command::new("git")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .current_dir(&target_path)
+            .args(["remote", "set-url", "origin", clean_url])
+            .output()
+            .await;
     }
 
     let resolved = fs::canonicalize(&target_path).unwrap_or(target_path);

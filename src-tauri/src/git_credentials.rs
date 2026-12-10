@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 use url::Url;
@@ -196,6 +197,63 @@ pub fn resolve_credential_from_path(path: &Path, url_or_host: &str) -> Option<(S
         .map(|r| (r.username, r.token))
 }
 
+/// Process-wide credential file path.
+///
+/// Both git engines need it from places that have no `AppHandle` (libgit2 C
+/// callbacks, spawned `git` processes), so the path is parked once at startup.
+static CREDENTIALS_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn configure_credentials_path(path: PathBuf) {
+    let _ = CREDENTIALS_PATH.set(path);
+}
+
+/// Resolves username + token for a repo URL, using the path configured above.
+pub fn resolve_credential_for_url(url_or_host: &str) -> Option<(String, String)> {
+    let path = CREDENTIALS_PATH.get()?;
+    resolve_credential_from_path(path, url_or_host)
+}
+
+/// Embeds username / token into an HTTP(S) URL so a non-interactive `git clone`
+/// can authenticate.
+///
+/// Returns `None` for SSH remotes (they use the agent, never a stored token) and
+/// for URLs that cannot be parsed — callers then clone the plain URL.
+pub fn with_credentials(raw_url: &str, username: &str, token: &str) -> Option<String> {
+    if username.is_empty() || token.is_empty() {
+        return None;
+    }
+    let mut parsed = Url::parse(raw_url.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    parsed.set_username(username).ok()?;
+    parsed.set_password(Some(token)).ok()?;
+    Some(parsed.to_string())
+}
+
+/// Strips a secret from CLI output so a failing clone never echoes the token.
+pub fn redact_secret(text: &str, secret: &str) -> String {
+    if secret.is_empty() {
+        return text.to_string();
+    }
+    let encoded: String = url::form_urlencoded::byte_serialize(secret.as_bytes()).collect();
+    let mut out = text.replace(secret, "••••");
+    if encoded != secret {
+        out = out.replace(&encoded, "••••");
+    }
+    out
+}
+
+/// Extra guidance appended to clone failures when no credential is stored for
+/// the host — the most common reason a private repository refuses to clone.
+pub fn missing_credential_hint(url_or_host: &str) -> Option<String> {
+    normalize_host(url_or_host).ok()?;
+    if resolve_credential_for_url(url_or_host).is_some() {
+        return None;
+    }
+    Some("该主机还没有保存访问令牌：打开 设置 → Git → Git Credentials 填入后重试".to_string())
+}
+
 #[tauri::command]
 pub fn list_git_credentials(app: tauri::AppHandle) -> Result<Vec<GitCredentialSummary>, String> {
     let path = credentials_file_path(&app)?;
@@ -384,5 +442,43 @@ mod tests {
         assert_eq!(load_identity_from_path(&path).unwrap(), Some(saved));
 
         let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn embeds_credentials_in_https_urls_only() {
+        assert_eq!(
+            with_credentials("https://gitee.com/user/repo.git", "alice", "tok-123").unwrap(),
+            "https://alice:tok-123@gitee.com/user/repo.git"
+        );
+        // Existing credentials are replaced, not appended to.
+        assert_eq!(
+            with_credentials("https://old:secret@gitee.com/user/repo", "alice", "new").unwrap(),
+            "https://alice:new@gitee.com/user/repo"
+        );
+        // Special characters in the token must not break URL parsing.
+        assert_eq!(
+            with_credentials("https://gitee.com/u/r.git", "alice", "a@b/c:d").unwrap(),
+            "https://alice:a%40b%2Fc%3Ad@gitee.com/u/r.git"
+        );
+        // SSH remotes keep using the agent.
+        assert_eq!(with_credentials("git@gitee.com:u/r.git", "alice", "tok"), None);
+        assert_eq!(with_credentials("not a url", "alice", "tok"), None);
+        assert_eq!(with_credentials("https://gitee.com/u/r.git", "", "tok"), None);
+        assert_eq!(with_credentials("https://gitee.com/u/r.git", "alice", ""), None);
+    }
+
+    #[test]
+    fn redacts_tokens_from_cli_output() {
+        let output = "fatal: unable to access 'https://alice:tok-123@gitee.com/u/r.git/'";
+        let redacted = redact_secret(output, "tok-123");
+        assert!(!redacted.contains("tok-123"));
+        assert!(redacted.contains("alice"));
+        assert!(redacted.contains("gitee.com"));
+
+        // Percent-encoded form is redacted too.
+        let encoded_out = "https://alice:a%40b@gitee.com/u/r.git";
+        assert!(!redact_secret(encoded_out, "a@b").contains("a%40b"));
+
+        assert_eq!(redact_secret("plain text", ""), "plain text");
     }
 }

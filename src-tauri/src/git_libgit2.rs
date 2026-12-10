@@ -1073,16 +1073,12 @@ pub fn diff_content(
 
 use std::sync::OnceLock;
 
-/// Path to `git_credentials.json`, injected once at app setup.
+/// Path to `git_identity.json`, injected once at app setup.
 ///
-/// libgit2 invokes the credential callback from C, where no Tauri `AppHandle`
-/// is reachable, so the resolved path is parked in a process-wide cell.
-static CREDENTIALS_PATH: OnceLock<PathBuf> = OnceLock::new();
+/// libgit2 invokes the signature fallback from C, where no Tauri `AppHandle` is
+/// reachable, so the resolved path is parked in a process-wide cell. Credentials
+/// have the same problem and live in `git_credentials` as the single source.
 static IDENTITY_PATH: OnceLock<PathBuf> = OnceLock::new();
-
-pub fn configure_credentials_path(path: PathBuf) {
-    let _ = CREDENTIALS_PATH.set(path);
-}
 
 pub fn configure_identity_path(path: PathBuf) {
     let _ = IDENTITY_PATH.set(path);
@@ -1116,12 +1112,8 @@ fn resolve_signature(repo: &Repository) -> Result<git2::Signature<'static>, Stri
 fn credential_callbacks() -> git2::RemoteCallbacks<'static> {
     let mut callbacks = git2::RemoteCallbacks::new();
     callbacks.credentials(|url, username_from_url, allowed| {
-        if let Some(path) = CREDENTIALS_PATH.get() {
-            if let Some((username, token)) =
-                crate::git_credentials::resolve_credential_from_path(path, url)
-            {
-                return git2::Cred::userpass_plaintext(&username, &token);
-            }
+        if let Some((username, token)) = crate::git_credentials::resolve_credential_for_url(url) {
+            return git2::Cred::userpass_plaintext(&username, &token);
         }
         if allowed.contains(git2::CredentialType::SSH_KEY) {
             if let Some(username) = username_from_url {
@@ -1191,9 +1183,14 @@ pub fn clone(url: &str, target_dir: &str, branch: Option<&str>) -> Result<String
         builder.branch(name);
     }
 
-    builder
-        .clone(clean_url, &target)
-        .map_err(|e| format!("git clone 失败: {e} [{}]", tls_diagnostics()))?;
+    builder.clone(clean_url, &target).map_err(|e| {
+        let mut msg = format!("git clone 失败: {e} [{}]", tls_diagnostics());
+        if let Some(hint) = crate::git_credentials::missing_credential_hint(clean_url) {
+            msg.push('\n');
+            msg.push_str(&hint);
+        }
+        msg
+    })?;
 
     let resolved = std::fs::canonicalize(&target).unwrap_or(target);
     Ok(normalize_path(resolved))
