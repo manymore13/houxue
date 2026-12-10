@@ -34,7 +34,7 @@ impl WatcherState {
         on_event: F,
     ) -> Result<(), String>
     where
-        F: Fn(Vec<String>, bool) + Send + 'static,
+        F: Fn(Vec<String>, bool, bool) + Send + 'static,
     {
         let root_path = PathBuf::from(root);
         if !root_path.is_dir() {
@@ -44,7 +44,19 @@ impl WatcherState {
         let mut debouncer = new_debouncer(
             Duration::from_millis(300),
             move |res: Result<Vec<notify_debouncer_mini::DebouncedEvent>, notify::Error>| {
-                if let Ok(events) = res {
+                // A backend error (on Windows usually a ReadDirectoryChangesW
+                // buffer overflow after a burst of writes) means events were
+                // dropped and the watcher may be permanently deaf. Ask the UI for
+                // a full refresh instead of silently going stale.
+                let Ok(events) = res else {
+                    eprintln!(
+                        "houxue watcher: backend error, requesting rescan: {:?}",
+                        res.err()
+                    );
+                    on_event(Vec::new(), false, true);
+                    return;
+                };
+                {
                     let mut changed_paths = Vec::new();
                     let mut seen = HashSet::new();
                     let mut git_dirty = false;
@@ -74,7 +86,7 @@ impl WatcherState {
                     }
 
                     if !changed_paths.is_empty() || git_dirty {
-                        on_event(changed_paths, git_dirty);
+                        on_event(changed_paths, git_dirty, false);
                     }
                 }
             },
@@ -97,6 +109,8 @@ impl WatcherState {
 #[derive(Clone, Serialize)]
 struct FsChangedPayload {
     paths: Vec<String>,
+    /// Set when the watcher itself failed and the UI must rebuild its view.
+    rescan: bool,
 }
 
 pub(crate) fn should_ignore_path(path: &Path) -> bool {
@@ -148,14 +162,24 @@ pub fn watch_workspace(
     guard: tauri::State<'_, SelfWriteGuard>,
 ) -> Result<(), String> {
     let app_handle = app.clone();
-    state.watch_with_callback(&root, guard.inner().clone(), move |changed_paths, git_dirty| {
-        if !changed_paths.is_empty() {
-            let _ = app_handle.emit("fs:changed", FsChangedPayload { paths: changed_paths });
-        }
-        if git_dirty {
-            let _ = app_handle.emit("git:dirty", ());
-        }
-    })
+    state.watch_with_callback(
+        &root,
+        guard.inner().clone(),
+        move |changed_paths, git_dirty, rescan| {
+            if !changed_paths.is_empty() || rescan {
+                let _ = app_handle.emit(
+                    "fs:changed",
+                    FsChangedPayload {
+                        paths: changed_paths,
+                        rescan,
+                    },
+                );
+            }
+            if git_dirty {
+                let _ = app_handle.emit("git:dirty", ());
+            }
+        },
+    )
 }
 
 #[tauri::command]
@@ -203,5 +227,73 @@ mod tests {
         {
             assert_eq!(classify_git_internal_path(Path::new(r"D:\repo\.git\HEAD")), Some(true));
         }
+    }
+
+    /// Creating a file or a folder must produce a change event — the tree only
+    /// reflects what the watcher reports, so creation (not just modification)
+    /// is the case that matters for the Project view.
+    #[test]
+    fn reports_newly_created_files_and_folders() {
+        let root = std::env::temp_dir().join(format!(
+            "houxue-watch-create-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs_create_dir(&root);
+
+        let watcher = WatcherState::default();
+        let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = std::sync::Arc::clone(&seen);
+        watcher
+            .watch_with_callback(
+                root.to_string_lossy().as_ref(),
+                SelfWriteGuard::default(),
+                move |paths, _git_dirty, _rescan| {
+                    if let Ok(mut lock) = sink.lock() {
+                        lock.extend(paths);
+                    }
+                },
+            )
+            .expect("watcher should start");
+
+        std::thread::sleep(Duration::from_millis(600));
+
+        let new_dir = root.join("新目录");
+        std::fs::create_dir(&new_dir).unwrap();
+        let nested = new_dir.join("笔记.md");
+        std::fs::write(&nested, "hello").unwrap();
+        let top_file = root.join("root-new.md");
+        std::fs::write(&top_file, "top").unwrap();
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(6);
+        let mut collected = Vec::new();
+        while std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+            let snapshot = seen.lock().map(|l| l.clone()).unwrap_or_default();
+            if snapshot.iter().any(|p| p.ends_with("新目录"))
+                && snapshot.iter().any(|p| p.ends_with("笔记.md"))
+                && snapshot.iter().any(|p| p.ends_with("root-new.md"))
+            {
+                collected = snapshot;
+                break;
+            }
+            collected = snapshot;
+        }
+
+        watcher.stop();
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert!(
+            collected.iter().any(|p| p.ends_with("新目录")),
+            "missing event for the new folder, got: {collected:?}"
+        );
+        assert!(
+            collected.iter().any(|p| p.ends_with("root-new.md")),
+            "missing event for the new file at the workspace root, got: {collected:?}"
+        );
+    }
+
+    fn fs_create_dir(path: &Path) {
+        std::fs::create_dir_all(path).unwrap();
     }
 }

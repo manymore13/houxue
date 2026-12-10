@@ -217,6 +217,45 @@ pub fn read_dir(path: String, root: String) -> Result<Vec<FileNode>, String> {
     Ok(nodes)
 }
 
+/// Structural fingerprint of a directory.
+///
+/// Adding, removing or renaming an entry bumps the directory mtime, while
+/// editing a file's contents does not. That makes this a cheap way for the UI to
+/// notice "the tree changed" without a full `read_dir` of every expanded folder —
+/// the same trick a VFS uses to invalidate stale directory caches.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DirSignature {
+    pub path: String,
+    pub modified_ms: u64,
+    pub exists: bool,
+}
+
+fn dir_signature_of(path: &str) -> DirSignature {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => DirSignature {
+            path: path.to_string(),
+            modified_ms: meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0),
+            exists: true,
+        },
+        _ => DirSignature {
+            path: path.to_string(),
+            modified_ms: 0,
+            exists: false,
+        },
+    }
+}
+
+#[tauri::command]
+pub fn dir_signatures(paths: Vec<String>) -> Vec<DirSignature> {
+    paths.iter().map(|p| dir_signature_of(p)).collect()
+}
+
 pub fn read_file_sync(path: String) -> Result<FileContentPayload, String> {
     let file_path = PathBuf::from(&path);
     let meta = fs::metadata(&file_path).map_err(|e| format!("读取文件信息失败: {e}"))?;
@@ -655,5 +694,38 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The poll fallback leans on this: structural changes must move the
+    /// signature, plain content edits must not (those come from the watcher).
+    #[test]
+    fn dir_signature_tracks_structure_not_content() {
+        let dir = make_temp_dir("dir-sig");
+        let dir_str = dir.to_string_lossy().to_string();
+
+        let before = dir_signature_of(&dir_str);
+        assert!(before.exists);
+        assert!(before.modified_ms > 0);
+
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        fs::write(dir.join("note.md"), "one").unwrap();
+        let after_add = dir_signature_of(&dir_str);
+        assert_ne!(
+            before.modified_ms, after_add.modified_ms,
+            "adding an entry must change the directory signature"
+        );
+
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        fs::write(dir.join("note.md"), "two").unwrap();
+        let after_edit = dir_signature_of(&dir_str);
+        assert_eq!(
+            after_add.modified_ms, after_edit.modified_ms,
+            "rewriting a file must not change the directory signature"
+        );
+
+        fs::remove_dir_all(&dir).unwrap();
+        let gone = dir_signature_of(&dir_str);
+        assert!(!gone.exists);
+        assert_eq!(gone.modified_ms, 0);
     }
 }

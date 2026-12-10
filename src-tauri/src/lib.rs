@@ -81,6 +81,7 @@ pub fn run() {
         .manage(Arc::new(SearchCancelState::default()))
         .invoke_handler(tauri::generate_handler![
             fs::read_dir,
+            fs::dir_signatures,
             fs::read_file,
             fs::write_file,
             fs::save_pasted_image,

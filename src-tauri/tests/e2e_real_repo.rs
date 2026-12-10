@@ -889,9 +889,10 @@ fn e2e_5_watcher_debounce_and_session_persistence() {
     let events_cb = events.clone();
 
     watcher
-        .watch_with_callback(&root_str, guard.clone(), move |paths, git_dirty| {
+        .watch_with_callback(&root_str, guard.clone(), move |paths, git_dirty, rescan| {
             if let Ok(mut list) = events_cb.lock() {
                 list.push((paths, git_dirty));
+                let _ = rescan;
             }
         })
         .expect("failed to start watcher");
