@@ -22,6 +22,8 @@ import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
+import { joinPath } from "../../utils/pathUtils";
+import { usePlatform } from "../../hooks/usePlatform";
 import {
   IdeaRefreshIcon,
   IdeaGitCommitIcon,
@@ -35,7 +37,7 @@ function entryKey(entry: GitFileEntry): string {
 
 function toFullPath(rootPath: string | null, relPath: string): string {
   if (!rootPath) return relPath;
-  return `${rootPath.replace(/[\\/]+$/, "")}\\${relPath.replace(/\//g, "\\")}`;
+  return joinPath(rootPath, relPath);
 }
 
 function uniquePaths(entries: GitFileEntry[]): string[] {
@@ -69,6 +71,7 @@ function extractExtension(fileName: string): string | null {
 }
 
 export function LocalChangesView() {
+  const { isMobile } = usePlatform();
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const staged = useGitStore((s) => s.staged);
   const unstaged = useGitStore((s) => s.unstaged);
@@ -320,7 +323,9 @@ export function LocalChangesView() {
         .getState()
         .pushToast(
           "success",
-          `Moved ${deleted} ${deleted === 1 ? "file" : "files"} to Recycle Bin`,
+          isMobile
+            ? `Deleted ${deleted} ${deleted === 1 ? "file" : "files"}`
+            : `Moved ${deleted} ${deleted === 1 ? "file" : "files"} to Recycle Bin`,
         );
     }
   };
@@ -717,13 +722,14 @@ export function LocalChangesView() {
     }
   };
 
-  const startResize = (e: React.MouseEvent) => {
+  const startResize = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     setDraggingSplit(true);
     document.body.classList.add("houxue-resizing-col");
     const startX = e.clientX;
     const startW = leftWidth;
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       const totalWidth = containerRef.current?.clientWidth || window.innerWidth;
       const maxW = Math.max(260, totalWidth - 220);
       setLeftWidth(Math.round(Math.min(maxW, Math.max(180, startW + (ev.clientX - startX)))));
@@ -731,12 +737,14 @@ export function LocalChangesView() {
     const onUp = () => {
       setDraggingSplit(false);
       document.body.classList.remove("houxue-resizing-col");
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("blur", onUp);
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     window.addEventListener("blur", onUp);
   };
 
@@ -825,7 +833,7 @@ export function LocalChangesView() {
         </span>
         {entry.dir && (
           <span className="text-[11px] text-[#787878] truncate flex-1">
-            {entry.dir.replace(/\//g, "\\")}
+            {entry.dir}
           </span>
         )}
         {!entry.dir && <span className="flex-1" />}
@@ -1128,7 +1136,7 @@ export function LocalChangesView() {
 
       {/* 拖拽条 */}
       <div
-        onMouseDown={startResize}
+        onPointerDown={startResize}
         onDoubleClick={() => setLeftWidth(340)}
         className={`houxue-splitter-v ${draggingSplit ? "dragging" : ""}`}
         title="Drag to resize, double-click to reset"
@@ -1204,14 +1212,16 @@ export function LocalChangesView() {
             <div className="p-4 bg-white">
               {confirmDelete.length === 1 ? (
                 <p className="text-[#1D1D1D] mb-4 break-all">
-                  Move <span className="font-semibold">{confirmDelete[0].path}</span> to Recycle
-                  Bin?
+                  {isMobile ? "Delete" : "Move"}{" "}
+                  <span className="font-semibold">{confirmDelete[0].path}</span>{" "}
+                  {isMobile ? "permanently?" : "to Recycle Bin?"}
                 </p>
               ) : (
                 <div className="mb-4">
                   <p className="text-[#1D1D1D] mb-2">
-                    Move <span className="font-semibold">{confirmDelete.length} files</span> to
-                    Recycle Bin?
+                    {isMobile ? "Delete" : "Move"}{" "}
+                    <span className="font-semibold">{confirmDelete.length} files</span>{" "}
+                    {isMobile ? "permanently?" : "to Recycle Bin?"}
                   </p>
                   <div className="max-h-36 overflow-y-auto border border-[#D1D1D1] bg-[#F7F7F7] px-2 py-1 text-[11px] font-mono text-[#333333] space-y-0.5">
                     {uniquePaths(confirmDelete).map((p) => (

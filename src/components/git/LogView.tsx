@@ -25,6 +25,7 @@ import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
+import { joinPath } from "../../utils/pathUtils";
 import { IdeaFolderIcon, IdeaRefreshIcon, IdeaSearchIcon } from "../icons/IdeaIcons";
 import { DiffViewer } from "./DiffViewer";
 import { LogBranchTree } from "./LogBranchTree";
@@ -181,7 +182,7 @@ function buildChangedFileTree(files: CommitFileEntry[]): ChangedFileTreeNode[] {
     let label = cur.name;
     while (cur.files.length === 0 && cur.dirs.size === 1) {
       const onlyChild = Array.from(cur.dirs.values())[0];
-      label = `${label}\\${onlyChild.name}`;
+      label = `${label}/${onlyChild.name}`;
       cur = onlyChild;
     }
     const dirChildren = Array.from(cur.dirs.values())
@@ -301,14 +302,15 @@ export function LogView() {
 
   const fileTree = useMemo(() => buildChangedFileTree(commitFiles), [commitFiles]);
 
-  const startResizeCol = (pane: "branch" | "right" | "author") => (e: React.MouseEvent) => {
+  const startResizeCol = (pane: "branch" | "right" | "author") => (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     setDraggingPane(pane);
     document.body.classList.add("houxue-resizing-col");
     const startX = e.clientX;
     const startLayout = { ...layout };
 
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
       const totalWidth = containerRef.current?.clientWidth || window.innerWidth;
 
@@ -334,24 +336,27 @@ export function LogView() {
     const onUp = () => {
       setDraggingPane(null);
       document.body.classList.remove("houxue-resizing-col");
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("blur", onUp);
     };
 
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     window.addEventListener("blur", onUp);
   };
 
-  const startResizeDetails = (e: React.MouseEvent) => {
+  const startResizeDetails = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     setDraggingPane("details");
     document.body.classList.add("houxue-resizing-row");
     const startY = e.clientY;
     const startHeight = layout.detailsHeight;
 
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       const dy = ev.clientY - startY;
       const rightHeight = rightPaneRef.current?.clientHeight || 360;
       const maxH = Math.max(96, rightHeight - 90);
@@ -363,13 +368,15 @@ export function LogView() {
     const onUp = () => {
       setDraggingPane(null);
       document.body.classList.remove("houxue-resizing-row");
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("blur", onUp);
     };
 
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     window.addEventListener("blur", onUp);
   };
 
@@ -427,9 +434,7 @@ export function LogView() {
 
       const f = node.file!;
       const active = selectedCommitFile?.path === f.path;
-      const fullPath = rootPath
-        ? `${rootPath.replace(/[\\/]+$/, "")}\\${f.path.replace(/\//g, "\\")}`
-        : f.path;
+      const fullPath = rootPath ? joinPath(rootPath, f.path) : f.path;
       return (
         <div
           key={node.key}
@@ -515,7 +520,7 @@ export function LogView() {
         <>
           <LogBranchTree width={layout.branchWidth} />
           <div
-            onMouseDown={startResizeCol("branch")}
+            onPointerDown={startResizeCol("branch")}
             onDoubleClick={() => setLayout((p) => ({ ...p, branchWidth: DEFAULT_BRANCH_WIDTH }))}
             className={`houxue-splitter-v ${draggingPane === "branch" ? "dragging" : ""}`}
             title="Drag to resize branch panel, double-click to reset"
@@ -790,7 +795,7 @@ export function LogView() {
                     title={c.email ? `${c.author} <${c.email}>` : c.author}
                   >
                     <span
-                      onMouseDown={(e) => {
+                      onPointerDown={(e) => {
                         e.stopPropagation();
                         startResizeCol("author")(e);
                       }}
@@ -830,7 +835,7 @@ export function LogView() {
 
       {/* 垂直拖拽条：Commit 表格 <-> 右侧上下双窗口 */}
       <div
-        onMouseDown={startResizeCol("right")}
+        onPointerDown={startResizeCol("right")}
         onDoubleClick={() => setLayout((p) => ({ ...p, rightWidth: DEFAULT_RIGHT_WIDTH }))}
         className={`houxue-splitter-v ${draggingPane === "right" ? "dragging" : ""}`}
         title="Drag to resize commit details panel, double-click to reset"
@@ -925,9 +930,7 @@ export function LogView() {
             ) : (
               commitFiles.map((f) => {
                 const active = selectedCommitFile?.path === f.path;
-                const fullPath = rootPath
-                  ? `${rootPath.replace(/[\\/]+$/, "")}\\${f.path.replace(/\//g, "\\")}`
-                  : f.path;
+                const fullPath = rootPath ? joinPath(rootPath, f.path) : f.path;
                 return (
                   <div
                     key={f.path}
@@ -1006,7 +1009,7 @@ export function LogView() {
 
         {/* 水平拖拽条：变更文件树 <-> 提交详情 */}
         <div
-          onMouseDown={startResizeDetails}
+          onPointerDown={startResizeDetails}
           onDoubleClick={() => setLayout((p) => ({ ...p, detailsHeight: DEFAULT_DETAILS_HEIGHT }))}
           className={`houxue-splitter-h ${draggingPane === "details" ? "dragging" : ""}`}
           title="Drag to resize commit details, double-click to reset"

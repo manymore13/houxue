@@ -21,6 +21,7 @@ import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuS
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
+import { usePlatform } from "../../hooks/usePlatform";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import {
   FileTypeIcon,
@@ -105,6 +106,7 @@ export function ProjectTree() {
 
   const setLeftOpen = useUiStore((s) => s.setLeftOpen);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
+  const { isMobile } = usePlatform();
 
   const staged = useGitStore((s) => s.staged);
   const unstaged = useGitStore((s) => s.unstaged);
@@ -338,11 +340,17 @@ export function ProjectTree() {
           },
         ],
       },
-      {
-        label: "Open In Explorer",
-        icon: <FolderOpen size={13} strokeWidth={1.6} />,
-        onClick: () => void backend.revealInExplorer(fullPath),
-      },
+      // `reveal_in_explorer` is a silent no-op outside Windows, so the item
+      // would look enabled on a tablet and do nothing when tapped.
+      ...(isMobile
+        ? []
+        : [
+            {
+              label: "Open In Explorer",
+              icon: <FolderOpen size={13} strokeWidth={1.6} />,
+              onClick: () => void backend.revealInExplorer(fullPath),
+            },
+          ]),
       {
         label: "Reload from Disk",
         icon: <RefreshCw size={13} strokeWidth={1.6} />,
@@ -393,7 +401,9 @@ export function ProjectTree() {
       const parent = target.path.replace(/[\\/][^\\/]+$/, "");
       await refreshDir(parent);
       await useGitStore.getState().refreshStatus(rootPath);
-      setStatusMessage(`Moved to Recycle Bin: ${target.name}`);
+      setStatusMessage(
+        isMobile ? `Deleted: ${target.name}` : `Moved to Recycle Bin: ${target.name}`,
+      );
     } catch (err) {
       setStatusMessage(`Delete failed: ${String(err)}`);
     }
@@ -662,6 +672,13 @@ export function ProjectTree() {
             <button
               type="button"
               onClick={async () => {
+                // The Android system picker hands back a content:// URI that no
+                // workspace fs command can address, so mobile opens the in-app
+                // workspace browser instead (same entry as File -> Open...).
+                if (isMobile) {
+                  useUiStore.getState().setWorkspacePickerOpen(true);
+                  return;
+                }
                 const chosen = await backend.pickFolder();
                 if (chosen) {
                   await useWorkspaceStore.getState().openWorkspace(chosen);
@@ -669,7 +686,7 @@ export function ProjectTree() {
               }}
               className="px-3 py-1 idea-btn-primary text-[12px]"
             >
-              Open Folder...
+              {isMobile ? "Open Workspace..." : "Open Folder..."}
             </button>
           </div>
         ) : (
@@ -846,7 +863,8 @@ export function ProjectTree() {
             </div>
             <div className="p-4 bg-white">
               <p className="text-[#1D1D1D] mb-4 break-all">
-                Delete <span className="font-semibold">{deleteConfirm.name}</span> to Recycle Bin?
+                Delete <span className="font-semibold">{deleteConfirm.name}</span>{" "}
+                {isMobile ? "permanently?" : "to Recycle Bin?"}
               </p>
               <div className="flex justify-end gap-2">
                 <button

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Keyboard } from "lucide-react";
 
 const STORAGE_KEY = "houxue.touchKeyBar.collapsed";
@@ -31,17 +31,15 @@ function isEditableElement(el: Element | null): el is HTMLElement {
   );
 }
 
-function sendControlKey(key: string): void {
-  const el = document.activeElement;
-  if (!isEditableElement(el)) return;
+function sendControlKey(el: HTMLElement, key: string): void {
+  el.focus({ preventScroll: true });
   el.dispatchEvent(
     new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
   );
 }
 
-function insertSnippet(text: string): void {
-  const el = document.activeElement;
-  if (!isEditableElement(el)) return;
+function insertSnippet(el: HTMLElement, text: string): void {
+  el.focus({ preventScroll: true });
 
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     const start = el.selectionStart ?? el.value.length;
@@ -76,7 +74,41 @@ const KEY_BUTTON_CLASS =
  * Sends real keyboard events to the focused editor instead of synthesising
  * text, so CodeMirror's own keymap (Tab indent, Escape, arrow motion) applies.
  */
-export function TouchKeyBar() {
+export function TouchKeyBar({
+  onInsertText,
+  onControlKey,
+}: {
+  onInsertText?: (text: string) => void;
+  onControlKey?: (key: string) => void;
+}) {
+  const lastEditableRef = useRef<HTMLElement | null>(null);
+
+  // Tapping a <button> moves focus onto it, which used to leave
+  // document.activeElement pointing at the button — the key press was then
+  // dropped by the isEditableElement guard. Remember the editor instead.
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      if (isEditableElement(event.target as Element)) {
+        lastEditableRef.current = event.target as HTMLElement;
+      }
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, []);
+
+  const keyTarget = (): HTMLElement | null => {
+    const active = document.activeElement;
+    if (isEditableElement(active)) return active;
+    const remembered = lastEditableRef.current;
+    if (remembered && document.contains(remembered)) return remembered;
+    return null;
+  };
+
+  // Keep the editor focused (and the soft keyboard open) while tapping keys.
+  const holdFocus = (event: React.PointerEvent | React.MouseEvent) => {
+    event.preventDefault();
+  };
+
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return window.localStorage.getItem(STORAGE_KEY) === "1";
@@ -120,7 +152,19 @@ export function TouchKeyBar() {
         <button
           key={item.key}
           type="button"
-          onClick={() => sendControlKey(item.key)}
+          onClick={() => {
+            const el = keyTarget();
+            if (!el) return;
+            // Synthetic KeyboardEvents are not honoured by every WebView input
+            // path, so control keys go straight to CodeMirror's commands.
+            if (onControlKey && el.isContentEditable) {
+              onControlKey(item.key);
+              return;
+            }
+            sendControlKey(el, item.key);
+          }}
+          onPointerDown={holdFocus}
+          onMouseDown={holdFocus}
           className={KEY_BUTTON_CLASS}
           title={item.key}
         >
@@ -134,7 +178,19 @@ export function TouchKeyBar() {
         <button
           key={item.label}
           type="button"
-          onClick={() => insertSnippet(item.text)}
+          onClick={() => {
+            const el = keyTarget();
+            if (!el) return;
+            // execCommand("insertText") is a no-op in the Android WebView, so
+            // snippets go through CodeMirror's own transaction instead.
+            if (onInsertText && el.isContentEditable) {
+              onInsertText(item.text);
+              return;
+            }
+            insertSnippet(el, item.text);
+          }}
+          onPointerDown={holdFocus}
+          onMouseDown={holdFocus}
           className={`${KEY_BUTTON_CLASS} font-mono`}
           title={`Insert ${item.text}`}
         >

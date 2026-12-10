@@ -1,6 +1,14 @@
 import { useRef, useState } from "react";
 import { EditorView } from "@codemirror/view";
 import {
+  cursorCharLeft,
+  cursorCharRight,
+  cursorLineDown,
+  cursorLineUp,
+  indentMore,
+  insertNewlineAndIndent,
+} from "@codemirror/commands";
+import {
   FolderOpen,
   FolderPlus,
   Search,
@@ -91,11 +99,12 @@ export function EditorWorkspace() {
     });
   };
 
-  const startSplitDrag = (e: React.MouseEvent) => {
+  const startSplitDrag = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     setDraggingSplit(true);
     document.body.classList.add("houxue-resizing-col");
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
       if (!splitBoxRef.current) return;
       const rect = splitBoxRef.current.getBoundingClientRect();
       const ratio = (ev.clientX - rect.left) / Math.max(1, rect.width);
@@ -104,12 +113,14 @@ export function EditorWorkspace() {
     const onUp = () => {
       setDraggingSplit(false);
       document.body.classList.remove("houxue-resizing-col");
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
       window.removeEventListener("blur", onUp);
     };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     window.addEventListener("blur", onUp);
   };
 
@@ -444,7 +455,7 @@ export function EditorWorkspace() {
 
             {showEditor && showPreview && (
               <div
-                onMouseDown={startSplitDrag}
+                onPointerDown={startSplitDrag}
                 onDoubleClick={() => setSplitRatio(0.5)}
                 title="Drag to resize split, double-click to reset 50/50"
                 className={`houxue-splitter-v ${draggingSplit ? "dragging" : ""}`}
@@ -478,7 +489,44 @@ export function EditorWorkspace() {
       </div>
 
       {platform.isMobile && activeTab && showEditor && !activeTab.isVirtual && !activeTab.isBinary && (
-        <TouchKeyBar />
+        <TouchKeyBar
+          onInsertText={(text) => {
+            const view = cmViewRef.current;
+            if (!view) return;
+            view.focus();
+            view.dispatch(view.state.replaceSelection(text));
+          }}
+          onControlKey={(key) => {
+            const view = cmViewRef.current;
+            if (!view) return;
+            view.focus();
+            switch (key) {
+              case "Tab":
+                indentMore(view);
+                break;
+              case "Enter":
+                insertNewlineAndIndent(view);
+                break;
+              case "ArrowLeft":
+                cursorCharLeft(view);
+                break;
+              case "ArrowRight":
+                cursorCharRight(view);
+                break;
+              case "ArrowUp":
+                cursorLineUp(view);
+                break;
+              case "ArrowDown":
+                cursorLineDown(view);
+                break;
+              case "Escape":
+                view.contentDOM.blur();
+                break;
+              default:
+                break;
+            }
+          }}
+        />
       )}
     </section>
   );

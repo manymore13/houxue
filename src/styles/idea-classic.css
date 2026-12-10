@@ -127,6 +127,9 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
 .houxue-splitter-v {
   width: 5px;
   cursor: col-resize;
+  /* Without this the WebView claims the gesture as a scroll and fires
+     pointercancel mid-drag, so resizing with a finger silently fails. */
+  touch-action: none;
   background-color: transparent;
   position: relative;
   flex-shrink: 0;
@@ -157,6 +160,7 @@ body.window-blurred .idea-tree:focus-within .idea-tree-row.selected span {
 
 .houxue-splitter-h {
   height: 5px;
+  touch-action: none;
   cursor: row-resize;
   background-color: transparent;
   position: relative;

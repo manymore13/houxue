@@ -730,6 +730,9 @@ export function TitleMenuBar() {
       {
         label: "Open Terminal...",
         shortcut: "Alt+F12",
+        // Mobile has no PTY; App.tsx bounces a "terminal" tab back to Git, which
+        // made this entry look tappable and do nothing.
+        disabled: !platform.supportsLocalPty,
         onClick: () => toggleBottomTab("terminal"),
       },
     ],

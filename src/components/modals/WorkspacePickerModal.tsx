@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { FolderOpen, FolderPlus, X } from "lucide-react";
 import { backend } from "../../services/backend";
 import { usePlatform } from "../../hooks/usePlatform";
+import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { isSamePath } from "../../utils/pathUtils";
 import type { FileNode } from "../../types/models";
 
 /**
@@ -27,6 +29,7 @@ export function WorkspacePickerModal() {
   const [error, setError] = useState<string | null>(null);
 
   const baseDir = platform.managedWorkspacesDir ?? "";
+  const currentPath = entries.find((n) => rootPath && isSamePath(n.path, rootPath))?.path ?? null;
 
   useEffect(() => {
     if (!open) return;
@@ -70,11 +73,16 @@ export function WorkspacePickerModal() {
   if (!open) return null;
 
   const handlePick = async (node: FileNode) => {
-    if (node.path === rootPath) {
+    if (rootPath && isSamePath(node.path, rootPath)) {
       setOpen(false);
       return;
     }
     try {
+      // Mirror the desktop File -> Open... path: flush dirty buffers before the
+      // root changes, otherwise a tab from the old workspace stays editable
+      // while writes resolve against the new workspace root.
+      await useEditorStore.getState().saveAllDirty();
+      useEditorStore.getState().clearTabs();
       setOpen(false);
       await openWorkspace(node.path);
       useUiStore.getState().setStatusMessage(`Opened workspace ${node.name}`);
@@ -127,12 +135,12 @@ export function WorkspacePickerModal() {
                 type="button"
                 onClick={() => void handlePick(node)}
                 className={`w-full text-left px-3 py-2 flex items-center gap-2 border-b border-[#F0F0F0] hover:bg-[#EAF3FB] ${
-                  node.path === rootPath ? "bg-[#DCEBFA]" : ""
+                  currentPath === node.path ? "bg-[#DCEBFA]" : ""
                 }`}
               >
                 <FolderOpen size={13} strokeWidth={1.6} className="text-[#6E6E6E]" />
                 <span className="font-mono truncate">{node.name}</span>
-                {node.path === rootPath && (
+                {currentPath === node.path && (
                   <span className="ml-auto text-[10px] text-[#2675BF]">current</span>
                 )}
               </button>
