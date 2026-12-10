@@ -551,6 +551,11 @@ export const mockBackend: BackendAdapter = {
     window.open(url, "_blank", "noopener,noreferrer");
   },
 
+  async readClipboardText() {
+    const text = await navigator.clipboard?.readText();
+    return typeof text === "string" ? text : "";
+  },
+
   resolveAssetUrl(docPath, relSrc) {
     if (/^(https?:|data:)/i.test(relSrc)) return relSrc;
     const resolved = resolveDocRelative(docPath, relSrc);

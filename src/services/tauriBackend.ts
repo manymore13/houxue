@@ -106,6 +106,10 @@ export const tauriBackend: BackendAdapter = {
     await invoke("open_external_url", { url });
   },
 
+  async readClipboardText() {
+    return invoke<string>("read_clipboard_text");
+  },
+
   resolveAssetUrl(docPath, relSrc) {
     if (/^(https?:|data:|asset:|https?:\/\/asset\.localhost)/i.test(relSrc)) {
       return relSrc;

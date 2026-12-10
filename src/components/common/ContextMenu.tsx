@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronRight, Clipboard, Copy, Scissors, TextSelect } from "lucide-react";
+import { backend } from "../../services/backend";
+import { useUiStore } from "../../stores/uiStore";
 import {
   closeContextMenu,
   openContextMenu,
@@ -56,6 +58,28 @@ function replaceInputSelection(el: HTMLInputElement | HTMLTextAreaElement, text:
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+/**
+ * Reads the clipboard, preferring the native Rust command.
+ * `navigator.clipboard.readText()` is rejected by WebView2 without a permission
+ * prompt it never shows, which silently broke the Paste menu item.
+ */
+async function readClipboardText(): Promise<string> {
+  try {
+    const nativeText = await backend.readClipboardText();
+    if (nativeText.length > 0) return nativeText;
+  } catch {
+    // fall through to the webview clipboard (works in browsers / other platforms)
+  }
+  const text = await navigator.clipboard?.readText();
+  if (typeof text !== "string") throw new Error("无法访问系统剪贴板");
+  return text;
+}
+
+async function writeClipboardText(text: string): Promise<void> {
+  if (!navigator.clipboard) throw new Error("无法访问系统剪贴板");
+  await navigator.clipboard.writeText(text);
+}
+
 function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): ContextMenuItem[] {
   const start = el.selectionStart ?? 0;
   const end = el.selectionEnd ?? 0;
@@ -71,10 +95,10 @@ function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): Cont
       disabled: isReadOnly || !hasSelection,
       onClick: async () => {
         try {
-          await navigator.clipboard?.writeText(selectedText);
+          await writeClipboardText(selectedText);
           replaceInputSelection(el, "");
-        } catch {
-          // ignore clipboard errors
+        } catch (err) {
+          useUiStore.getState().pushToast("error", `剪切失败：${String(err)}`);
         }
       },
     },
@@ -85,9 +109,9 @@ function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): Cont
       disabled: !hasSelection,
       onClick: async () => {
         try {
-          await navigator.clipboard?.writeText(selectedText);
-        } catch {
-          // ignore
+          await writeClipboardText(selectedText);
+        } catch (err) {
+          useUiStore.getState().pushToast("error", `复制失败：${String(err)}`);
         }
       },
     },
@@ -98,12 +122,11 @@ function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): Cont
       disabled: isReadOnly,
       onClick: async () => {
         try {
-          const text = await navigator.clipboard?.readText();
-          if (typeof text === "string") {
-            replaceInputSelection(el, text);
-          }
-        } catch {
-          // ignore
+          const text = await readClipboardText();
+          replaceInputSelection(el, text);
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          useUiStore.getState().pushToast("error", `粘贴失败：${reason}（也可以直接按 Ctrl+V）`);
         }
       },
     },
@@ -364,9 +387,9 @@ export function ContextMenuHost() {
             icon: <Copy size={13} strokeWidth={1.6} />,
             onClick: async () => {
               try {
-                await navigator.clipboard?.writeText(selection);
-              } catch {
-                // ignore
+                await writeClipboardText(selection);
+              } catch (err) {
+                useUiStore.getState().pushToast("error", `复制失败：${String(err)}`);
               }
             },
           },
@@ -379,6 +402,35 @@ export function ContextMenuHost() {
 
     window.addEventListener("contextmenu", onGlobalContextMenu);
     return () => window.removeEventListener("contextmenu", onGlobalContextMenu);
+  }, []);
+
+  // Ctrl+V fallback: if the native paste produced no change (WebView2 ignores the
+  // keybinding in some focuses), insert the clipboard text ourselves.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key.toLowerCase() !== "v") return;
+      const target = e.target;
+      if (!isTextInputElement(target)) return;
+      if (target.readOnly || target.disabled) return;
+
+      const before = target.value;
+      window.setTimeout(() => {
+        if (target.value !== before) return; // native paste already handled it
+        void readClipboardText()
+          .then((text) => {
+            if (text.length === 0 || target.value !== before) return;
+            replaceInputSelection(target, text);
+          })
+          .catch(() => {
+            // Nothing to paste or clipboard locked; stay silent to avoid noise
+            // on every Ctrl+V the platform already handled.
+          });
+      }, 0);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   // Dismiss open context menu on outside click, blur, resize, or escape

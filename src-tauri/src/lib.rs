@@ -1,3 +1,4 @@
+pub mod clipboard;
 pub mod fs;
 pub mod git;
 pub mod git_credentials;
@@ -131,6 +132,7 @@ pub fn run() {
             git_credentials::delete_git_credential,
             git_credentials::get_git_identity,
             git_credentials::save_git_identity,
+            clipboard::read_clipboard_text,
             pty::pty_spawn,
             pty::pty_write,
             pty::pty_resize,

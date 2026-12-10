@@ -44,6 +44,8 @@ export interface BackendAdapter {
   startPreviewServer: (root: string | null, filePath: string) => Promise<string | null>;
   stopPreviewServer: () => Promise<void>;
   openExternalUrl: (url: string) => Promise<void>;
+  /** Reads plain text from the OS clipboard (native on desktop). */
+  readClipboardText: () => Promise<string>;
   resolveAssetUrl: (docPath: string, relSrc: string) => string;
 
   largeFileOpen: (path: string) => Promise<LargeFileInfo>;
