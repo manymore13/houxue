@@ -112,6 +112,10 @@ node --test src/utils/pathUtils.test.ts
   `AtomicU64` 相关符号 `__atomic_fetch_add_8` 等在加载期解析失败，APK 直接 `UnsatisfiedLinkError`）。
 - x86_64 的 OpenSSL 需要 `no-asm`（`aes-cfb-avx512.s` 的 `#alloc` 段注释被 clang 集成汇编器拒绝），
   该补丁与 perl shim 一样属于本机环境适配，未进仓库代码。
+- **文件系统同步修复的设备级验证**（同一 AVD，外部进程写入 `workspaces/gin`）：
+  正常路径新建目录 **~450–480ms** 出现在树里（watcher 300ms 防抖）；
+  被 watcher 设计性忽略的 `dist/` 目录只能在 **6s 轮询**后出现（证明兜底层生效）；
+  外部 `rm -rf` 一个**已展开**的目录后，该目录与其子项同时从树中消失（不再残留缓存子节点）。
 
 ## 6. 限制与后续
 
