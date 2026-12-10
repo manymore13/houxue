@@ -75,6 +75,17 @@ async function readClipboardText(): Promise<string> {
   return text;
 }
 
+/** Android webviews refuse clipboard reads to JS; the OS paste gesture works. */
+function isAndroidWebView(): boolean {
+  return /Android/i.test(navigator.userAgent);
+}
+
+function pasteFailureMessage(reason: string): string {
+  return isAndroidWebView()
+    ? `粘贴失败：${reason}。请长按输入框，用系统弹出的“粘贴”完成。`
+    : `粘贴失败：${reason}（也可以直接按 Ctrl+V）`;
+}
+
 async function writeClipboardText(text: string): Promise<void> {
   if (!navigator.clipboard) throw new Error("无法访问系统剪贴板");
   await navigator.clipboard.writeText(text);
@@ -126,7 +137,7 @@ function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): Cont
           replaceInputSelection(el, text);
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
-          useUiStore.getState().pushToast("error", `粘贴失败：${reason}（也可以直接按 Ctrl+V）`);
+          useUiStore.getState().pushToast("error", pasteFailureMessage(reason));
         }
       },
     },

@@ -5,7 +5,7 @@
 
 ## 1. 结论
 
-- 用例 **33 条**：**PASS 31**、**FAIL 1**（G01，移动端终端被能力开关关闭）、**BLOCKED 1**（G02，依赖 G01）。
+- 用例 **37 条**（第 1 轮 33 条 + 第 2 轮凭据/粘贴 4 条）：**PASS 35**、**FAIL 1**（G01，移动端终端被能力开关关闭）、**BLOCKED 1**（G02，依赖 G01）。
 - 实测发现 **8 个真实缺陷**，全部已修复并在同一台真机上回归通过（详见第 3 节）。
 - 其中用户报告的「预览打不开」根因不在预览组件：**任何文件都打不开**（路径被强制转成反斜杠），
   文件无法进入编辑器，自然没有预览入口。修复后 Markdown 预览正常渲染。
@@ -86,11 +86,40 @@ node --test src/utils/pathUtils.test.ts
 | TC-G01 | FAIL | 移动端终端不可达：`PlatformInfo.supportsLocalPty=false` 时 `TerminalPanel` 不挂载，`Tools → Open Terminal...` 被强制弹回 Git（现已置灰）。Rust 侧 `workspace_shell` 已实现命令解释器，但前端未开放入口。本轮修复：先把入口置灰消除「点了没反应」，开放终端需拆能力位后另行回归 |
 | TC-G02 | BLOCKED | 依赖 G01；当前构建无法进入终端，无法验证 `cd ..`/`git status`/`clear` 行为 |
 
-## 5. 限制与后续
+## 5. 第 2 轮：模拟器回归（Git 凭据 + 设置粘贴）
+
+真机已归还，本轮改在 Android 模拟器上验证「凭据配置/粘贴/私有仓库克隆」这一组改动。
+
+| 项 | 值 |
+|---|---|
+| 设备 | AVD `houxue_x64_api35`，Android 15 / API 35，x86_64，2560×1600 |
+| 加速 | WHPX（`emulator -accel-check` 通过） |
+| 安装包 | `app-x86_64-debug.apk`（`--target x86_64`，189 MB） |
+| 驱动方式 | `adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>` + `scripts/android-cdp.mjs`（本轮新增 `key` 命令，可发 `ctrl+v` 这类组合键） |
+| 基线 | `npm run build` → 0；`cargo test` → 66 + 6 + 1 passed，0 failed |
+
+| 编号 | 判定 | 证据 |
+|---|---|---|
+| TC-D05 | PASS | `Settings → Git` 保存 gitee.com 与 `10.0.2.2:<port>` 两组凭据，表格显示 host / 用户名 / 掩码 `tok-…cret` / 时间；删除链路沿用上一轮结论 |
+| TC-D06 | PASS | 剪贴板有内容时聚焦 Token 框，软键盘候选条直接给出剪贴板项（`••••••••••••`），点击后 `input.value` 变为 `HX_TOKEN_ABC123`（DOM 回读确认）。**注意**：Android WebView 对 JS 的 `navigator.clipboard.readText()` 返回 `Read permission denied`，因此移动端只能靠系统粘贴；已据此把应用内「Paste」失败文案改成「请长按输入框用系统粘贴」 |
+| TC-D07 | PASS | 点 `Gitee` 后 Host 自动填 `gitee.com`、用户名提示变「个性地址（gitee.com/xxx 里的 xxx）」、出现「去 Gitee 生成令牌 ↗」与「权限：勾选 projects…」提示；把 `https://gitee.com/manymore13/houxue.git` 粘进 Host，下方实时显示「将保存为 gitee.com」 |
+| TC-D08 | PASS | 无凭据克隆 `http://10.0.2.2:8125/repo.git`：**8 秒内失败**（无交互卡死），文案为「没有可用于该远端的凭据，请在 Settings > Git 中配置访问令牌」+「该主机还没有保存访问令牌：打开 设置 → Git → Git Credentials 填入后重试」，并附 `ca_file=… exists=true` 诊断 |
+| TC-D09 | PASS | 保存凭据后重试同一主机：本地 Basic-Auth 服务侧日志出现 `GET /info/refs?service=git-upload-pack -> 401` 紧接 `-> 200`（第二次请求携带 `Authorization` 且校验通过），证明**保存的令牌确实被发送**；clone 最终因测试服务器（自行实现的 smart-HTTP，缺 `git-http-backend`）协议细节未完成，属夹具限制而非应用问题。换公网 `https://gitee.com/mirrors/gin.git` 克隆完整落地（`README.md`/`auth.go` 等文件存在于设备工作区） |
+
+本轮附带结论：
+
+- x86_64 emulator 是唯一可行路径：**i686 不可用**（Android NDK 的 `i386/libatomic.a` 是 150 字节空壳，
+  `AtomicU64` 相关符号 `__atomic_fetch_add_8` 等在加载期解析失败，APK 直接 `UnsatisfiedLinkError`）。
+- x86_64 的 OpenSSL 需要 `no-asm`（`aes-cfb-avx512.s` 的 `#alloc` 段注释被 clang 集成汇编器拒绝），
+  该补丁与 perl shim 一样属于本机环境适配，未进仓库代码。
+
+## 6. 限制与后续
 
 1. **真实成功推送未验证**：需要一枚有 `repo` 权限的 GitHub PAT。已用测试凭据验证了凭据的保存/脱敏/删除链路（D05），
    但 `Push` 的成功路径仍需真实 token 复测。SSH 目前仅回退 `ssh-agent`，Android 无 agent、也无密钥导入入口，
    因此移动端实际只有 PAT 一条路。
 2. **移动端终端**：`workspace_shell` 已具备 `ls/cat/git …` 等命令，若产品决定开放，需要把
    `supports_local_pty` 拆成「PTY」与「内置 Shell」两个能力位，并补一轮真机回归。
-3. 证据截图与日志保留在 `.tmp-shots/android-tc/`（`.gitignore` 已忽略），文件名与本报告引用一致。
+3. **私有仓库端到端克隆**：本轮用自建 Basic-Auth 服务证明了令牌被发送，但完整 clone 受夹具协议限制；
+   拿到真实私有库 + PAT 时应补一条 D09 的完整回归。
+4. 证据截图与日志保留在 `.tmp-shots/android-tc/`（`.gitignore` 已忽略），文件名与本报告引用一致。

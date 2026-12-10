@@ -264,3 +264,40 @@ export CARGO_PROFILE_DEV_DEBUG=0   # 去掉 debug 符号，debug 产物体积通
 即使放开，C 盘只剩 10 GB 上下，WSL 的 `ext4.vhdx` 也落在 C 盘，且 WSL 内还要自备
 Android SDK/NDK（本机网络装不动）。Windows 原生 + 只编 aarch64 才是这条路。
 
+### 4.11 没有真机时怎么测：模拟器 + x86_64 是唯一可行组合
+
+真机归还后改跑模拟器，踩到两个硬约束：
+
+1. **i686（32 位 x86）不可用**。NDK r26 的 `i386/libatomic.a` 只有 **150 字节**（空壳），
+   而应用里的 `AtomicU64` 会引用 `__atomic_fetch_add_8` / `__atomic_fetch_or_8` 等符号，
+   APK 装上去直接 `UnsatisfiedLinkError: cannot locate symbol "__atomic_fetch_add_8"`。
+   x86_64 有原生 64 位原子指令，不受影响。
+2. **本机只有 `android-29 google_apis x86`（32 位）镜像**，x86_64 需要现下：
+   `sdkmanager "system-images;android-35;google_apis;x86_64"`（`dl.google.com` 实测可达，
+   约 1.5 GB / 1 小时，耐心等）。装完 `avdmanager create avd -n houxue_x64_api35 -k … -d pixel_tablet`，
+   并把 `ANDROID_AVD_HOME` 指到 D 盘，避免 AVD 数据盘吃掉 C 盘。
+
+x86_64 的 OpenSSL 编译会因为 `crypto/aes/aes-cfb-avx512.s` 里的 `.section … #alloc` 注释被
+clang 集成汇编器拒绝而失败（`error: expected string`）。`openssl-src` 没有 `NO_ASM` 开关，
+本机做法是在其 `src/lib.rs` 的 configure 分支加一条针对 android + x86_64 的 `configure.arg("no-asm")`
+（与 §4.6 / §4.7 的补丁同属本机环境适配，不进仓库），然后按 §4.6 清 `openssl-sys` 构建缓存重编。
+
+模拟器侧的实用命令：
+
+```bash
+export ANDROID_AVD_HOME="D:/Android/avd"
+"$ANDROID_HOME/emulator/emulator.exe" -avd houxue_x64_api35 -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect &
+adb wait-for-device; adb shell getprop sys.boot_completed   # 约 2 分钟
+adb install -r -t src-tauri/gen/android/app/build/outputs/apk/x86_64/debug/app-x86_64-debug.apk
+adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof com.houxue.app)
+node scripts/android-cdp.mjs key ctrl+v        # 本轮新增：可发 ctrl/alt 组合键
+```
+
+> **坐标陷阱**：`scripts/android-cdp.mjs` 的坐标是 **CSS px**（1080×680），
+> `adb shell input tap/swipe` 要的是**设备 px**（2560×1600），换算比约 2.37。
+> 直接把 CSS 坐标喂给 adb，点击会落到别处。
+>
+> **剪贴板**：Android WebView 允许 `navigator.clipboard.writeText`，但
+> `readText` 返回 `Read permission denied`；系统粘贴（长按 → 软键盘候选条 / 系统菜单）才有效。
+
+

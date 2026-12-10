@@ -9,7 +9,7 @@
 
 | 项 | 值 |
 |---|---|
-| 设备 | OPPO Pad `OPD2401` |
+| 设备 | OPPO Pad `OPD2401`（第 1 轮，真机） |
 | 系统 | Android 16 / API 36 / ColorOS |
 | CPU | arm64-v8a |
 | 屏幕 | 2120 × 3000 物理像素，density 420（约 808 × 1143 dp） |
@@ -17,6 +17,11 @@
 | 应用 | `com.houxue.app`，versionName `0.2.2`，debug 构建 |
 | 分支 | `feat/mobile-platform` |
 | 网络 | 主站 `github.com:443` 不可达；`gitee.com` / `codeload.github.com` / `gitclone.com` 可达 |
+
+> **第 2 轮（凭据与粘贴回归）跑在 Android 模拟器上**：真机已不在手边。
+> 模拟器为 AVD `houxue_api29`（API 29 / `x86` 32 位，WHPX 加速），
+> 因此该轮 APK 必须用 `--target i686` 构建，安装包为 `app-x86-debug.apk`。
+> x86_64 系统镜像本机未安装且网络受限无法下载，故不使用。
 
 ## 2. 判定规则
 
@@ -69,6 +74,10 @@
 | TC-D03 | P1 | Pull（fast-forward） | 已克隆，远端有新提交 | 点击 Pull | 拉取成功并刷新状态；非 FF 时给出明确错误而非静默 merge |
 | TC-D04 | P1 | 无凭据 Push 的错误可读性 | 仓库指向需鉴权的 HTTPS 远端 | 点击 Push | 返回可操作的鉴权错误（提示配置凭据），应用不崩溃、不卡死 |
 | TC-D05 | P2 | 凭据管理 | 进入 `Settings → Git` | 新增 host/username/token，观察列表，再删除 | 列表显示 host、用户名、脱敏 `tokenPreview`、更新时间；删除后条目消失 |
+| TC-D06 | P0 | 设置页粘贴 | 进入 `Settings → Git`，系统剪贴板已有文本 | 分别在 Host / Username / Token 三个输入框执行粘贴（系统粘贴手势或长按菜单） | 文本成功进入输入框，Token 框保持掩码显示；粘贴失败时给出可见提示而非静默无反应 |
+| TC-D07 | P1 | 平台预设与 host 解析 | 同上 | 依次点击 `Gitee` / `GitHub` / `GitLab` 预设；再把 `https://gitee.com/xxx/yyy.git` 粘进 Host | 点预设即填入对应 host、用户名 hint 与「去生成令牌」链接；Host 下方实时显示「将保存为 xxx」，与 `normalize_host` 结果一致 |
+| TC-D08 | P0 | 无令牌克隆私有库的错误可读性 | 未配置凭据，仓库指向私有 HTTPS 远端 | `File → Clone Repository...` 输入私有仓库地址并克隆 | 数秒内失败（不得卡在交互认证超过 10s）；错误文案指向 `设置 → Git → Git Credentials`；应用不崩溃 |
+| TC-D09 | P1 | 已存令牌是否真的用于鉴权 | 已保存 gitee.com 的（无效）令牌 | 再次克隆同一私有仓库 | 错误与「无凭据」情形不同（应为鉴权被拒而非「无法提示」），证明令牌确实被发送；`.git/config` 中不含令牌明文 |
 
 ### E. 编辑器与预览
 

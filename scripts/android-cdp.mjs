@@ -125,7 +125,7 @@ const TEXT_DUMP = `
 
 const [cmd, arg] = process.argv.slice(2);
 if (!cmd) {
-  console.error("usage: android-cdp.mjs <eval|click-text|click-sel|click-at|drag|text|state> [arg]");
+  console.error("usage: android-cdp.mjs <eval|click-text|click-sel|click-at|drag|key|text|state> [arg]");
   process.exit(2);
 }
 
@@ -201,6 +201,28 @@ try {
     case "state":
       result = await evaluate(ws, STATE);
       break;
+    case "key": {
+      // `key <combo>` e.g. "ctrl+v", "ctrl+alt+s", "Escape".
+      // Dispatched through CDP so the WebView treats it as a real key event,
+      // which is how paste / shortcuts behave on a device with a keyboard.
+      const parts = arg.split("+").map((p) => p.trim());
+      const keyName = parts.pop();
+      const mods = new Set(parts.map((p) => p.toLowerCase()));
+      const modifierMask =
+        (mods.has("alt") ? 1 : 0) | (mods.has("ctrl") ? 2 : 0) | (mods.has("meta") ? 4 : 0) | (mods.has("shift") ? 8 : 0);
+      const text = keyName.length === 1 ? keyName : undefined;
+      const vk = keyName.length === 1 ? keyName.toUpperCase().charCodeAt(0) : undefined;
+      const base = { key: keyName, modifiers: modifierMask, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+      if (mods.size > 0) {
+        await send(ws, "Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+      }
+      if (text) {
+        await send(ws, "Input.dispatchKeyEvent", { type: "char", text, ...base });
+      }
+      await send(ws, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
+      result = { ok: true, key: arg };
+      break;
+    }
     default:
       throw new Error(`unknown command: ${cmd}`);
   }
