@@ -60,4 +60,4 @@
 - 交付前必跑验证：
   - `npm run build`（`tsc --noEmit && vite build` 零错误）
   - `cargo test --manifest-path src-tauri/Cargo.toml`（全部单元与 E2E 测试通过）
-- Git 提交规范：遵循 Conventional Commits（如 `feat(menu): ...`、`fix(git): ...`），按功能模块分笔提交。
+- Git 提交规范：遵循 Conventional Commits（如 `feat(menu): ...`、`fix(git): ...`），按功能模块分笔提交；**提交说明（subject 与 body）一律用英文**，与既有历史保持一致，不要写中文。
