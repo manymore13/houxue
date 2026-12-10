@@ -46,6 +46,12 @@
    - `publish-tauri` 仅构建 3 个主流 64 位安装包目标（不打绿色版/msi/rpm）：`windows-x64`（NSIS `.exe`）、`macos-universal`（Universal `.dmg`）、`linux-x64`（`.AppImage` + `.deb`）。构建前运行 `node scripts/release.mjs <version> --no-git` 临时同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`（无需提前在源码改版本号），构建后通过 `scripts/upload-release-assets.mjs` 重命名为带系统与架构名称的清晰文件名（`Houxue-<ver>-windows-x64-setup.exe` / `Houxue-<ver>-macos-universal.dmg` / `Houxue-<ver>-linux-x64.AppImage` / `Houxue-<ver>-linux-x64.deb`）并幂等上传到 Draft Release；前端 `AboutModal.tsx` 通过 `vite.config.ts` 注入的 `__APP_VERSION__` 自动读取 `package.json` 版本号。
    - **本地 AI 辅助发版规约**（当用户要求“帮我发个新版本”/“发版”时）：检查上一个 Tag 至 `HEAD` 的 `git log` 与改动摘要，按 SemVer 判断 `patch` / `minor` / `major`（`0.x` 阶段不擅自跳至 `1.0.0`），为新版本撰写 `CHANGELOG.md` 发布说明并向用户确认版本与内容后，提交 `CHANGELOG.md`、打 `vX.Y.Z` Tag 并推送触发 CI（不手动修改版本号文件）。
 
+10. **应用图标（exe 内嵌资源）更新陷阱**：
+   - 图标是**编译期**写进 exe 的 Windows 资源（RT_GROUP_ICON），改 `src-tauri/icons/*` 不会影响已存在的二进制；已安装副本与正在运行的进程都保持旧图标。
+   - `tauri-build` 自身只对 `tauri.conf.json` 与 `capabilities` 声明 `cargo:rerun-if-changed`，**不监听 `icons/`**。因此只换图标文件时构建脚本不会重跑，即使 `cargo build` 也仍嵌入旧 ICO。`src-tauri/build.rs` 已补 `println!("cargo:rerun-if-changed=icons")`，勿删。
+   - 验证方法：用 `win32gui.ExtractIconEx` 从目标 exe 抽图标比对，不要凭文件 mtime 判断（cargo 硬链接会保留旧 mtime）。
+   - 运行中的 exe 无法直接覆盖（LNK1104），可先 `mv` 改名再写入新文件；任务栏图标需重启应用才刷新，pinned 快捷方式若仍显示旧图标可执行 `ie4uinit.exe -show` 重建图标缓存。
+
 ## 4. 常用命令与验证标准
 - 前端浏览器预览：`npm run dev`（`http://localhost:5173/`）
 - 桌面端开发联调：`npm run tauri dev`
