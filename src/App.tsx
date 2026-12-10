@@ -11,6 +11,7 @@ import {
 import { useUpdateStore } from "./stores/updateStore";
 import { useWorkspaceStore } from "./stores/workspaceStore";
 import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
+import { useFsSync } from "./hooks/useFsSync";
 import { useLongPressMenu } from "./hooks/useLongPressMenu";
 import { useNarrowViewport } from "./hooks/useNarrowViewport";
 import { useKeyboardInset } from "./hooks/useKeyboardInset";
@@ -324,49 +325,7 @@ export default function App() {
   ]);
 
   // Subscribe to Rust filesystem watcher & git dirty events
-  useEffect(() => {
-    let unlistenFs: (() => void) | undefined;
-    let unlistenGit: (() => void) | undefined;
-    let indexRefreshTimer: number | null = null;
-
-    void backend
-      .onFsChanged((ev) => {
-        if (useUiStore.getState().powerSaveMode) return;
-        void useWorkspaceStore.getState().refreshExpandedDirs();
-        void useEditorStore.getState().reloadFromDiskIfClean(ev.paths);
-        useUiStore.getState().bumpHtmlPreviewVersion();
-        const root = useWorkspaceStore.getState().rootPath;
-        if (root) {
-          if (indexRefreshTimer) window.clearTimeout(indexRefreshTimer);
-          indexRefreshTimer = window.setTimeout(() => {
-            void backend.refreshWorkspaceIndex(root).catch(() => {});
-          }, 1200);
-        }
-      })
-      .then((fn) => {
-        unlistenFs = fn;
-      });
-
-    void backend
-      .onGitDirty(() => {
-        if (useUiStore.getState().powerSaveMode) return;
-        const root = useWorkspaceStore.getState().rootPath;
-        if (root) {
-          void useGitStore.getState().refreshStatus(root);
-          void useGitStore.getState().refreshBranches(root);
-          void useGitStore.getState().refreshTags(root);
-        }
-      })
-      .then((fn) => {
-        unlistenGit = fn;
-      });
-
-    return () => {
-      if (indexRefreshTimer) window.clearTimeout(indexRefreshTimer);
-      unlistenFs?.();
-      unlistenGit?.();
-    };
-  }, []);
+  useFsSync();
 
   const startLeftDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;

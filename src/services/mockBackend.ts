@@ -3,6 +3,7 @@ import type {
   BranchInfo,
   CommitEntry,
   CommitFileEntry,
+  DirSignature,
   FileNode,
   GitCredentialSummary,
   GitDiffPayload,
@@ -378,6 +379,23 @@ export const mockBackend: BackendAdapter = {
 
   async unwatchWorkspace() {
     // No-op in browser preview mode
+  },
+
+  async dirSignatures(paths): Promise<DirSignature[]> {
+    // Browser preview has no real filesystem; the entry count is enough to make
+    // the poll fallback behave (structure changes ⇒ different signature).
+    return paths.map((path) => {
+      const norm = path.replace(/\//g, "\\").replace(/\\+$/, "");
+      const lower = norm.toLowerCase();
+      let count = 0;
+      for (const d of dirs) {
+        if (d.replace(/\\[^\\]+$/, "").toLowerCase() === lower) count += 1;
+      }
+      for (const f of files.keys()) {
+        if (f.replace(/\\[^\\]+$/, "").toLowerCase() === lower) count += 1;
+      }
+      return { path, modifiedMs: count, exists: count > 0 || dirs.has(norm) };
+    });
   },
 
   async readDir(dirPath, root) {

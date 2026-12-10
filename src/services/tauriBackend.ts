@@ -7,6 +7,7 @@ import type {
   BranchInfo,
   CommitEntry,
   CommitFileEntry,
+  DirSignature,
   FileContentPayload,
   FileNode,
   FsChangedEvent,
@@ -60,6 +61,10 @@ export const tauriBackend: BackendAdapter = {
 
   async readDir(path, root) {
     return invoke<FileNode[]>("read_dir", { path, root });
+  },
+
+  async dirSignatures(paths) {
+    return invoke<DirSignature[]>("dir_signatures", { paths });
   },
 
   async readFile(path) {

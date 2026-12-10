@@ -264,6 +264,15 @@ export interface UpdateProgressEvent {
 
 export interface FsChangedEvent {
   paths: string[];
+  /** The watcher itself failed (e.g. OS buffer overflow) — rebuild the view. */
+  rescan?: boolean;
+}
+
+/** Structural fingerprint of a directory; see `dir_signatures` in Rust. */
+export interface DirSignature {
+  path: string;
+  modifiedMs: number;
+  exists: boolean;
 }
 
 export type PlatformKind = "desktop" | "android" | "ios" | "harmonyos";

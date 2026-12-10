@@ -32,7 +32,7 @@
     "release": "node scripts/release.mjs",
     "tauri": "tauri",
     "clean:dist": "python scripts/clean-dist.py",
-    "test:unit": "node --test src/utils/pathUtils.test.ts"
+    "test:unit": "node --test src/utils/pathUtils.test.ts src/utils/fsSync.test.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.18.6",

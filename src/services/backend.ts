@@ -2,6 +2,7 @@ import type {
   BranchInfo,
   CommitEntry,
   CommitFileEntry,
+  DirSignature,
   FileContentPayload,
   FileNode,
   FsChangedEvent,
@@ -33,6 +34,8 @@ export interface BackendAdapter {
   watchWorkspace: (root: string) => Promise<void>;
   unwatchWorkspace: () => Promise<void>;
   readDir: (path: string, root: string) => Promise<FileNode[]>;
+  /** Cheap structural fingerprint per directory (mtime), used by the poll fallback. */
+  dirSignatures: (paths: string[]) => Promise<DirSignature[]>;
   readFile: (path: string) => Promise<FileContentPayload>;
   writeFile: (path: string, content: string) => Promise<void>;
   savePastedImage: (docPath: string, base64Png: string) => Promise<string>;

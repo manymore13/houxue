@@ -15,9 +15,10 @@
 - `src/components/sidebar/`：`ProjectTree.tsx`、`OutlinePanel.tsx`、`ToolWindowRail.tsx`、`RightToolWindowRail.tsx`
 - `src/stores/`：`uiStore.ts`（布局/弹窗/设置/Power Save）、`editorStore.ts`（标签页/保存/只读/EOL/格式化）、`workspaceStore.ts`（目录树/最近项目/关闭项目）、`gitStore.ts`、`localHistoryStore.ts`（内存版本快照）
 - `src/services/`：`backend.ts`（统一适配器接口）、`tauriBackend.ts`（Tauri IPC）、`mockBackend.ts`（浏览器预览降级）、`sessionPersistence.ts`（即时落盘）
-- `src/utils/`：`keymap.ts`（快捷键注册/录制/匹配）、`markdownRenderer.ts`、`exportHtml.ts`、`fileIcons.tsx`
+- `src/utils/`：`keymap.ts`（快捷键注册/录制/匹配）、`pathUtils.ts`（唯一路径权威）、`fsSync.ts`（目录指纹/受影响父目录等纯函数）、`markdownRenderer.ts`、`exportHtml.ts`、`fileIcons.tsx`
+- `src/hooks/`：`useGlobalShortcuts.ts`、`useFsSync.ts`（watcher 订阅 + 聚焦刷新 + 时间戳轮询）
 - `src/styles/`：`tokens.css`（主题 CSS 变量）、`idea-classic.css`（Classic Light / Darcula / High Contrast 与打印样式）
-- `src-tauri/src/`：`lib.rs`（命令注册）、`fs.rs`（文件 CRUD + `SelfWriteGuard`）、`watcher.rs`（300ms 防抖 + `unwatch_workspace`）、`git.rs`、`search.rs`、`pty.rs`、`session.rs`
+- `src-tauri/src/`：`lib.rs`（命令注册）、`fs.rs`（文件 CRUD + `SelfWriteGuard` + `dir_signatures`）、`watcher.rs`（300ms 防抖 + 错误即 rescan + `unwatch_workspace`）、`git.rs`、`search.rs`、`pty.rs`、`session.rs`
 - `src-tauri/tests/e2e_real_repo.rs`：真实临时仓库 E2E 集成测试
 
 ## 3. 核心架构约束与避坑指南
@@ -31,11 +32,16 @@
    - 通过 `document.documentElement.dataset.theme` 切换 `intellij-light` / `darcula` / `high-contrast-light`。
    - 编辑器字体、字号、行间距、缩进、换行、行号、只读、主题统一通过 `CodeMirrorEditor` 的 `Compartment` 热更新，不重建 `EditorView`。
 5. **快捷键单一数据源**：所有全局快捷键定义于 `src/utils/keymap.ts`，由 `useGlobalShortcuts.ts` 匹配并在 `TitleMenuBar.tsx` 与 `SettingsModal.tsx` 中复用；录制快捷键时需在捕获阶段阻止事件冒泡。
-6. **Power Save Mode 语义**：开启后跳过自动保存定时器、失焦自动保存与后台 `fs:changed` / `git:dirty` 刷新，但手动 `Ctrl+S` 与 `Reload All from Disk` 保持可用。
-7. **Git Tag 与 Push 语义**：
+6. **文件系统同步三层（Project 树不刷新属高危回归）**：
+   - 事件层：`watcher.rs` 300ms 防抖后 emit `fs:changed`（含 `rescan` 标志），前端 `useFsSync.ts` 只刷新**受影响父目录**（`applyFsEvents`）。
+   - 自愈层：watcher 报错（Windows `ReadDirectoryChangesW` 缓冲溢出等）→ `rescan=true` → 全量 `refreshExpandedDirs` + 重载未脏标签；窗口 `focus`/`visibilitychange` 同样触发一次 rescan。
+   - 兜底层：可见且非 Power Save 时每 6s 轮询 `dir_signatures`（目录 mtime），只刷新指纹变化的目录。
+   - 展开语义：`toggleDir`/`expandDir` **必须重新 readDir**（缓存只用于即时显示），否则收起期间的新增文件永远不出现。
+7. **Power Save Mode 语义**：开启后跳过自动保存定时器、失焦自动保存与后台 `fs:changed` / `git:dirty` 刷新，但手动 `Ctrl+S` 与 `Reload All from Disk` 保持可用。
+8. **Git Tag 与 Push 语义**：
    - `GitPushModal`（`Ctrl+Shift+K` / 工具栏与菜单 Push / `Commit and Push...`）提供双栏待推送 Commits + 变更文件预览、Tag 预览、`Push tags`（`Current Branch` / `All`，持久化上次偏好）与 `Force Push`（`--force-with-lease`）。
    - 后端 `git_push` 分步执行分支推送与 Tag 推送（避免 `git push --tags` 漏推分支），且 `Current Branch` 模式通过 `git tag --merged HEAD` 一并推送当前分支可达的轻量与附注 Tag（避免原生 `--follow-tags` 忽略轻量 Tag）。
-8. **CI 发布约束与 AI 辅助发版流程**：
+9. **CI 发布约束与 AI 辅助发版流程**：
    - `.github/workflows/release.yml` 采用 `prepare` → `publish-tauri` 两阶段流水线：顶层 `concurrency` 按版本分组（`release-${{ inputs.version || github.ref }}`，`cancel-in-progress: true`），避免同版本重跑冲突；`prepare` 单 Job 解析 `v*` Tag（或 `workflow_dispatch` `version` 输入）、按版本号是否含 `-` 自动判定 `prerelease`、按 `CHANGELOG.md` 对应章节 → GitHub `generate-notes` API → `git log` 三级兜底生成 Release Notes，并预先创建/更新唯一的 Draft Release。
    - `publish-tauri` 仅构建 3 个主流 64 位安装包目标（不打绿色版/msi/rpm）：`windows-x64`（NSIS `.exe`）、`macos-universal`（Universal `.dmg`）、`linux-x64`（`.AppImage` + `.deb`）。构建前运行 `node scripts/release.mjs <version> --no-git` 临时同步 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`（无需提前在源码改版本号），构建后通过 `scripts/upload-release-assets.mjs` 重命名为带系统与架构名称的清晰文件名（`Houxue-<ver>-windows-x64-setup.exe` / `Houxue-<ver>-macos-universal.dmg` / `Houxue-<ver>-linux-x64.AppImage` / `Houxue-<ver>-linux-x64.deb`）并幂等上传到 Draft Release；前端 `AboutModal.tsx` 通过 `vite.config.ts` 注入的 `__APP_VERSION__` 自动读取 `package.json` 版本号。
    - **本地 AI 辅助发版规约**（当用户要求“帮我发个新版本”/“发版”时）：检查上一个 Tag 至 `HEAD` 的 `git log` 与改动摘要，按 SemVer 判断 `patch` / `minor` / `major`（`0.x` 阶段不擅自跳至 `1.0.0`），为新版本撰写 `CHANGELOG.md` 发布说明并向用户确认版本与内容后，提交 `CHANGELOG.md`、打 `vX.Y.Z` Tag 并推送触发 CI（不手动修改版本号文件）。

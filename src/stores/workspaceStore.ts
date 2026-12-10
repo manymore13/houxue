@@ -3,6 +3,7 @@ import type { FileNode } from "../types/models";
 import { backend } from "../services/backend";
 import { persistSessionNow } from "../services/sessionPersistence";
 import { basename, isSamePath, joinPath, normalizePath, relativeTo } from "../utils/pathUtils";
+import { affectedParentDirs, visibleDirs } from "../utils/fsSync";
 import { useUiStore } from "./uiStore";
 
 interface WorkspaceState {
@@ -25,7 +26,10 @@ interface WorkspaceState {
   collapseAllDirs: () => void;
   expandLoadedDirs: () => Promise<void>;
   refreshDir: (dirPath: string) => Promise<void>;
+  refreshDirs: (dirs: string[]) => Promise<void>;
   refreshExpandedDirs: () => Promise<void>;
+  /** Minimal refresh for a batch of watcher-reported changes. */
+  applyFsEvents: (paths: string[]) => Promise<void>;
   setSelectedPath: (path: string | null) => void;
   revealPathInTree: (targetPath: string) => Promise<void>;
 }
@@ -121,7 +125,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   toggleDir: async (dirPath) => {
-    const { expandedDirs, dirChildren, rootPath } = get();
+    const { expandedDirs, rootPath } = get();
     if (!rootPath) return;
     const isExpanded = !!expandedDirs[dirPath];
     if (isExpanded) {
@@ -129,38 +133,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
     set({ expandedDirs: { ...expandedDirs, [dirPath]: true } });
-    if (!dirChildren[dirPath]) {
-      set((s) => ({ loadingDirs: { ...s.loadingDirs, [dirPath]: true } }));
-      try {
-        const children = await backend.readDir(dirPath, rootPath);
-        set((s) => ({
-          dirChildren: { ...s.dirChildren, [dirPath]: children },
-          loadingDirs: { ...s.loadingDirs, [dirPath]: false },
-        }));
-      } catch (err) {
-        set((s) => ({ loadingDirs: { ...s.loadingDirs, [dirPath]: false } }));
-        useUiStore
-          .getState()
-          .pushToast("warning", `Failed to read folder ${extractBaseName(dirPath)}: ${String(err)}`);
-      }
+    // Always revalidate on expand: the folder may have changed while collapsed
+    // (an IDE behaves the same way — the cached listing is only a fallback).
+    set((s) => ({ loadingDirs: { ...s.loadingDirs, [dirPath]: true } }));
+    try {
+      const children = await backend.readDir(dirPath, rootPath);
+      set((s) => ({
+        dirChildren: { ...s.dirChildren, [dirPath]: children },
+        loadingDirs: { ...s.loadingDirs, [dirPath]: false },
+      }));
+    } catch (err) {
+      set((s) => ({ loadingDirs: { ...s.loadingDirs, [dirPath]: false } }));
+      useUiStore
+        .getState()
+        .pushToast("warning", `Failed to read folder ${extractBaseName(dirPath)}: ${String(err)}`);
     }
   },
 
   expandDir: async (dirPath) => {
-    const { dirChildren, rootPath } = get();
+    const { rootPath } = get();
     if (!rootPath) return;
     set((s) => ({ expandedDirs: { ...s.expandedDirs, [dirPath]: true } }));
-    if (!dirChildren[dirPath]) {
-      try {
-        const children = await backend.readDir(dirPath, rootPath);
-        set((s) => ({
-          dirChildren: { ...s.dirChildren, [dirPath]: children },
-        }));
-      } catch (err) {
-        useUiStore
-          .getState()
-          .pushToast("warning", `Failed to expand folder ${extractBaseName(dirPath)}: ${String(err)}`);
-      }
+    try {
+      const children = await backend.readDir(dirPath, rootPath);
+      set((s) => ({ dirChildren: { ...s.dirChildren, [dirPath]: children } }));
+    } catch (err) {
+      useUiStore
+        .getState()
+        .pushToast("warning", `Failed to expand folder ${extractBaseName(dirPath)}: ${String(err)}`);
     }
   },
 
@@ -222,6 +222,54 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       dirChildren: { ...s.dirChildren, ...nextMap },
       treeVersion: s.treeVersion + 1,
     }));
+  },
+
+  refreshDirs: async (dirs) => {
+    const { rootPath, dirChildren } = get();
+    if (!rootPath) return;
+    const targets = visibleDirs(dirs, rootPath, dirChildren);
+    if (targets.length === 0) return;
+
+    const nextMap: Record<string, FileNode[]> = {};
+    const vanished: string[] = [];
+    await Promise.all(
+      targets.map(async (dir) => {
+        try {
+          nextMap[dir] = await backend.readDir(dir, rootPath);
+        } catch {
+          // Deleted (or temporarily unreadable): drop its stale listing so the
+          // tree stops offering children of a folder that no longer exists.
+          if (!isSamePath(dir, rootPath)) vanished.push(dir);
+        }
+      }),
+    );
+
+    set((s) => {
+      const nextChildren: Record<string, FileNode[]> = { ...s.dirChildren, ...nextMap };
+      let nextExpanded = s.expandedDirs;
+      if (vanished.length > 0) {
+        for (const dir of vanished) {
+          delete nextChildren[dir];
+        }
+        nextExpanded = { ...s.expandedDirs };
+        for (const dir of vanished) {
+          delete nextExpanded[dir];
+        }
+      }
+      return {
+        dirChildren: nextChildren,
+        expandedDirs: nextExpanded,
+        treeVersion: s.treeVersion + 1,
+      };
+    });
+  },
+
+  applyFsEvents: async (paths) => {
+    const { rootPath, refreshDirs } = get();
+    if (!rootPath) return;
+    const parents = affectedParentDirs(paths);
+    // No reported paths (or paths directly under the root) ⇒ refresh the root.
+    await refreshDirs(parents.length > 0 ? parents : [rootPath]);
   },
 
   setSelectedPath: (path) => set({ selectedPath: path }),
