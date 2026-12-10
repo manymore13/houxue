@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { OutlineHeading, TabItem } from "../types/models";
 import { backend } from "../services/backend";
+import { basename, normalizePath, pathKey, relativeTo } from "../utils/pathUtils";
 import { useLocalHistoryStore } from "./localHistoryStore";
 import { useUiStore } from "./uiStore";
 
@@ -37,19 +38,11 @@ interface EditorState {
 const MAX_HOT_BUFFERS = 10;
 
 function toRel(fullPath: string, root: string | null): string {
-  if (!root) return fullPath;
-  const nr = root.replace(/\//g, "\\").replace(/\\+$/, "");
-  const nf = fullPath.replace(/\//g, "\\");
-  if (nf.toLowerCase().startsWith(nr.toLowerCase() + "\\")) {
-    return nf.slice(nr.length + 1).replace(/\\/g, "/");
-  }
-  return nf.replace(/\\/g, "/");
+  if (!root) return normalizePath(fullPath).replace(/\\/g, "/");
+  return relativeTo(root, fullPath) ?? normalizePath(fullPath).replace(/\\/g, "/");
 }
 
-function getBaseName(p: string): string {
-  const idx = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/"));
-  return idx >= 0 ? p.slice(idx + 1) : p;
-}
+const getBaseName = basename;
 
 function nowTimeStr(): string {
   const d = new Date();
@@ -87,10 +80,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   jumpRequest: null,
 
   openFile: async (path, rootPath, jumpLine) => {
-    const normPath = path.replace(/\//g, "\\");
-    const existing = get().tabs.find((t) => t.path.toLowerCase() === normPath.toLowerCase());
+    const normPath = normalizePath(path);
+    const normKey = pathKey(normPath);
+    const existing = get().tabs.find((t) => pathKey(t.path) === normKey);
     const prevActive = get().activeTabPath;
-    if (prevActive && prevActive.toLowerCase() !== normPath.toLowerCase()) {
+    if (prevActive && pathKey(prevActive) !== normKey) {
       await get().saveTab(prevActive);
     }
 
@@ -338,10 +332,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   reloadFromDiskIfClean: async (changedPaths) => {
-    const lowerSet = new Set(changedPaths.map((p) => p.replace(/\//g, "\\").toLowerCase()));
+    const lowerSet = new Set(changedPaths.map((p) => pathKey(p)));
     const tabs = get().tabs;
     for (const t of tabs) {
-      if (lowerSet.has(t.path.toLowerCase()) && !t.isDirty && !t.isVirtual) {
+      if (lowerSet.has(pathKey(t.path)) && !t.isDirty && !t.isVirtual) {
         try {
           const payload = await backend.readFile(t.path);
           set((s) => ({
@@ -513,27 +507,28 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   renameTabPath: (oldPath, newPath) => {
-    const normOld = oldPath.replace(/\//g, "\\").toLowerCase();
-    const normNew = newPath.replace(/\//g, "\\");
+    const normOld = pathKey(oldPath);
+    const normNew = normalizePath(newPath);
     set((s) => ({
       tabs: s.tabs.map((t) =>
-        t.path.toLowerCase() === normOld
+        pathKey(t.path) === normOld
           ? { ...t, path: normNew, name: getBaseName(normNew) }
           : t,
       ),
       activeTabPath:
-        s.activeTabPath?.toLowerCase() === normOld ? normNew : s.activeTabPath,
+        s.activeTabPath && pathKey(s.activeTabPath) === normOld
+          ? normNew
+          : s.activeTabPath,
     }));
   },
 
   removeTabsUnderPath: (targetPath) => {
-    const normTarget = targetPath.replace(/\//g, "\\").toLowerCase();
+    const normTarget = pathKey(targetPath).replace(/[/\\]+$/, "");
     set((s) => {
-      const next = s.tabs.filter(
-        (t) =>
-          t.path.toLowerCase() !== normTarget &&
-          !t.path.toLowerCase().startsWith(normTarget + "\\"),
-      );
+      const next = s.tabs.filter((t) => {
+        const key = pathKey(t.path);
+        return key !== normTarget && !key.startsWith(normTarget + "/") && !key.startsWith(normTarget + "\\");
+      });
       const activeAlive = next.some((t) => t.path === s.activeTabPath);
       return {
         tabs: next,

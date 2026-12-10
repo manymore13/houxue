@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import type { LocalHistoryEntry } from "../types/models";
+import { pathKey } from "../utils/pathUtils";
 
 const MAX_ENTRIES_PER_FILE = 50;
 
 function normalizeKey(path: string): string {
-  return path.replace(/\//g, "\\").toLowerCase();
+  return pathKey(path);
 }
 
 interface LocalHistoryState {

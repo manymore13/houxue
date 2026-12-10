@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { FileNode } from "../types/models";
 import { backend } from "../services/backend";
 import { persistSessionNow } from "../services/sessionPersistence";
+import { basename, isSamePath, joinPath, normalizePath, relativeTo } from "../utils/pathUtils";
 import { useUiStore } from "./uiStore";
 
 interface WorkspaceState {
@@ -30,9 +31,7 @@ interface WorkspaceState {
 }
 
 export function extractBaseName(p: string): string {
-  const clean = p.replace(/[\\/]+$/, "");
-  const idx = Math.max(clean.lastIndexOf("\\"), clean.lastIndexOf("/"));
-  return idx >= 0 ? clean.slice(idx + 1) : clean;
+  return basename(p);
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
@@ -46,11 +45,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   treeVersion: 0,
 
   openWorkspace: async (path, opts) => {
-    const cleanRoot = path.replace(/[\\/]+$/, "");
+    const cleanRoot = normalizePath(path);
     const name = extractBaseName(cleanRoot);
-    const prevRecent = get().recentWorkspaces.filter(
-      (r) => r.toLowerCase() !== cleanRoot.toLowerCase(),
-    );
+    const prevRecent = get().recentWorkspaces.filter((r) => !isSamePath(r, cleanRoot));
     const recentWorkspaces = [cleanRoot, ...prevRecent].slice(0, 10);
 
     set({
@@ -117,7 +114,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   removeRecentWorkspace: (path) => {
     set((s) => ({
       recentWorkspaces: s.recentWorkspaces.filter(
-        (r) => r.toLowerCase() !== path.toLowerCase(),
+        (r) => !isSamePath(r, path),
       ),
     }));
     void persistSessionNow();
@@ -232,18 +229,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   revealPathInTree: async (targetPath) => {
     const { rootPath, expandDir } = get();
     if (!rootPath) return;
-    const normRoot = rootPath.replace(/\//g, "\\");
-    const normTarget = targetPath.replace(/\//g, "\\");
-    if (!normTarget.toLowerCase().startsWith(normRoot.toLowerCase())) return;
-    const rel = normTarget.slice(normRoot.length).replace(/^[\\]+/, "");
-    const parts = rel.split("\\");
-    let curr = normRoot;
+    const rel = relativeTo(rootPath, targetPath);
+    if (rel === null) return;
+    const parts = rel.split("/").filter(Boolean);
+    let curr = normalizePath(rootPath);
     await expandDir(curr);
     for (let i = 0; i < parts.length - 1; i++) {
-      curr = `${curr}\\${parts[i]}`;
+      curr = joinPath(curr, parts[i]);
       await expandDir(curr);
     }
-    set({ selectedPath: normTarget });
+    set({ selectedPath: normalizePath(targetPath) });
   },
 }));
 

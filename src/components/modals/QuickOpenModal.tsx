@@ -6,6 +6,7 @@ import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon } from "../../utils/fileIcons";
+import { joinPath } from "../../utils/pathUtils";
 
 export function QuickOpenModal() {
   const visible = useUiStore((s) => s.quickOpenVisible);
@@ -59,7 +60,7 @@ export function QuickOpenModal() {
   const openTarget = async (rel: string) => {
     if (!rootPath) return;
     setVisible(false);
-    const full = `${rootPath}\\${rel.replace(/\//g, "\\")}`;
+    const full = joinPath(rootPath, rel);
     await openFile(full, rootPath, jumpLine ?? undefined);
   };
 

@@ -4,7 +4,7 @@ import { backend } from "../../services/backend";
 import { usePlatform } from "../../hooks/usePlatform";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
-import { joinFsPath } from "../../utils/pathUtils";
+import { joinPath } from "../../utils/pathUtils";
 
 const INPUT_CLASS =
   "w-full px-2.5 py-1.5 border border-[#C4C4C4] rounded-[2px] text-[12px] bg-white focus:outline-none focus:border-[#2675BF]";
@@ -40,7 +40,7 @@ export function NewWorkspaceModal() {
   if (!open) return null;
 
   const clean = name.trim();
-  const target = clean && baseDir ? joinFsPath(baseDir, clean) : "";
+  const target = clean && baseDir ? joinPath(baseDir, clean) : "";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

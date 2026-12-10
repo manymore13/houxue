@@ -5,11 +5,7 @@ import { usePlatform } from "../../hooks/usePlatform";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
-import {
-  joinFsPath,
-  parentDirectoryOf,
-  repoNameFromUrl,
-} from "../../utils/pathUtils";
+import { dirname, joinPath, repoNameFromUrl } from "../../utils/pathUtils";
 
 function Field({
   label,
@@ -61,7 +57,7 @@ export function GitCloneModal() {
   const defaultParentDirRef = useRef("");
   defaultParentDirRef.current =
     platform.managedWorkspacesDir ??
-    (rootPath ? parentDirectoryOf(rootPath) : "");
+    (rootPath ? dirname(rootPath) : "");
 
   useEffect(() => {
     if (!open) return;
@@ -78,7 +74,7 @@ export function GitCloneModal() {
   const targetPath = useMemo(() => {
     const parent = parentDir.trim();
     const name = folderName.trim();
-    return parent && name ? joinFsPath(parent, name) : "";
+    return parent && name ? joinPath(parent, name) : "";
   }, [parentDir, folderName]);
 
   if (!open) return null;
@@ -126,7 +122,7 @@ export function GitCloneModal() {
       return;
     }
 
-    const target = joinFsPath(parent, name);
+    const target = joinPath(parent, name);
     setBusy(true);
     setError(null);
     try {

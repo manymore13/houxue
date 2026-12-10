@@ -1,6 +1,7 @@
 import { backend } from "../services/backend";
 import { useEditorStore } from "../stores/editorStore";
 import { useUiStore } from "../stores/uiStore";
+import { dirname, joinPath, normalizePath, pathKey } from "./pathUtils";
 
 export type ResolvedMarkdownLink =
   | { kind: "external"; url: string; display: string }
@@ -99,50 +100,6 @@ export function findHeadingLineByAnchor(markdownContent: string, rawAnchor: stri
   return null;
 }
 
-function isWindowsStylePath(p: string): boolean {
-  return /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith("\\\\") || p.includes("\\");
-}
-
-function normalizeResolvedPath(baseDir: string, relPath: string): string {
-  const useBackslash = isWindowsStylePath(baseDir) || isWindowsStylePath(relPath);
-  const sep = useBackslash ? "\\" : "/";
-
-  const cleanRel = relPath.replace(/[\\/]+/g, sep);
-
-  // Absolute Windows drive path or UNC path
-  if (/^[a-zA-Z]:\\/.test(cleanRel) || cleanRel.startsWith("\\\\")) {
-    return cleanRel;
-  }
-
-  // Absolute POSIX path
-  if (!useBackslash && cleanRel.startsWith("/")) {
-    return cleanRel;
-  }
-
-  const normBase = baseDir.replace(/[\\/]+/g, sep).replace(/[\\/]+$/, "");
-  const isPosixAbs = !useBackslash && normBase.startsWith("/");
-  const parts = normBase.split(sep).filter((seg, idx) => seg.length > 0 || (idx === 0 && !useBackslash));
-
-  for (const seg of cleanRel.split(sep)) {
-    if (!seg || seg === ".") continue;
-    if (seg === "..") {
-      // Keep drive root (e.g. "C:") or POSIX root ("")
-      if (parts.length > 1) parts.pop();
-    } else {
-      parts.push(seg);
-    }
-  }
-
-  if (isPosixAbs) {
-    return "/" + parts.filter(Boolean).join("/");
-  }
-  return parts.join(sep);
-}
-
-function parentDirOf(filePath: string): string {
-  const idx = Math.max(filePath.lastIndexOf("\\"), filePath.lastIndexOf("/"));
-  return idx >= 0 ? filePath.slice(0, idx) : filePath;
-}
 
 function parseFileUri(uri: string): string {
   // file:///C:/Users/foo/bar.md -> C:\Users\foo\bar.md
@@ -150,9 +107,9 @@ function parseFileUri(uri: string): string {
   let rest = uri.replace(/^file:\/\//i, "");
   rest = safeDecode(rest);
   if (/^\/[a-zA-Z]:\//.test(rest)) {
-    return rest.slice(1).replace(/\//g, "\\");
+    return normalizePath(rest.slice(1));
   }
-  return rest;
+  return normalizePath(rest);
 }
 
 export function classifyMarkdownHref(
@@ -204,11 +161,11 @@ export function classifyMarkdownHref(
   } else {
     const decodedPath = safeDecode(rawPath);
     if (/^[a-zA-Z]:[\\/]/.test(decodedPath) || decodedPath.startsWith("\\\\")) {
-      resolvedPath = decodedPath.replace(/\//g, "\\");
+      resolvedPath = normalizePath(decodedPath);
     } else if (decodedPath.startsWith("/") && rootPath) {
-      resolvedPath = normalizeResolvedPath(rootPath, decodedPath.replace(/^\/+/, ""));
+      resolvedPath = joinPath(rootPath, decodedPath.replace(/^\/+/, ""));
     } else {
-      resolvedPath = normalizeResolvedPath(parentDirOf(docPath), decodedPath);
+      resolvedPath = joinPath(dirname(docPath), decodedPath);
     }
   }
 
@@ -286,10 +243,10 @@ export async function openMarkdownLink(
   await editor.openFile(resolved.filePath, rootPath);
 
   if (resolved.anchor) {
-    const normTarget = resolved.filePath.replace(/\//g, "\\").toLowerCase();
+    const normTarget = pathKey(resolved.filePath);
     const openedTab = useEditorStore
       .getState()
-      .tabs.find((t) => t.path.replace(/\//g, "\\").toLowerCase() === normTarget);
+      .tabs.find((t) => pathKey(t.path) === normTarget);
     if (openedTab && !openedTab.isBinary && !openedTab.isVirtual) {
       const line = findHeadingLineByAnchor(openedTab.content, resolved.anchor);
       if (line !== null) {

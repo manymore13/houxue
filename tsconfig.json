@@ -16,5 +16,8 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Unit tests run on Node's built-in runner (node --test); its types come from
+  // @types/node, which the app bundle does not depend on.
+  "exclude": ["src/**/*.test.ts"]
 }

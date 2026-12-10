@@ -7,6 +7,7 @@ import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
+import { joinPath } from "../../utils/pathUtils";
 import {
   IdeaBuildHammerIcon,
   IdeaRunIcon,
@@ -79,9 +80,7 @@ export function BreadcrumbToolbar() {
     const isFileSeg = segIdx === relSegments.length - 1;
     const targetSegments = isFileSeg ? relSegments.slice(0, -1) : dirSegments;
     const targetDir =
-      targetSegments.length === 0
-        ? rootPath
-        : `${rootPath}\\${targetSegments.join("\\")}`;
+      targetSegments.length === 0 ? rootPath : joinPath(rootPath, ...targetSegments);
 
     try {
       const children = await backend.readDir(targetDir, rootPath);

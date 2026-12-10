@@ -261,7 +261,7 @@ function DualImageDiffViewer({ diff }: { diff: GitDiffPayload }) {
       <div className="h-[24px] px-2.5 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between gap-2 text-[11.5px] shrink-0 select-none">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="text-[#000000] font-normal shrink-0">Before / Current</span>
-          <span className="text-[#787878] truncate">{diff.path.replace(/\//g, "\\")}</span>
+          <span className="text-[#787878] truncate">{diff.path}</span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="flex items-center bg-white border border-[#C4C4C4] rounded-[2px] p-0.5 gap-0.5">
@@ -491,7 +491,7 @@ export function ImageDiffViewer({ diff }: { diff: GitDiffPayload }) {
       {/* Version + file path bar (matches IntelliJ IDEA Classic Diff header) */}
       <div className="h-[22px] px-2.5 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center gap-1.5 text-[11.5px] shrink-0 select-none">
         <span className="text-[#000000] font-normal shrink-0">{versionLabel}</span>
-        <span className="text-[#787878] truncate">{diff.path.replace(/\//g, "\\")}</span>
+        <span className="text-[#787878] truncate">{diff.path}</span>
       </div>
 
       {activeUrl ? (

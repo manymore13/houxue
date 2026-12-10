@@ -3,6 +3,7 @@ import { Clock, RotateCcw, Tag, X } from "lucide-react";
 import { useEditorStore } from "../../stores/editorStore";
 import { useLocalHistoryStore } from "../../stores/localHistoryStore";
 import { useUiStore } from "../../stores/uiStore";
+import { pathKey } from "../../utils/pathUtils";
 
 function formatTimestamp(ts: number): string {
   const d = new Date(ts);
@@ -79,7 +80,7 @@ export function LocalHistoryModal() {
 
   const entries = useMemo(() => {
     if (!activeTab) return [];
-    const key = activeTab.path.replace(/\//g, "\\").toLowerCase();
+    const key = pathKey(activeTab.path);
     return historyByPath[key] ?? [];
   }, [activeTab, historyByPath]);
 

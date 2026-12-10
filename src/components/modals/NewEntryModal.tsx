@@ -4,6 +4,7 @@ import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { dirname, isSamePath, normalizePath, pathKey } from "../../utils/pathUtils";
 
 function resolveTargetParent(
   rootPath: string,
@@ -11,21 +12,18 @@ function resolveTargetParent(
   dirChildren: Record<string, { path: string; isDir: boolean }[]>,
 ): string {
   if (!selectedPath) return rootPath;
-  const normRoot = rootPath.replace(/\//g, "\\");
-  const normSel = selectedPath.replace(/\//g, "\\");
-  if (normSel.toLowerCase() === normRoot.toLowerCase()) return normRoot;
+  const normRoot = normalizePath(rootPath);
+  const normSel = normalizePath(selectedPath);
+  if (isSamePath(normSel, normRoot)) return normRoot;
   // Check if selectedPath is a known directory
   if (dirChildren[normSel]) return normSel;
   for (const list of Object.values(dirChildren)) {
-    const match = list.find((n) => n.path.toLowerCase() === normSel.toLowerCase());
+    const match = list.find((n) => pathKey(n.path) === pathKey(normSel));
     if (match) {
-      if (match.isDir) return match.path;
-      const idx = match.path.lastIndexOf("\\");
-      return idx > 0 ? match.path.slice(0, idx) : normRoot;
+      return match.isDir ? match.path : dirname(match.path);
     }
   }
-  const idx = normSel.lastIndexOf("\\");
-  return idx > 0 ? normSel.slice(0, idx) : normRoot;
+  return dirname(normSel) || normRoot;
 }
 
 export function NewEntryModal() {

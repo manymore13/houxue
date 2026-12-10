@@ -25,49 +25,7 @@ import type {
   UpdateCheckResult,
   UpdateProgressEvent,
 } from "../types/models";
-
-function joinLocalPath(baseFile: string, rel: string): string {
-  const isWindowsPath =
-    /^[a-zA-Z]:[\\/]/.test(baseFile) || baseFile.startsWith("\\\\") || baseFile.includes("\\");
-  if (isWindowsPath) {
-    const cleanRel = rel.replace(/\//g, "\\");
-    if (/^[a-zA-Z]:[\\/]/.test(cleanRel) || cleanRel.startsWith("\\\\")) {
-      return cleanRel;
-    }
-    const normalizedBase = baseFile.replace(/\//g, "\\");
-    const lastSlash = normalizedBase.lastIndexOf("\\");
-    const dir = lastSlash >= 0 ? normalizedBase.slice(0, lastSlash) : normalizedBase;
-    const parts = dir.split("\\");
-    for (const seg of cleanRel.split("\\")) {
-      if (!seg || seg === ".") continue;
-      if (seg === "..") {
-        if (parts.length > 1) parts.pop();
-      } else {
-        parts.push(seg);
-      }
-    }
-    return parts.join("\\");
-  }
-
-  const cleanRel = rel.replace(/\\/g, "/");
-  if (cleanRel.startsWith("/")) {
-    return cleanRel;
-  }
-  const normalizedBase = baseFile.replace(/\\/g, "/");
-  const lastSlash = normalizedBase.lastIndexOf("/");
-  const dir = lastSlash >= 0 ? normalizedBase.slice(0, lastSlash) : "";
-  const isAbs = dir.startsWith("/");
-  const parts = dir.split("/").filter(Boolean);
-  for (const seg of cleanRel.split("/")) {
-    if (!seg || seg === ".") continue;
-    if (seg === "..") {
-      if (parts.length > 0) parts.pop();
-    } else {
-      parts.push(seg);
-    }
-  }
-  return (isAbs ? "/" : "") + parts.join("/");
-}
+import { dirname, joinPath } from "../utils/pathUtils";
 
 export const tauriBackend: BackendAdapter = {
   isTauri: true,
@@ -153,7 +111,7 @@ export const tauriBackend: BackendAdapter = {
       return relSrc;
     }
     const decodedRel = decodeURIComponent(relSrc);
-    const fullPath = joinLocalPath(docPath, decodedRel);
+    const fullPath = joinPath(dirname(docPath), decodedRel);
     return convertFileSrc(fullPath);
   },
 
