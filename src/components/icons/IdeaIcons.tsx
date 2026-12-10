@@ -3,7 +3,7 @@ import houxueLogoUrl from "../../assets/houxue-logo.png";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
-/** Houxue mascot app logo */
+/** Houxue app logo */
 export function HouxueLogoIcon({ size = 16, className = "" }: { size?: number; className?: string }) {
   return (
     <img
