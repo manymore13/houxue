@@ -13,7 +13,8 @@ import { changedSignatures, seedSignatures, watchableDirs } from "../utils/fsSyn
  *  1. watcher events → refresh only the affected parent folders (cheap);
  *  2. watcher failure / window focus → full rescan, because events may have
  *     been dropped while the OS watcher was deaf or the window was in the
- *     background;
+ *     background (a watcher *failure* also re-arms the backend watcher, since a
+ *     deaf handle never reports again);
  *  3. low-frequency timestamp poll → catches missed events without re-reading
  *     every folder (a directory's mtime moves when entries are added/removed).
  */
@@ -56,6 +57,13 @@ export function useFsSync() {
       .onFsChanged((ev) => {
         if (useUiStore.getState().powerSaveMode) return;
         if (ev.rescan) {
+          // The watcher itself failed (usually a Windows buffer overflow). The
+          // OS handle may be permanently deaf, so re-arm the backend watcher
+          // before rebuilding the view — this event is the only warning we get.
+          const root = useWorkspaceStore.getState().rootPath;
+          if (root) {
+            void backend.watchWorkspace(root).catch(() => {});
+          }
           rescan();
           return;
         }
