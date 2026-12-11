@@ -54,10 +54,15 @@
    - **小尺寸必须扁平化**：母版 1024 是立体渲染（斜面 + 白晕 + 投影），等比缩到 16–64px 会塌成灰雾；且 Windows Shell 合成任务栏图标时还会再软掉约 1.5px（实测：48px 源帧锐度 42，任务栏实拍仅 16）。因此 `scripts/gen-icons.py` 对 ≤64px 生成「扁平简化版」（保留 H 轮廓与青色横梁位置，去掉渐变/光晕/投影），128px 以上仍用母版立体版。
    - 图标梯度固定为 10 档 `16/20/24/32/40/48/64/96/128/256`（200% DPI 下任务栏取 48）；ICO 内 ≤128 用 32bpp DIB、256 用 PNG。改母版后重跑 `python scripts/gen-icons.py` 即可全量重生成。
 
+11. **Git 凭据传递路径**：令牌只能通过 `GIT_CONFIG_*` 环境变量（`http.<scope>.extraheader` + 置空 `credential.helper`）传给 `git`，**禁止**写进命令行参数（同机进程可读）或内嵌进 clone URL（会进 `.git/config`）。因此 `git_clone` 的 `origin` 天然是干净 URL，不要恢复 `remote set-url` 的补丁式写法。
+12. **阻塞 IO 必须下沉**：`read_dir`、`write_file`、`create_entry`、`save_pasted_image`、`rename_entry`、`trash_entry`、`path_kind`、`dir_signatures`、`reveal_in_explorer` 均为 `async fn` + `tokio::task::spawn_blocking`；同步实现以 `*_sync` 保留给单元测试调用。新增同类命令必须照此办理，否则会阻塞 IPC 线程冻结窗口。
+
 ## 4. 常用命令与验证标准
 - 前端浏览器预览：`npm run dev`（`http://localhost:5173/`）
 - 桌面端开发联调：`npm run tauri dev`
 - 交付前必跑验证：
-  - `npm run build`（`tsc --noEmit && vite build` 零错误）
+  - `npm run build`（`tsc --noEmit` + 清理 `dist/` + `vite build`，零错误）
+  - `npm run test:unit`（`node --test`，需要 Node ≥ 22.18 的类型剥离）
   - `cargo test --manifest-path src-tauri/Cargo.toml`（全部单元与 E2E 测试通过）
+  - `npm run check:versions`（6 处版本号一致性；CI 已接入）
 - Git 提交规范：遵循 Conventional Commits（如 `feat(menu): ...`、`fix(git): ...`），按功能模块分笔提交；**提交说明（subject 与 body）一律用英文**，与既有历史保持一致，不要写中文。

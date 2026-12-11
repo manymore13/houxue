@@ -11,6 +11,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Bilingual `README.md` / `README.zh-CN.md`, Apache-2.0 `LICENSE`, `NOTICE`, `TRADEMARK.md`, community templates, and cross-platform GitHub Actions CI & Release workflows.
 - Indexed **Large File Viewer** for streaming multi-hundred-MB files with fast search.
 - Local HTML preview server and unified IntelliJ-style context menus.
+- `npm run check:versions` verifies that `package.json`, `package-lock.json`,
+  `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`
+  agree; CI runs it together with the frontend unit tests on Node 24.
+- `scripts/clean-dist.mjs` replaces the Python helper, so `npm run build` can
+  start from an empty `dist/` on any machine with Node.
+
+### Changed
+- **Git credentials no longer travel on the command line.** `clone`, `fetch`,
+  `pull` and `push` pass the `Authorization` header as `GIT_CONFIG_*`
+  environment variables instead of `-c http.<url>.extraheader=…` arguments, and
+  `clone` no longer embeds the token in the remote URL (so `origin` is clean by
+  construction and the post-clone rewrite is gone).
+- Filesystem commands (`read_dir`, `write_file`, `create_entry`,
+  `save_pasted_image`, `rename_entry`, `trash_entry`, `path_kind`,
+  `dir_signatures`, `reveal_in_explorer`) run on blocking threads instead of the
+  IPC thread, so a slow network share no longer freezes the window.
+- Restored window layout is clamped to the current viewport, and the bottom tool
+  window is capped at 60% of the window height (the spec limit) instead of 78%.
+
+### Fixed
+- Desktop builds with the placeholder updater key now report available releases
+  through the GitHub API and offer the release page, instead of failing the
+  update check and offering an install that cannot work.
+- A failing OS watcher re-arms itself (the view refresh already existed, but the
+  deaf handle was never replaced).
+- `reveal_in_explorer` opens Finder/`xdg-open` on macOS and Linux and returns an
+  error where it cannot work, instead of silently succeeding.
+- The clone-authentication integration test is deterministic again: accepted
+  sockets inherit non-blocking mode on Windows, so the fixture closed connections
+  mid-response (`Recv failure: Connection was aborted`), and the auth challenge
+  response carried a duplicated blank line.
+
+### Security
+- Credential files are written with mode `0600` on Unix; the remaining
+  plaintext-at-rest tradeoff and the localhost preview server are documented in
+  [SECURITY.md](SECURITY.md).
 
 ## [0.2.2] - 2026-12-10
 

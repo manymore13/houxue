@@ -1,8 +1,20 @@
 # Houxue 技术与产品规格说明书（SPEC.md）
 
-> **版本**：v1.0
+> **版本**：v1.0（桌面端基线）
 > **目标平台**：Windows 10 / Windows 11（64-bit，系统原生 WebView2）
-> **工作区根目录**：`d:\dev\houxue`
+> **工作区根目录**：`D:\dev\IDER`（本仓库）
+>
+> **状态说明（2026-12）**：本文是 0.1.0 时期的桌面端 v1.0 规格，仍可用于对照布局、
+> 尺寸、性能预算与交互约定，但已**晚于当前实现**。以下内容以代码与
+> [AGENTS.md](AGENTS.md) / [CHANGELOG.md](CHANGELOG.md) 为准：
+> - 技术栈已升级为 React 19 + Vite 6 + Zustand 5（本文写的是 React 18/Vite），
+>   并保持 CodeMirror 6 + `@codemirror/merge`；
+> - 新增 Android（平板）目标：桌面端用系统 `git` CLI，移动端用进程内 libgit2，
+>   终端在移动端替换为内置 workspace shell；
+> - 新增 Large File Viewer（>10MB 流式虚拟读取）、本地 HTML 预览服务器、
+>   Darcula / High Contrast 主题、Local History、Power Save Mode、可录制 Keymap、
+>   OTA 更新器（含镜像前缀）与统一右键菜单；
+> - “Git 必须使用系统 CLI”仅适用于桌面；移动端没有 `git` 二进制，必须走 libgit2。
 
 ---
 
