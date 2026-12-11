@@ -125,18 +125,16 @@ async fn run_git(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
 /// Config overrides that make CLI git authenticate with the token saved in
 /// Settings instead of the OS credential manager.
 ///
-/// Desktop `fetch` / `pull` / `push` shell out to the `git` binary, which falls
-/// back to GCM by default: the stored token was ignored, and a 401 could open an
-/// interactive prompt that hangs an operation started from the UI.
-async fn remote_auth_args(root: &str, remote: Option<&str>) -> Vec<String> {
-    let Some(remote) = remote else {
-        return Vec::new();
-    };
-    let Ok(bytes) = run_git(root, &["remote", "get-url", remote]).await else {
-        return Vec::new();
-    };
-    let url = String::from_utf8_lossy(&bytes).trim().to_string();
-    let Ok(parsed) = url::Url::parse(&url) else {
+/// Desktop `fetch` / `pull` / `push` / `clone` shell out to the `git` binary,
+/// which falls back to GCM by default: the stored token was ignored, and a 401
+/// could open an interactive prompt that hangs an operation started from the UI.
+///
+/// The overrides travel as `GIT_CONFIG_*` environment variables rather than
+/// `-c key=value` arguments. An argument is readable by every other process on
+/// the machine (Task Manager's command line, `ps`), and it used to carry the
+/// `Authorization: Basic …` header in clear text.
+fn auth_config_env(url: &str) -> Vec<(String, String)> {
+    let Ok(parsed) = url::Url::parse(url.trim()) else {
         return Vec::new();
     };
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -145,7 +143,7 @@ async fn remote_auth_args(root: &str, remote: Option<&str>) -> Vec<String> {
     let Some(host) = parsed.host_str() else {
         return Vec::new();
     };
-    let Some((username, token)) = crate::git_credentials::resolve_credential_for_url(&url) else {
+    let Some((username, token)) = crate::git_credentials::resolve_credential_for_url(url) else {
         return Vec::new();
     };
 
@@ -156,18 +154,44 @@ async fn remote_auth_args(root: &str, remote: Option<&str>) -> Vec<String> {
         None => format!("{}://{}/", parsed.scheme(), host),
     };
 
-    vec![
-        "-c".to_string(),
-        format!("http.{scope}.extraheader=Authorization: Basic {basic}"),
-        "-c".to_string(),
+    config_env_pairs(vec![
+        (
+            format!("http.{scope}.extraheader"),
+            format!("Authorization: Basic {basic}"),
+        ),
         // Keep the helper from duplicating the token into the OS credential store.
-        "credential.helper=".to_string(),
-    ]
+        ("credential.helper".to_string(), String::new()),
+    ])
+}
+
+/// Encodes `key=value` pairs as `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_<i>` /
+/// `GIT_CONFIG_VALUE_<i>` — the environment form of `git -c key=value`.
+fn config_env_pairs(pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+    if pairs.is_empty() {
+        return Vec::new();
+    }
+    let mut env = vec![("GIT_CONFIG_COUNT".to_string(), pairs.len().to_string())];
+    for (index, (key, value)) in pairs.into_iter().enumerate() {
+        env.push((format!("GIT_CONFIG_KEY_{index}"), key));
+        env.push((format!("GIT_CONFIG_VALUE_{index}"), value));
+    }
+    env
+}
+
+async fn remote_auth_env(root: &str, remote: Option<&str>) -> Vec<(String, String)> {
+    let Some(remote) = remote else {
+        return Vec::new();
+    };
+    let Ok(bytes) = run_git(root, &["remote", "get-url", remote]).await else {
+        return Vec::new();
+    };
+    let url = String::from_utf8_lossy(&bytes).trim().to_string();
+    auth_config_env(&url)
 }
 
 /// `run_git` for network commands: non-interactive and token-aware.
 async fn run_git_net(root: &str, remote: Option<&str>, args: &[&str]) -> Result<Vec<u8>, String> {
-    let extra = remote_auth_args(root, remote).await;
+    let extra = remote_auth_env(root, remote).await;
 
     let mut cmd = Command::new("git");
     cmd.env("GIT_OPTIONAL_LOCKS", "0")
@@ -178,9 +202,7 @@ async fn run_git_net(root: &str, remote: Option<&str>, args: &[&str]) -> Result<
         .arg("core.quotepath=false")
         .arg("-c")
         .arg("credential.interactive=false");
-    for arg in &extra {
-        cmd.arg(arg);
-    }
+    cmd.envs(extra);
     cmd.args(args);
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
@@ -1324,13 +1346,14 @@ pub async fn git_clone(
     }
 
     // Private HTTPS remotes need the token stored under 设置 → Git: `git clone`
-    // runs non-interactively (GIT_TERMINAL_PROMPT=0), so credentials are embedded
-    // into the clone URL and then scrubbed from `origin` once the clone lands.
-    let credential = crate::git_credentials::resolve_credential_for_url(clean_url);
-    let authed_url = credential.as_ref().and_then(|(username, token)| {
-        crate::git_credentials::with_credentials(clean_url, username, token)
-    });
-    let token = credential.as_ref().map(|(_, token)| token.clone());
+    // runs non-interactively (GIT_TERMINAL_PROMPT=0), so the credentials are
+    // passed as `http.<scope>.extraheader` config overrides. They go through the
+    // environment, not the argument list, so the token never shows up in the
+    // process command line — and `origin` is written with the clean URL because
+    // the URL itself never carried a secret.
+    let token = crate::git_credentials::resolve_credential_for_url(clean_url)
+        .map(|(_, token)| token);
+    let auth_env = auth_config_env(clean_url);
 
     let mut cmd = Command::new("git");
     cmd.env("GIT_TERMINAL_PROMPT", "0")
@@ -1342,12 +1365,7 @@ pub async fn git_clone(
         .arg("core.quotepath=false")
         .arg("-c")
         .arg("credential.interactive=false");
-
-    if authed_url.is_some() {
-        // The URL already carries the token; a helper would only duplicate it
-        // into the OS credential store.
-        cmd.arg("-c").arg("credential.helper=");
-    }
+    cmd.envs(auth_env);
 
     cmd.arg("clone");
 
@@ -1358,8 +1376,7 @@ pub async fn git_clone(
         }
     }
 
-    cmd.arg(authed_url.as_deref().unwrap_or(clean_url))
-        .arg(&target_path);
+    cmd.arg(clean_url).arg(&target_path);
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
@@ -1395,17 +1412,8 @@ pub async fn git_clone(
         return Err(failure);
     }
 
-    // The clone URL carried the token; drop it from origin so `.git/config` (and
-    // any later `git remote -v`) never shows the secret.
-    if authed_url.is_some() {
-        let _ = Command::new("git")
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .current_dir(&target_path)
-            .args(["remote", "set-url", "origin", clean_url])
-            .output()
-            .await;
-    }
-
+    // `origin` was written from the clean URL: the token travelled through the
+    // process environment, so `.git/config` never contained it.
     let resolved = fs::canonicalize(&target_path).unwrap_or(target_path);
     let raw = resolved.to_string_lossy().to_string();
     #[cfg(target_os = "windows")]
@@ -1819,7 +1827,7 @@ mod tests {
     /// `fetch` / `pull` / `push` must authenticate with the token saved in
     /// Settings instead of relying on the OS credential manager.
     #[tokio::test]
-    async fn remote_auth_args_embed_saved_token_for_https_only() {
+    async fn remote_auth_env_embeds_saved_token_for_https_only() {
         let root = make_temp_dir("remote-auth");
         let root_str = root.to_string_lossy().to_string();
         git_init(root_str.clone()).await.unwrap();
@@ -1829,8 +1837,8 @@ mod tests {
             .unwrap();
 
         // No credential stored yet → nothing injected.
-        assert!(remote_auth_args(&root_str, Some("origin")).await.is_empty());
-        assert!(remote_auth_args(&root_str, None).await.is_empty());
+        assert!(remote_auth_env(&root_str, Some("origin")).await.is_empty());
+        assert!(remote_auth_env(&root_str, None).await.is_empty());
 
         let credentials_path = root.join("git_credentials.json");
         crate::git_credentials::save_credential_to_path(
@@ -1842,25 +1850,47 @@ mod tests {
         .unwrap();
         crate::git_credentials::configure_credentials_path(credentials_path);
 
-        let args = remote_auth_args(&root_str, Some("origin")).await;
-        let header = args
-            .iter()
-            .find(|a| a.contains("extraheader=Authorization: Basic "))
-            .unwrap_or_else(|| panic!("no auth header in {args:?}"));
-        assert!(
-            header.starts_with("http.https://gitee.com/.extraheader=Authorization: Basic "),
-            "unexpected scope: {header}"
+        let env = remote_auth_env(&root_str, Some("origin")).await;
+        let get = |key: &str| {
+            env.iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_else(|| panic!("missing {key} in {env:?}"))
+        };
+        assert_eq!(get("GIT_CONFIG_COUNT"), "2");
+        assert_eq!(
+            get("GIT_CONFIG_KEY_0"),
+            "http.https://gitee.com/.extraheader"
         );
         // base64("alice:tok-1")
-        assert!(header.ends_with("YWxpY2U6dG9rLTE="), "unexpected value: {header}");
-        assert!(args.iter().any(|a| a == "credential.helper="));
+        assert_eq!(
+            get("GIT_CONFIG_VALUE_0"),
+            "Authorization: Basic YWxpY2U6dG9rLTE="
+        );
+        // The helper is disabled so the token is not copied into the OS store.
+        assert_eq!(get("GIT_CONFIG_KEY_1"), "credential.helper");
+        assert_eq!(get("GIT_CONFIG_VALUE_1"), "");
 
         // SSH remotes authenticate through the agent, never with a token.
         run_git(&root_str, &["remote", "set-url", "origin", "git@gitee.com:u/r.git"])
             .await
             .unwrap();
-        assert!(remote_auth_args(&root_str, Some("origin")).await.is_empty());
+        assert!(remote_auth_env(&root_str, Some("origin")).await.is_empty());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The auth header must travel through the environment: putting it on the
+    /// command line made the token readable by other local processes.
+    #[test]
+    fn auth_config_is_encoded_as_git_config_env() {
+        let env = config_env_pairs(vec![
+            ("http.https://host/.extraheader".to_string(), "Authorization: Basic x".to_string()),
+            ("credential.helper".to_string(), String::new()),
+        ]);
+        assert_eq!(env[0], ("GIT_CONFIG_COUNT".to_string(), "2".to_string()));
+        assert!(!env.iter().any(|(key, _)| key == "-c"));
+        assert!(env.iter().all(|(key, _)| key.starts_with("GIT_CONFIG_")));
+        assert!(config_env_pairs(Vec::new()).is_empty());
     }
 }

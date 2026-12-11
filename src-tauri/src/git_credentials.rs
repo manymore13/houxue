@@ -122,6 +122,24 @@ fn load_records_from_path(path: &Path) -> Result<Vec<GitCredentialRecord>, Strin
         .map_err(|e| format!("解析凭据文件失败: {e}"))
 }
 
+/// Tightens the credential file's permissions (best effort).
+///
+/// Tokens are stored in clear text so both the desktop CLI engine and the
+/// mobile libgit2 engine can read them without a platform keyring dependency.
+/// The container therefore has to be private: on Unix the file is chmod-ed to
+/// 0600; on Windows `%APPDATA%` is already ACL-ed to the current account.
+fn restrict_permissions(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+}
+
 fn save_records_to_path(path: &Path, records: &[GitCredentialRecord]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
@@ -130,12 +148,15 @@ fn save_records_to_path(path: &Path, records: &[GitCredentialRecord]) -> Result<
         serde_json::to_string_pretty(records).map_err(|e| format!("序列化凭据失败: {e}"))?;
     let tmp_path = path.with_extension("json.tmp");
     if fs::write(&tmp_path, &json).is_ok() {
+        restrict_permissions(&tmp_path);
         if fs::rename(&tmp_path, path).is_ok() {
             return Ok(());
         }
         let _ = fs::remove_file(&tmp_path);
     }
-    fs::write(path, json).map_err(|e| format!("写入凭据失败: {e}"))
+    fs::write(path, json).map_err(|e| format!("写入凭据失败: {e}"))?;
+    restrict_permissions(path);
+    Ok(())
 }
 
 pub fn list_credentials_from_path(path: &Path) -> Result<Vec<GitCredentialSummary>, String> {
@@ -211,24 +232,6 @@ pub fn configure_credentials_path(path: PathBuf) {
 pub fn resolve_credential_for_url(url_or_host: &str) -> Option<(String, String)> {
     let path = CREDENTIALS_PATH.get()?;
     resolve_credential_from_path(path, url_or_host)
-}
-
-/// Embeds username / token into an HTTP(S) URL so a non-interactive `git clone`
-/// can authenticate.
-///
-/// Returns `None` for SSH remotes (they use the agent, never a stored token) and
-/// for URLs that cannot be parsed — callers then clone the plain URL.
-pub fn with_credentials(raw_url: &str, username: &str, token: &str) -> Option<String> {
-    if username.is_empty() || token.is_empty() {
-        return None;
-    }
-    let mut parsed = Url::parse(raw_url.trim()).ok()?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return None;
-    }
-    parsed.set_username(username).ok()?;
-    parsed.set_password(Some(token)).ok()?;
-    Some(parsed.to_string())
 }
 
 /// Strips a secret from CLI output so a failing clone never echoes the token.
@@ -442,29 +445,6 @@ mod tests {
         assert_eq!(load_identity_from_path(&path).unwrap(), Some(saved));
 
         let _ = fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn embeds_credentials_in_https_urls_only() {
-        assert_eq!(
-            with_credentials("https://gitee.com/user/repo.git", "alice", "tok-123").unwrap(),
-            "https://alice:tok-123@gitee.com/user/repo.git"
-        );
-        // Existing credentials are replaced, not appended to.
-        assert_eq!(
-            with_credentials("https://old:secret@gitee.com/user/repo", "alice", "new").unwrap(),
-            "https://alice:new@gitee.com/user/repo"
-        );
-        // Special characters in the token must not break URL parsing.
-        assert_eq!(
-            with_credentials("https://gitee.com/u/r.git", "alice", "a@b/c:d").unwrap(),
-            "https://alice:a%40b%2Fc%3Ad@gitee.com/u/r.git"
-        );
-        // SSH remotes keep using the agent.
-        assert_eq!(with_credentials("git@gitee.com:u/r.git", "alice", "tok"), None);
-        assert_eq!(with_credentials("not a url", "alice", "tok"), None);
-        assert_eq!(with_credentials("https://gitee.com/u/r.git", "", "tok"), None);
-        assert_eq!(with_credentials("https://gitee.com/u/r.git", "alice", ""), None);
     }
 
     #[test]
