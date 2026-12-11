@@ -237,6 +237,18 @@ pub(crate) fn split_name_dir(rel: &str) -> (String, String) {
     }
 }
 
+/// Recognises the failures that just mean "no history to show" — a workspace
+/// that is not a repository, or a repository without a first commit. The Log
+/// view renders those as an empty list, while every other failure is reported.
+fn is_empty_history_error(message: &str) -> bool {
+    let lower = message.to_lowercase();
+    lower.contains("not a git repository")
+        || lower.contains("does not have any commits yet")
+        || lower.contains("bad default revision")
+        || lower.contains("ambiguous argument")
+        || lower.contains("unknown revision")
+}
+
 /// Recognises git's authentication failures so the UI can point at the token.
 fn looks_like_auth_failure(message: &str) -> bool {    let lower = message.to_lowercase();
     [
@@ -805,7 +817,11 @@ pub async fn git_log(
             let text = String::from_utf8_lossy(&bytes);
             Ok(parse_git_log_records(&text))
         }
-        Err(_) => Ok(vec![]),
+        // No repository / no commits yet means "empty history", which is not an
+        // error the UI should report. Anything else must reach the Log view
+        // instead of looking like a repository without commits.
+        Err(err) if is_empty_history_error(&err) => Ok(vec![]),
+        Err(err) => Err(err),
     }
 }
 

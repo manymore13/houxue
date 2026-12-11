@@ -315,9 +315,18 @@ export const useGitStore = create<GitState>((set, get) => ({
       } else if (reset && list.length === 0) {
         set({ selectedCommit: null, commitFiles: [], commitBranches: [], selectedCommitFile: null, selectedDiff: null });
       }
-    } catch {
+    } catch (err) {
       if (seq !== workspaceSyncSeq) return;
       set({ commits: [], logHasMore: false });
+      // A non-repository (or a repository without commits) is not an error; the
+      // backend already reports those as an empty list. Anything that reaches
+      // here while the workspace *is* a repository must not look like "no
+      // commits".
+      if (get().isRepo) {
+        useUiStore
+          .getState()
+          .pushToast("warning", `Failed to load Git log: ${String(err)}`);
+      }
     }
   },
 
