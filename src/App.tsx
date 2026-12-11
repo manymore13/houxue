@@ -107,6 +107,16 @@ export default function App() {
     wasNarrowRef.current = isNarrow;
   }, [isNarrow]);
 
+  // A layout restored from a larger window (or a window that just shrank) must
+  // not let the side/bottom panes swallow the editor.
+  useEffect(() => {
+    const { clampLayoutToViewport } = useUiStore.getState();
+    clampLayoutToViewport();
+    const onResize = () => clampLayoutToViewport();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
   // Apply active IDE theme to root element
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

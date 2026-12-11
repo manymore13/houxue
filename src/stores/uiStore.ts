@@ -123,6 +123,8 @@ interface UiState {
 
   setLeftWidth: (w: number) => void;
   setBottomHeight: (h: number) => void;
+  /** Re-applies the viewport bounds after the window was resized. */
+  clampLayoutToViewport: () => void;
   toggleLeftTab: (tab: LeftToolTab) => void;
   setLeftOpen: (open: boolean) => void;
   toggleBottomTab: (tab: BottomToolTab) => void;
@@ -166,6 +168,26 @@ interface UiState {
 export const DEFAULT_LEFT_WIDTH = 240;
 export const DEFAULT_BOTTOM_HEIGHT = 260;
 
+/**
+ * Viewport bounds for the resizable panes.
+ *
+ * The sidebar may take at most 45% of the width (capped at 480px) and the
+ * bottom tool window at most 60% of the height, which is what keeps the editor
+ * usable after a session restores a layout that was saved on a much larger
+ * window.
+ */
+export function clampLeftWidth(width: number): number {
+  if (typeof window === "undefined") return width;
+  const maxW = Math.min(480, Math.max(240, Math.floor(window.innerWidth * 0.45)));
+  return Math.min(maxW, Math.max(160, Math.round(width)));
+}
+
+export function clampBottomHeight(height: number): number {
+  if (typeof window === "undefined") return height;
+  const maxH = Math.max(240, Math.floor(window.innerHeight * 0.6));
+  return Math.min(maxH, Math.max(140, Math.round(height)));
+}
+
 let nextToastId = 1;
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -205,13 +227,16 @@ export const useUiStore = create<UiState>((set, get) => ({
   ...DEFAULT_IDE_SETTINGS,
 
   setLeftWidth: (w) => {
-    const maxW = Math.min(480, Math.max(240, Math.floor(window.innerWidth * 0.45)));
-    set({ leftWidth: Math.min(maxW, Math.max(160, Math.round(w))) });
+    set({ leftWidth: clampLeftWidth(w) });
   },
   setBottomHeight: (h) => {
-    const maxH = Math.max(240, Math.floor(window.innerHeight * 0.78));
-    set({ bottomHeight: Math.min(maxH, Math.max(140, Math.round(h))) });
+    set({ bottomHeight: clampBottomHeight(h) });
   },
+  clampLayoutToViewport: () =>
+    set((s) => ({
+      leftWidth: clampLeftWidth(s.leftWidth),
+      bottomHeight: clampBottomHeight(s.bottomHeight),
+    })),
 
   toggleLeftTab: (tab) => {
     const { leftOpen, leftTab, zenMode } = get();
@@ -404,8 +429,9 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   applyLayoutFromSession: (patch) =>
     set((s) => ({
-      leftWidth: patch.leftWidth ?? s.leftWidth,
-      bottomHeight: patch.bottomHeight ?? s.bottomHeight,
+      leftWidth: patch.leftWidth !== undefined ? clampLeftWidth(patch.leftWidth) : s.leftWidth,
+      bottomHeight:
+        patch.bottomHeight !== undefined ? clampBottomHeight(patch.bottomHeight) : s.bottomHeight,
       leftOpen: patch.leftOpen ?? s.leftOpen,
       leftTab: patch.leftTab ?? s.leftTab,
       bottomOpen: patch.bottomOpen ?? s.bottomOpen,
