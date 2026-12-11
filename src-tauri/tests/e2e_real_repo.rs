@@ -1,6 +1,6 @@
 use houxue_lib::fs::{
-    create_entry_inner, read_dir, read_file_sync, rename_entry, trash_entry, write_file_inner,
-    SelfWriteGuard,
+    create_entry_inner, read_dir_sync, read_file_sync, rename_entry_sync, trash_entry_sync,
+    write_file_inner, SelfWriteGuard,
 };
 use houxue_lib::git::{
     git_branches, git_checkout, git_commit, git_commit_files, git_create_branch, git_diff_content,
@@ -268,7 +268,7 @@ async fn e2e_1_fs_tree_crud_safe_delete_large_and_binary() {
     let guard = SelfWriteGuard::default();
 
     // 1. Directory tree read (root & nested Chinese dir)
-    let root_nodes = read_dir(root_str.clone(), root_str.clone()).unwrap();
+    let root_nodes = read_dir_sync(root_str.clone(), root_str.clone()).unwrap();
     assert!(!root_nodes.iter().any(|n| n.name == ".git"), ".git must be hidden");
     assert!(root_nodes.iter().any(|n| n.name == ".gitignore"));
     assert!(root_nodes.iter().any(|n| n.name == "中文目录" && n.is_dir));
@@ -277,7 +277,7 @@ async fn e2e_1_fs_tree_crud_safe_delete_large_and_binary() {
     assert!(root_nodes[..first_file_idx].iter().all(|n| n.is_dir));
 
     let cn_dir_str = root.join("中文目录").to_string_lossy().to_string();
-    let cn_nodes = read_dir(cn_dir_str.clone(), root_str.clone()).unwrap();
+    let cn_nodes = read_dir_sync(cn_dir_str.clone(), root_str.clone()).unwrap();
     let doc_node = cn_nodes
         .iter()
         .find(|n| n.name == "测试文档.md")
@@ -331,12 +331,12 @@ async fn e2e_1_fs_tree_crud_safe_delete_large_and_binary() {
     assert_eq!(written.eol, "CRLF");
     assert_eq!(written.content, "第一行\r\n第二行中文内容");
 
-    let renamed_file = rename_entry(created_file.clone(), "重命名笔记.md".to_string()).unwrap();
+    let renamed_file = rename_entry_sync(created_file.clone(), "重命名笔记.md".to_string()).unwrap();
     assert!(!Path::new(&created_file).exists());
     assert!(Path::new(&renamed_file).exists());
 
     // Safe delete to OS trash
-    trash_entry(renamed_file.clone()).unwrap();
+    trash_entry_sync(renamed_file.clone()).unwrap();
     assert!(!Path::new(&renamed_file).exists(), "trashed file must be removed from disk");
     #[cfg(target_os = "windows")]
     {

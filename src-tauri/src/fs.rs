@@ -169,8 +169,7 @@ fn mime_for_ext(path: &Path) -> &'static str {
     }
 }
 
-#[tauri::command]
-pub fn read_dir(path: String, root: String) -> Result<Vec<FileNode>, String> {
+pub fn read_dir_sync(path: String, root: String) -> Result<Vec<FileNode>, String> {
     let dir_path = PathBuf::from(&path);
     let root_path = PathBuf::from(&root);
     let entries = fs::read_dir(&dir_path).map_err(|e| format!("读取目录失败: {e}"))?;
@@ -217,6 +216,17 @@ pub fn read_dir(path: String, root: String) -> Result<Vec<FileNode>, String> {
     Ok(nodes)
 }
 
+/// Reads a directory on a blocking thread.
+///
+/// A `read_dir` over a slow or disconnected network share can take seconds;
+/// running it directly would block the IPC thread and freeze the window.
+#[tauri::command]
+pub async fn read_dir(path: String, root: String) -> Result<Vec<FileNode>, String> {
+    tokio::task::spawn_blocking(move || read_dir_sync(path, root))
+        .await
+        .map_err(|e| format!("读取目录任务异常: {e}"))?
+}
+
 /// Structural fingerprint of a directory.
 ///
 /// Adding, removing or renaming an entry bumps the directory mtime, while
@@ -251,9 +261,15 @@ fn dir_signature_of(path: &str) -> DirSignature {
     }
 }
 
-#[tauri::command]
-pub fn dir_signatures(paths: Vec<String>) -> Vec<DirSignature> {
+pub fn dir_signatures_sync(paths: Vec<String>) -> Vec<DirSignature> {
     paths.iter().map(|p| dir_signature_of(p)).collect()
+}
+
+#[tauri::command]
+pub async fn dir_signatures(paths: Vec<String>) -> Vec<DirSignature> {
+    tokio::task::spawn_blocking(move || dir_signatures_sync(paths))
+        .await
+        .unwrap_or_default()
 }
 
 pub fn read_file_sync(path: String) -> Result<FileContentPayload, String> {
@@ -378,12 +394,15 @@ pub fn write_file_inner(
 }
 
 #[tauri::command]
-pub fn write_file(
+pub async fn write_file(
     path: String,
     content: String,
     guard: tauri::State<'_, SelfWriteGuard>,
 ) -> Result<(), String> {
-    write_file_inner(&path, &content, guard.inner())
+    let guard = guard.inner().clone();
+    tokio::task::spawn_blocking(move || write_file_inner(&path, &content, &guard))
+        .await
+        .map_err(|e| format!("写入文件任务异常: {e}"))?
 }
 
 pub fn save_pasted_image_inner(
@@ -443,12 +462,15 @@ pub fn save_pasted_image_inner(
 }
 
 #[tauri::command]
-pub fn save_pasted_image(
+pub async fn save_pasted_image(
     doc_path: String,
     base64_png: String,
     guard: tauri::State<'_, SelfWriteGuard>,
 ) -> Result<String, String> {
-    save_pasted_image_inner(&doc_path, &base64_png, guard.inner())
+    let guard = guard.inner().clone();
+    tokio::task::spawn_blocking(move || save_pasted_image_inner(&doc_path, &base64_png, &guard))
+        .await
+        .map_err(|e| format!("保存图片任务异常: {e}"))?
 }
 
 pub fn create_entry_inner(
@@ -477,17 +499,19 @@ pub fn create_entry_inner(
 }
 
 #[tauri::command]
-pub fn create_entry(
+pub async fn create_entry(
     parent_dir: String,
     name: String,
     is_dir: bool,
     guard: tauri::State<'_, SelfWriteGuard>,
 ) -> Result<String, String> {
-    create_entry_inner(&parent_dir, &name, is_dir, guard.inner())
+    let guard = guard.inner().clone();
+    tokio::task::spawn_blocking(move || create_entry_inner(&parent_dir, &name, is_dir, &guard))
+        .await
+        .map_err(|e| format!("创建条目任务异常: {e}"))?
 }
 
-#[tauri::command]
-pub fn rename_entry(old_path: String, new_name: String) -> Result<String, String> {
+pub fn rename_entry_sync(old_path: String, new_name: String) -> Result<String, String> {
     let clean_name = validate_entry_name(&new_name)?;
     let old = PathBuf::from(&old_path);
     let parent = old.parent().ok_or("无效的路径")?;
@@ -507,7 +531,13 @@ pub fn rename_entry(old_path: String, new_name: String) -> Result<String, String
 }
 
 #[tauri::command]
-pub fn trash_entry(path: String) -> Result<(), String> {
+pub async fn rename_entry(old_path: String, new_name: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || rename_entry_sync(old_path, new_name))
+        .await
+        .map_err(|e| format!("重命名任务异常: {e}"))?
+}
+
+pub fn trash_entry_sync(path: String) -> Result<(), String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         trash::delete(&path).map_err(|e| format!("移入回收站失败: {e}"))
@@ -524,8 +554,14 @@ pub fn trash_entry(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn path_kind(path: String) -> String {
-    let p = PathBuf::from(&path);
+pub async fn trash_entry(path: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || trash_entry_sync(path))
+        .await
+        .map_err(|e| format!("移入回收站任务异常: {e}"))?
+}
+
+pub fn path_kind_sync(path: &str) -> String {
+    let p = PathBuf::from(path);
     match fs::metadata(&p) {
         Ok(meta) => {
             if meta.is_dir() {
@@ -539,7 +575,19 @@ pub fn path_kind(path: String) -> String {
 }
 
 #[tauri::command]
-pub fn reveal_in_explorer(path: String) -> Result<(), String> {
+pub async fn path_kind(path: String) -> String {
+    tokio::task::spawn_blocking(move || path_kind_sync(&path))
+        .await
+        .unwrap_or_else(|_| "missing".to_string())
+}
+
+/// Opens the system file manager with `path` selected.
+///
+/// Windows uses `explorer /select`, macOS `open -R`; on Linux the closest
+/// equivalent is opening the containing folder. Returning an error instead of
+/// silently succeeding keeps the "Show in Explorer" menu item honest on
+/// platforms that cannot do it.
+pub fn reveal_in_explorer_sync(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -556,12 +604,47 @@ pub fn reveal_in_explorer(path: String) -> Result<(), String> {
         cmd.creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("无法打开资源管理器: {e}"))?;
+        Ok(())
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("open")
+            .arg("-R")
+            .arg(&path)
+            .status()
+            .map_err(|e| format!("无法打开访达: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("无法在访达中显示该文件".to_string())
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos"), not(any(target_os = "android", target_os = "ios"))))]
+    {
+        let target = Path::new(&path);
+        let dir = if target.is_dir() {
+            target.to_path_buf()
+        } else {
+            target.parent().map(|p| p.to_path_buf()).unwrap_or_default()
+        };
+        std::process::Command::new("xdg-open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("无法打开文件管理器: {e}"))?;
+        Ok(())
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = path;
+        Err("此平台不支持在文件管理器中显示".to_string())
     }
-    Ok(())
+}
+
+#[tauri::command]
+pub async fn reveal_in_explorer(path: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || reveal_in_explorer_sync(path))
+        .await
+        .map_err(|e| format!("打开资源管理器任务异常: {e}"))?
 }
 
 #[cfg(test)]
@@ -602,7 +685,7 @@ mod tests {
         fs::create_dir_all(dir.join("文档 目录")).unwrap();
         fs::write(dir.join("01-中文.md"), "内容").unwrap();
 
-        let nodes = read_dir(
+        let nodes = read_dir_sync(
             dir.to_string_lossy().to_string(),
             dir.to_string_lossy().to_string(),
         )
@@ -682,14 +765,14 @@ mod tests {
         assert!(create_entry_inner(&dir_str, "draft.md", false, &guard).is_err());
 
         // Case-only rename should succeed on Windows
-        let renamed = rename_entry(created, "Draft.md".to_string()).unwrap();
+        let renamed = rename_entry_sync(created, "Draft.md".to_string()).unwrap();
         assert!(Path::new(&renamed).exists());
         assert!(renamed.ends_with("Draft.md"));
 
-        assert_eq!(path_kind(dir_str.clone()), "dir");
-        assert_eq!(path_kind(renamed.clone()), "file");
+        assert_eq!(path_kind_sync(&dir_str), "dir");
+        assert_eq!(path_kind_sync(&renamed), "file");
         assert_eq!(
-            path_kind(dir.join("missing.md").to_string_lossy().to_string()),
+            path_kind_sync(&dir.join("missing.md").to_string_lossy()),
             "missing"
         );
 
