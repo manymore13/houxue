@@ -78,13 +78,17 @@ fn write_response(
     status: &str,
     body: &[u8],
     extra_header: Option<&str>,
+    keep_alive: bool,
 ) -> std::io::Result<()> {
     let mut head = format!(
-        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/octet-stream\r\n",
-        body.len()
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: {}\r\nContent-Type: application/octet-stream\r\n",
+        body.len(),
+        if keep_alive { "keep-alive" } else { "close" }
     );
     if let Some(header) = extra_header {
-        head.push_str(header);
+        // Header blocks must end with exactly one blank line: the caller passes
+        // the header without a trailing CRLF.
+        head.push_str(header.trim_end());
         head.push_str("\r\n");
     }
     head.push_str("\r\n");
@@ -93,74 +97,116 @@ fn write_response(
     stream.flush()
 }
 
+/// Serves every request that arrives on the connection.
+///
+/// Two details matter for `git`'s libcurl client, and both used to make this
+/// test flaky with `Recv failure: Connection was aborted`:
+///
+/// * the accepted socket must be put back into blocking mode — on Windows it
+///   inherits `O_NONBLOCK` from the listener, so the read returns `WouldBlock`
+///   immediately and the handler closed the connection while the response was
+///   still in flight;
+/// * the connection is kept alive across requests, because a socket that is
+///   closed right after `write_all` can reach the client as an RST instead of a
+///   clean end of response.
 fn handle(mut stream: TcpStream, root: &Path) {
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let Ok(read_half) = stream.try_clone() else {
         return;
     };
     let mut reader = BufReader::new(read_half);
 
-    let mut request_line = String::new();
-    if reader.read_line(&mut request_line).is_err() {
-        return;
-    }
-
-    let mut authorized = false;
     loop {
-        let mut header = String::new();
-        match reader.read_line(&mut header) {
-            Ok(0) | Err(_) => break,
+        let mut request_line = String::new();
+        match reader.read_line(&mut request_line) {
+            Ok(0) | Err(_) => return,
             Ok(_) => {}
         }
-        let trimmed = header.trim_end();
-        if trimmed.is_empty() {
-            break;
+        if request_line.trim().is_empty() {
+            return;
         }
-        if let Some(value) = trimmed.strip_prefix("Authorization: ") {
-            authorized = value.trim() == expected_authorization();
+
+        let mut authorized = false;
+        let mut client_closes = false;
+        loop {
+            let mut header = String::new();
+            match reader.read_line(&mut header) {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {}
+            }
+            let trimmed = header.trim_end();
+            if trimmed.is_empty() {
+                break;
+            }
+            if let Some((name, value)) = trimmed.split_once(':') {
+                if name.eq_ignore_ascii_case("authorization") {
+                    authorized = value.trim() == expected_authorization();
+                } else if name.eq_ignore_ascii_case("connection") {
+                    client_closes = value.trim().eq_ignore_ascii_case("close");
+                }
+            }
         }
-    }
 
-    if !authorized {
-        let _ = write_response(
-            &mut stream,
-            "401 Unauthorized",
-            b"auth required",
-            Some("WWW-Authenticate: Basic realm=\"houxue-test\"\r\n"),
-        );
-        return;
-    }
-
-    // `GET /repo.git/info/refs?service=git-upload-pack` → serve `info/refs`;
-    // git then falls back to the dumb protocol, which is what this server speaks.
-    let raw_path = request_line.split_whitespace().nth(1).unwrap_or("/");
-    let no_query = raw_path.split('?').next().unwrap_or("/");
-    let rel = no_query
-        .trim_start_matches('/')
-        .strip_prefix("repo.git/")
-        .unwrap_or("");
-
-    if rel.is_empty() || rel.contains("..") {
-        let _ = write_response(&mut stream, "404 Not Found", b"not found", None);
-        return;
-    }
-
-    match fs::read(root.join(rel)) {
-        Ok(bytes) => {
-            let _ = write_response(&mut stream, "200 OK", &bytes, None);
+        if !authorized {
+            let _ = write_response(
+                &mut stream,
+                "401 Unauthorized",
+                b"auth required",
+                Some("WWW-Authenticate: Basic realm=\"houxue-test\""),
+                !client_closes,
+            );
+            if client_closes {
+                return;
+            }
+            continue;
         }
-        Err(_) => {
-            let _ = write_response(&mut stream, "404 Not Found", b"not found", None);
+
+        // `GET /repo.git/info/refs?service=git-upload-pack` → serve `info/refs`;
+        // git then falls back to the dumb protocol, which is what this server
+        // speaks.
+        let raw_path = request_line.split_whitespace().nth(1).unwrap_or("/");
+        let no_query = raw_path.split('?').next().unwrap_or("/");
+        let rel = no_query
+            .trim_start_matches('/')
+            .strip_prefix("repo.git/")
+            .unwrap_or("");
+
+        let response = if rel.is_empty() || rel.contains("..") {
+            Err(())
+        } else {
+            fs::read(root.join(rel)).map_err(|_| ())
+        };
+
+        let wrote = match response {
+            Ok(bytes) => write_response(&mut stream, "200 OK", &bytes, None, !client_closes),
+            Err(()) => write_response(
+                &mut stream,
+                "404 Not Found",
+                b"not found",
+                None,
+                !client_closes,
+            ),
+        };
+        if wrote.is_err() || client_closes {
+            return;
         }
     }
 }
 
 /// Serves `root` over HTTP with Basic auth; returns the clone URL and a stop flag.
+///
+/// Each accepted connection gets its own thread: libcurl opens a second
+/// connection while the first one is still being served, and a serial accept
+/// loop left that second request hanging until the client aborted it.
 fn spawn_server(root: PathBuf) -> (String, Arc<AtomicBool>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
     let port = listener.local_addr().expect("local addr").port();
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = Arc::clone(&stop);
+    let root = Arc::new(root);
     listener
         .set_nonblocking(true)
         .expect("nonblocking listener");
@@ -168,7 +214,10 @@ fn spawn_server(root: PathBuf) -> (String, Arc<AtomicBool>) {
     thread::spawn(move || {
         while !stop_flag.load(Ordering::Relaxed) {
             match listener.accept() {
-                Ok((stream, _)) => handle(stream, &root),
+                Ok((stream, _)) => {
+                    let root = Arc::clone(&root);
+                    thread::spawn(move || handle(stream, root.as_ref()));
+                }
                 Err(_) => thread::sleep(Duration::from_millis(5)),
             }
         }
