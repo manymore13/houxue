@@ -50,7 +50,12 @@ export function UpdateModal() {
   const installUpdate = useUpdateStore((s) => s.installUpdate);
   const skipCurrentUpdate = useUpdateStore((s) => s.skipCurrentUpdate);
   const openReleasePage = useUpdateStore((s) => s.openReleasePage);
-  const { supportsNativeUpdater } = usePlatform();
+  const installMode = useUpdateStore((s) => s.installMode);
+  const { supportsNativeUpdater, isMobile } = usePlatform();
+
+  // A desktop build without a configured signing key reports updates through
+  // the GitHub API and can only send the user to the release page.
+  const canAutoInstall = supportsNativeUpdater && installMode === "native";
 
   const notesHtml = useMemo(() => {
     const body = updateInfo?.body?.trim();
@@ -229,9 +234,11 @@ export function UpdateModal() {
           {/* Portable / manual download hint */}
           <div className="pt-1 text-[11px] text-[#6E6E6E] flex items-center justify-between gap-2 border-t border-[#EEEEEE]">
             <span>
-              {supportsNativeUpdater
-                ? "Using Windows Portable (.zip) or prefer manual install?"
-                : "Download the latest signed Android APK from GitHub Releases."}
+              {canAutoInstall
+                ? "Prefer a manual install?"
+                : isMobile
+                  ? "Download the latest signed Android APK from GitHub Releases."
+                  : "This build cannot install updates in place — download the installer from GitHub Releases."}
             </span>
             <button
               type="button"
@@ -281,13 +288,17 @@ export function UpdateModal() {
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    void (supportsNativeUpdater ? installUpdate() : openReleasePage())
-                  }
+                  onClick={() => void (canAutoInstall ? installUpdate() : openReleasePage())}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] font-medium"
                 >
-                  {supportsNativeUpdater ? <Download size={12} /> : <ExternalLink size={12} />}
-                  <span>{supportsNativeUpdater ? "Update & Restart" : "Download APK"}</span>
+                  {canAutoInstall ? <Download size={12} /> : <ExternalLink size={12} />}
+                  <span>
+                    {canAutoInstall
+                      ? "Update & Restart"
+                      : isMobile
+                        ? "Download APK"
+                        : "Open Release Page"}
+                  </span>
                 </button>
               </>
             )}

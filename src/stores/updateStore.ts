@@ -15,12 +15,23 @@ export type UpdateStatus =
   | "installing"
   | "error";
 
+/**
+ * How this build can apply an update.
+ *
+ * `native`  — the Tauri updater has a signing key and can install in place.
+ * `manual`  — no signing key (developer / fork builds) or no native updater at
+ *             all (Android): the version check still works, but the user gets
+ *             the GitHub Releases page instead of an in-place install.
+ */
+export type UpdateInstallMode = "native" | "manual";
+
 interface UpdateState {
   status: UpdateStatus;
   updateInfo: UpdateCheckResult | null;
   progress: UpdateProgressEvent | null;
   error: string | null;
   lastCheckedAt: number | null;
+  installMode: UpdateInstallMode;
 
   checkForUpdates: (options?: { silent?: boolean }) => Promise<void>;
   installUpdate: () => Promise<void>;
@@ -31,6 +42,18 @@ interface UpdateState {
 const DEFAULT_RELEASES_URL = "https://github.com/manymore13/houxue/releases/latest";
 const GITHUB_LATEST_RELEASE_API =
   "https://api.github.com/repos/manymore13/houxue/releases/latest";
+
+/** Mirrors `ERR_UPDATER_NOT_CONFIGURED` in `src-tauri/src/updater.rs`. */
+const ERR_UPDATER_NOT_CONFIGURED = "UPDATER_NOT_CONFIGURED";
+
+function isUpdaterNotConfigured(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.includes(ERR_UPDATER_NOT_CONFIGURED);
+}
+
+function appVersion(): string {
+  return typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.0.0";
+}
 
 function parseSemverParts(raw: string): { nums: [number, number, number]; pre: string } {
   const clean = raw.trim().replace(/^v/i, "");
@@ -109,6 +132,7 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   progress: null,
   error: null,
   lastCheckedAt: null,
+  installMode: "native",
 
   checkForUpdates: async (options) => {
     const silent = options?.silent ?? false;
@@ -141,13 +165,27 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
           // keep fallback
         }
       }
-      const result =
-        !caps.supportsNativeUpdater && backend.isTauri
-          ? await checkGitHubReleaseFallback(
-              typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.0.0",
-              ui.updateMirrorPrefix || undefined,
-            )
-          : await backend.updaterCheck(ui.updateMirrorPrefix || undefined);
+
+      // Browser preview has no native updater; Android ships without one. On
+      // desktop the updater exists but is only usable once a signing key is
+      // configured — an unconfigured build must still report "update
+      // available" instead of failing the whole check.
+      const canUseNative = !backend.isTauri || caps.supportsNativeUpdater;
+      const mirror = ui.updateMirrorPrefix || undefined;
+      let usedFallback = !canUseNative;
+      let result: UpdateCheckResult;
+      if (!canUseNative) {
+        result = await checkGitHubReleaseFallback(appVersion(), mirror);
+      } else {
+        try {
+          result = await backend.updaterCheck(mirror);
+        } catch (err) {
+          if (!backend.isTauri || !isUpdaterNotConfigured(err)) throw err;
+          usedFallback = true;
+          result = await checkGitHubReleaseFallback(appVersion(), mirror);
+        }
+      }
+      set({ installMode: usedFallback ? "manual" : "native" });
       const now = Date.now();
 
       if (result.available && result.version) {
@@ -202,10 +240,20 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   },
 
   installUpdate: async () => {
-    const { status } = get();
+    const { status, installMode } = get();
     if (status === "downloading" || status === "installing") return;
 
     const ui = useUiStore.getState();
+
+    // No signing key: there is nothing to verify, so don't pretend to install.
+    // Send the user to the release page the check already resolved.
+    if (installMode === "manual") {
+      await get().openReleasePage();
+      set({ status: "idle" });
+      ui.setStatusMessage("Opening the GitHub release page for manual install");
+      return;
+    }
+
     set({
       status: "downloading",
       progress: { downloaded: 0, total: null, percent: 0 },

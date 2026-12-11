@@ -15,6 +15,13 @@ use url::Url;
 pub const DEFAULT_UPDATE_ENDPOINT: &str =
     "https://github.com/manymore13/houxue/releases/latest/download/latest.json";
 pub const RELEASES_BASE_URL: &str = "https://github.com/manymore13/houxue/releases";
+/// Stable machine-readable prefix for "this build has no signing key".
+///
+/// A desktop build without a configured updater pubkey cannot verify or install
+/// an OTA package, but it can still tell the user that a newer release exists.
+/// The UI matches this token and falls back to the public GitHub Releases API
+/// instead of showing a raw error.
+pub const ERR_UPDATER_NOT_CONFIGURED: &str = "UPDATER_NOT_CONFIGURED";
 #[cfg(desktop)]
 const PLACEHOLDER_PUBKEY: &str = "REPLACE_WITH_YOUR_TAURI_UPDATER_PUBLIC_KEY";
 
@@ -114,10 +121,9 @@ pub async fn updater_check(
     if is_placeholder_pubkey(&app) {
         // Still allow checking latest.json version metadata? tauri-plugin-updater parses pubkey
         // when building the updater, so surface a clear message instead of a raw base64 error.
-        return Err(
-            "Updater signing public key is not configured yet (developer/fork build). You can still download releases manually from GitHub."
-                .to_string(),
-        );
+        return Err(format!(
+            "{ERR_UPDATER_NOT_CONFIGURED}: Updater signing public key is not configured yet (developer/fork build). You can still download releases manually from GitHub."
+        ));
     }
 
     builder = builder.timeout(std::time::Duration::from_secs(20));
