@@ -39,7 +39,7 @@
    - 展开语义：`toggleDir`/`expandDir` **必须重新 readDir**（缓存只用于即时显示），否则收起期间的新增文件永远不出现。
 7. **Power Save Mode 语义**：开启后跳过自动保存定时器、失焦自动保存与后台 `fs:changed` / `git:dirty` 刷新，但手动 `Ctrl+S` 与 `Reload All from Disk` 保持可用。
 8. **Git Tag 与 Push 语义**：
-   - `GitPushModal`（`Ctrl+Shift+K` / 工具栏与菜单 Push / `Commit and Push...`）提供双栏待推送 Commits + 变更文件预览、Tag 预览、`Push tags`（`Current Branch` / `All`，持久化上次偏好）与 `Force Push`（`--force-with-lease`）。
+   - `GitPushModal`（`Ctrl+Shift+K` / 工具栏与菜单 Push / `Commit and Push...`）提供双栏待推送 Commits（含行内 Tag 徽章）+ 变更文件预览、未推送 Tag 预览（勾选 `Push tags` 时异步调用 `git_remote_tags` 与远端求差集，仅展示远端缺失的新 Tag，断网时降级提示）、`Push tags`（`Current Branch` / `All`，持久化上次偏好）与 `Force Push`（`--force-with-lease`）。
    - 后端 `git_push` 分步执行分支推送与 Tag 推送（避免 `git push --tags` 漏推分支），且 `Current Branch` 模式通过 `git tag --merged HEAD` 一并推送当前分支可达的轻量与附注 Tag（避免原生 `--follow-tags` 忽略轻量 Tag）。
 9. **CI 发布约束与 AI 辅助发版流程**：
    - `.github/workflows/release.yml` 采用 `prepare` → `publish-tauri` 两阶段流水线：顶层 `concurrency` 按版本分组（`release-${{ inputs.version || github.ref }}`，`cancel-in-progress: true`），避免同版本重跑冲突；`prepare` 单 Job 解析 `v*` Tag（或 `workflow_dispatch` `version` 输入）、按版本号是否含 `-` 自动判定 `prerelease`、按 `CHANGELOG.md` 对应章节 → GitHub `generate-notes` API → `git log` 三级兜底生成 Release Notes，并预先创建/更新唯一的 Draft Release。
@@ -60,4 +60,5 @@
 - 交付前必跑验证：
   - `npm run build`（`tsc --noEmit && vite build` 零错误）
   - `cargo test --manifest-path src-tauri/Cargo.toml`（全部单元与 E2E 测试通过）
+  - **UI / 交互改动必做真实点击验证**：凡修改前端组件、菜单、弹窗、样式或交互流程，交付前必须启动 `npm run dev`（`http://localhost:5173/`）并通过浏览器实际打开页面，点击并操作本次涉及的核心入口与状态分支，确认**界面布局无错位/遮挡、交互符合直觉、浏览器 Console 零报错**；若涉及原生 Tauri IPC 而浏览器 Mock 无法覆盖，须在交付说明中明确标注未覆盖的桌面端验证项。
 - Git 提交规范：遵循 Conventional Commits（如 `feat(menu): ...`、`fix(git): ...`），按功能模块分笔提交；**提交说明（subject 与 body）一律用英文**，与既有历史保持一致，不要写中文。
