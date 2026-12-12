@@ -1991,6 +1991,46 @@ pub async fn git_push_preview(root: String) -> Result<GitPushPreview, String> {
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
+pub async fn git_remote_tags(root: String, remote: Option<String>) -> Result<Vec<String>, String> {
+    tokio::task::spawn_blocking(move || {
+        let repo = open_repo(&root)?;
+        let remote_name = match remote.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(r) => r.to_string(),
+            None => {
+                let target = resolve_push_target(&repo);
+                if !target.has_remote {
+                    return Ok(vec![]);
+                }
+                target.remote
+            }
+        };
+        let mut remote_obj = repo
+            .find_remote(&remote_name)
+            .map_err(|e| format!("找不到远程仓库 {remote_name}: {e}"))?;
+        let conn = remote_obj
+            .connect_auth(git2::Direction::Fetch, Some(credential_callbacks()), None)
+            .map_err(|e| format!("连接远程仓库失败: {e}"))?;
+        let list = conn
+            .list()
+            .map_err(|e| format!("读取远端引用失败: {e}"))?;
+        let mut tags = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for head in list {
+            let name = head.name();
+            if let Some(tag_name) = name.strip_prefix("refs/tags/") {
+                if !tag_name.is_empty() && !tag_name.ends_with("^{}") && seen.insert(tag_name.to_string()) {
+                    tags.push(tag_name.to_string());
+                }
+            }
+        }
+        Ok(tags)
+    })
+    .await
+    .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
 pub async fn git_push(
     root: String,
     push_tags: String,

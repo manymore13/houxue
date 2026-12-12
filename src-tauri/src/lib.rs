@@ -131,6 +131,7 @@ pub fn run() {
             git_engine::git_delete_tag,
             git_engine::git_push_tag,
             git_engine::git_push_preview,
+            git_engine::git_remote_tags,
             git_engine::git_push,
             git_engine::git_clone,
             git_credentials::list_git_credentials,

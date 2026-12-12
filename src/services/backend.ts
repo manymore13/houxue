@@ -153,6 +153,7 @@ export interface BackendAdapter {
   ) => Promise<void>;
   gitPushTag: (root: string, name: string, remote?: string) => Promise<string>;
   gitPushPreview: (root: string) => Promise<GitPushPreview>;
+  gitRemoteTags: (root: string, remote?: string) => Promise<string[]>;
   gitPush: (root: string, pushTags: GitPushTagMode, force: boolean) => Promise<string>;
   gitClone: (url: string, targetDir: string, branch?: string) => Promise<string>;
 

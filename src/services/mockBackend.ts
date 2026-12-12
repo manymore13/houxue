@@ -1054,6 +1054,11 @@ export const mockBackend: BackendAdapter = {
     };
   },
 
+  async gitRemoteTags() {
+    // Browser preview: assume existing tags except the newest one are already on remote
+    return tags.slice(1);
+  },
+
   async gitPush(_root, pushTags, force) {
     return `git push${force ? " --force-with-lease" : ""} (tags: ${pushTags}) completed cleanly (mock)`;
   },

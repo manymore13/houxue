@@ -323,6 +323,10 @@ export const tauriBackend: BackendAdapter = {
     return invoke<GitPushPreview>("git_push_preview", { root });
   },
 
+  async gitRemoteTags(root, remote) {
+    return invoke<string[]>("git_remote_tags", { root, remote: remote ?? null });
+  },
+
   async gitPush(root, pushTags, force) {
     return invoke<string>("git_push", { root, pushTags, force });
   },
