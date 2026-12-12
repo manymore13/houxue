@@ -790,7 +790,7 @@ async fn execute_git_subcommand(
         }
         "branch" => {
             if let Some(new_name) = rest.first().filter(|s| !s.starts_with('-')) {
-                crate::git_engine::git_create_branch(root, new_name.clone()).await?;
+                crate::git_engine::git_create_branch(root, new_name.clone(), None, Some(true)).await?;
                 return Ok(format!("Switched to a new branch '{new_name}'"));
             }
             let branches = crate::git_engine::git_branches(root).await?;

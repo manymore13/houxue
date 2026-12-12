@@ -694,6 +694,18 @@ export function LogView() {
                     }
 
                     openContextMenu(e.clientX, e.clientY, [
+                      {
+                        label: "New Branch...",
+                        icon: <GitBranch size={13} strokeWidth={1.6} />,
+                        disabled: !rootPath,
+                        onClick: () => {
+                          useUiStore.getState().setGitNewBranchTarget({
+                            startPoint: c.hash,
+                            shortHash: c.shortHash,
+                            message: c.message,
+                          });
+                        },
+                      },
                       ...tagItems,
                       { divider: true },
                       {

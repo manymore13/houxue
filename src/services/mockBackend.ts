@@ -9,6 +9,8 @@ import type {
   GitDiffPayload,
   GitIdentity,
   GitFileEntry,
+  GitOpOutcome,
+  GitOperationState,
   GitStatusPayload,
   LargeFileInfo,
   LargeFileLinesPayload,
@@ -349,6 +351,8 @@ function resolveDocRelative(docPath: string, rel: string): string {
   }
   return parts.join("\\");
 }
+
+let mockOperationState: GitOperationState = "none";
 
 export const mockBackend: BackendAdapter = {
   isTauri: false,
@@ -803,6 +807,8 @@ export const mockBackend: BackendAdapter = {
       behind: 0,
       staged: gitEntries.filter((e) => e.staged),
       unstaged: gitEntries.filter((e) => !e.staged),
+      operationState: mockOperationState,
+      conflicts: gitEntries.filter((e) => e.status === "C").map((e) => e.path),
     };
   },
 
@@ -927,9 +933,51 @@ export const mockBackend: BackendAdapter = {
     currentBranch = branch.replace(/^origin\//, "");
   },
 
-  async gitCreateBranch(_root, name) {
-    branches.unshift({ name, current: true, remote: false });
-    currentBranch = name;
+  async gitCreateBranch(_root, name, _startPoint, checkout = true) {
+    const clean = name.trim();
+    if (!clean) throw new Error("Branch name cannot be empty");
+    if (branches.some((b) => !b.remote && b.name === clean)) {
+      throw new Error(`fatal: a branch named '${clean}' already exists`);
+    }
+    branches.unshift({ name: clean, current: checkout, remote: false });
+    if (checkout) {
+      currentBranch = clean;
+    }
+  },
+
+  async gitMerge(_root, source): Promise<GitOpOutcome> {
+    return {
+      status: "ok",
+      message: `Merged '${source}' into '${currentBranch}' (mock)`,
+      conflicts: [],
+    };
+  },
+
+  async gitMergeAction(_root, action): Promise<GitOpOutcome> {
+    mockOperationState = "none";
+    gitEntries = gitEntries.filter((e) => e.status !== "C");
+    return { status: "ok", message: `Merge ${action} completed (mock)`, conflicts: [] };
+  },
+
+  async gitRebase(_root, onto): Promise<GitOpOutcome> {
+    return {
+      status: "ok",
+      message: `Rebased '${currentBranch}' onto '${onto}' (mock)`,
+      conflicts: [],
+    };
+  },
+
+  async gitRebaseAction(_root, action): Promise<GitOpOutcome> {
+    mockOperationState = "none";
+    gitEntries = gitEntries.filter((e) => e.status !== "C");
+    return { status: "ok", message: `Rebase ${action} completed (mock)`, conflicts: [] };
+  },
+
+  async gitResolveConflict(_root, path) {
+    const norm = path.replace(/\\/g, "/");
+    gitEntries = gitEntries.map((e) =>
+      e.path.replace(/\\/g, "/") === norm ? { ...e, status: "M", staged: true } : e,
+    );
   },
 
   async gitRemoteOp(_root, op) {

@@ -64,6 +64,13 @@ export interface GitNewTagTarget {
   message?: string;
 }
 
+export interface GitNewBranchTarget {
+  startPoint?: string;
+  label?: string;
+  shortHash?: string;
+  message?: string;
+}
+
 interface UiState {
   leftWidth: number;
   bottomHeight: number;
@@ -95,6 +102,9 @@ interface UiState {
   workspacePickerOpen: boolean;
   gitNewTagTarget: GitNewTagTarget | null;
   gitDeleteTagName: string | null;
+  gitNewBranchTarget: GitNewBranchTarget | null;
+  gitMergeModalOpen: boolean;
+  gitRebaseModalOpen: boolean;
   commitFocusTrigger: number;
 
   // Runtime platform capabilities (detected once on startup, never persisted)
@@ -156,6 +166,9 @@ interface UiState {
   setWorkspacePickerOpen: (v: boolean) => void;
   setGitNewTagTarget: (target: GitNewTagTarget | null) => void;
   setGitDeleteTagName: (name: string | null) => void;
+  setGitNewBranchTarget: (target: GitNewBranchTarget | null) => void;
+  setGitMergeModalOpen: (v: boolean) => void;
+  setGitRebaseModalOpen: (v: boolean) => void;
   closeAllModals: () => void;
   updateSettings: (patch: Partial<IdeSettings>) => void;
   adjustUiFontSize: (delta: number) => void;
@@ -221,6 +234,9 @@ export const useUiStore = create<UiState>((set, get) => ({
   workspacePickerOpen: false,
   gitNewTagTarget: null,
   gitDeleteTagName: null,
+  gitNewBranchTarget: null,
+  gitMergeModalOpen: false,
+  gitRebaseModalOpen: false,
   commitFocusTrigger: 0,
   skippedUpdateVersion: null,
   platformInfo: null,
@@ -333,6 +349,9 @@ export const useUiStore = create<UiState>((set, get) => ({
   setWorkspacePickerOpen: (v) => set({ workspacePickerOpen: v }),
   setGitNewTagTarget: (target) => set({ gitNewTagTarget: target }),
   setGitDeleteTagName: (name) => set({ gitDeleteTagName: name }),
+  setGitNewBranchTarget: (target) => set({ gitNewBranchTarget: target }),
+  setGitMergeModalOpen: (v) => set({ gitMergeModalOpen: v }),
+  setGitRebaseModalOpen: (v) => set({ gitRebaseModalOpen: v }),
   setPlatformInfo: (info) => set({ platformInfo: info }),
   closeAllModals: () =>
     set({
@@ -351,6 +370,9 @@ export const useUiStore = create<UiState>((set, get) => ({
       workspacePickerOpen: false,
       gitNewTagTarget: null,
       gitDeleteTagName: null,
+      gitNewBranchTarget: null,
+      gitMergeModalOpen: false,
+      gitRebaseModalOpen: false,
     }),
 
   updateSettings: (patch) =>

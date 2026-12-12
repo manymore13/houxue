@@ -6,10 +6,13 @@ import type {
   DiffViewMode,
   GitDiffPayload,
   GitFileEntry,
+  GitMergeOptions,
+  GitOperationState,
   GitPushTagMode,
   GitSubTab,
 } from "../types/models";
 import { backend } from "../services/backend";
+import { useEditorStore } from "./editorStore";
 import { useUiStore } from "./uiStore";
 
 interface GitState {
@@ -19,6 +22,8 @@ interface GitState {
   behind: number;
   staged: GitFileEntry[];
   unstaged: GitFileEntry[];
+  operationState: GitOperationState;
+  conflicts: string[];
   branches: BranchInfo[];
   tags: string[];
   subTab: GitSubTab;
@@ -56,7 +61,32 @@ interface GitState {
   selectCommit: (root: string, commit: CommitEntry) => Promise<void>;
   selectCommitFile: (root: string, file: CommitFileEntry) => Promise<void>;
   checkoutBranch: (root: string, branch: string) => Promise<void>;
-  createBranch: (root: string, name: string) => Promise<void>;
+  createBranch: (
+    root: string,
+    name: string,
+    startPoint?: string,
+    checkout?: boolean,
+  ) => Promise<boolean>;
+  mergeBranch: (
+    root: string,
+    source: string,
+    options?: GitMergeOptions,
+  ) => Promise<"ok" | "conflict" | "error">;
+  mergeAction: (root: string, action: "continue" | "abort") => Promise<"ok" | "conflict" | "error">;
+  rebaseBranch: (
+    root: string,
+    onto: string,
+    autostash?: boolean,
+  ) => Promise<"ok" | "conflict" | "error">;
+  rebaseAction: (
+    root: string,
+    action: "continue" | "abort" | "skip",
+  ) => Promise<"ok" | "conflict" | "error">;
+  resolveConflict: (
+    root: string,
+    path: string,
+    strategy: "ours" | "theirs",
+  ) => Promise<boolean>;
   remoteOp: (root: string, op: "fetch" | "pull" | "push") => Promise<void>;
   createTag: (
     root: string,
@@ -83,6 +113,8 @@ export const useGitStore = create<GitState>((set, get) => ({
   behind: 0,
   staged: [],
   unstaged: [],
+  operationState: "none",
+  conflicts: [],
   branches: [],
   tags: [],
   subTab: "changes",
@@ -120,6 +152,8 @@ export const useGitStore = create<GitState>((set, get) => ({
       behind: 0,
       staged: [],
       unstaged: [],
+      operationState: "none",
+      conflicts: [],
       branches: [],
       tags: [],
       selectedChange: null,
@@ -167,6 +201,8 @@ export const useGitStore = create<GitState>((set, get) => ({
         behind: status.behind,
         staged: status.staged,
         unstaged: status.unstaged,
+        operationState: status.operationState ?? "none",
+        conflicts: status.conflicts ?? [],
         selectedChange: nextSelected,
       });
 
@@ -184,7 +220,18 @@ export const useGitStore = create<GitState>((set, get) => ({
       }
     } catch {
       if (seq !== workspaceSyncSeq) return;
-      set({ isRepo: false, branch: "", ahead: 0, behind: 0, staged: [], unstaged: [], selectedChange: null, selectedDiff: null });
+      set({
+        isRepo: false,
+        branch: "",
+        ahead: 0,
+        behind: 0,
+        staged: [],
+        unstaged: [],
+        operationState: "none",
+        conflicts: [],
+        selectedChange: null,
+        selectedDiff: null,
+      });
     }
   },
 
@@ -374,6 +421,7 @@ export const useGitStore = create<GitState>((set, get) => ({
       await get().refreshStatus(root);
       await get().refreshBranches(root);
       await get().loadLog(root, true);
+      void useEditorStore.getState().reloadAllFromDisk();
       useUiStore.getState().setStatusMessage(`Checked out branch ${branch}`);
     } catch (err) {
       useUiStore.getState().pushToast("error", `Checkout failed: ${String(err)}`);
@@ -382,16 +430,204 @@ export const useGitStore = create<GitState>((set, get) => ({
     }
   },
 
-  createBranch: async (root, name) => {
-    if (!name.trim()) return;
-    set({ busyAction: `Creating branch ${name}...` });
+  createBranch: async (root, name, startPoint, checkout = true) => {
+    const clean = name.trim();
+    if (!clean) return false;
+    set({ busyAction: `Creating branch ${clean}...` });
     try {
-      await backend.gitCreateBranch(root, name.trim());
+      await backend.gitCreateBranch(root, clean, startPoint, checkout);
       await get().refreshStatus(root);
       await get().refreshBranches(root);
-      useUiStore.getState().pushToast("success", `Created and switched to ${name.trim()}`);
+      await get().loadLog(root, true);
+      if (checkout) {
+        void useEditorStore.getState().reloadAllFromDisk();
+      }
+      const fromLabel = startPoint ? ` from ${startPoint}` : "";
+      useUiStore
+        .getState()
+        .pushToast(
+          "success",
+          checkout
+            ? `Created and switched to '${clean}'${fromLabel}`
+            : `Created branch '${clean}'${fromLabel}`,
+        );
+      return true;
     } catch (err) {
       useUiStore.getState().pushToast("error", `Create branch failed: ${String(err)}`);
+      return false;
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  mergeBranch: async (root, source, options) => {
+    const cleanSource = source.trim();
+    if (!cleanSource) return "error";
+    const cur = get().branch || "HEAD";
+    set({ busyAction: `Merging ${cleanSource} into ${cur}...` });
+    try {
+      const outcome = await backend.gitMerge(root, cleanSource, options);
+      await get().refreshStatus(root);
+      await get().refreshBranches(root);
+      await get().loadLog(root, true);
+      void useEditorStore.getState().reloadAllFromDisk();
+
+      if (outcome.status === "conflict") {
+        set({ subTab: "changes" });
+        useUiStore.getState().setBottomOpen(true);
+        useUiStore
+          .getState()
+          .pushToast(
+            "warning",
+            `Merge conflict (${outcome.conflicts.length} file${outcome.conflicts.length === 1 ? "" : "s"}). Resolve conflicts in Local Changes and click Continue.`,
+          );
+        return "conflict";
+      }
+
+      if (outcome.status === "up_to_date") {
+        useUiStore.getState().pushToast("info", `Already up to date with '${cleanSource}'`);
+      } else {
+        useUiStore
+          .getState()
+          .pushToast("success", `Merged '${cleanSource}' into '${cur}'`);
+      }
+      return "ok";
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Merge failed: ${String(err)}`);
+      return "error";
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  mergeAction: async (root, action) => {
+    const label = action === "abort" ? "Aborting merge..." : "Continuing merge...";
+    set({ busyAction: label });
+    try {
+      const outcome = await backend.gitMergeAction(root, action);
+      await get().refreshStatus(root);
+      await get().refreshBranches(root);
+      await get().loadLog(root, true);
+      void useEditorStore.getState().reloadAllFromDisk();
+
+      if (outcome.status === "conflict") {
+        useUiStore
+          .getState()
+          .pushToast(
+            "warning",
+            `Unresolved conflicts remain (${outcome.conflicts.length}). Resolve all conflicts before continuing.`,
+          );
+        return "conflict";
+      }
+      useUiStore
+        .getState()
+        .pushToast("success", action === "abort" ? "Merge aborted" : "Merge completed");
+      return "ok";
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Merge ${action} failed: ${String(err)}`);
+      return "error";
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  rebaseBranch: async (root, onto, autostash = false) => {
+    const cleanOnto = onto.trim();
+    if (!cleanOnto) return "error";
+    const cur = get().branch || "HEAD";
+    set({ busyAction: `Rebasing ${cur} onto ${cleanOnto}...` });
+    try {
+      const outcome = await backend.gitRebase(root, cleanOnto, autostash);
+      await get().refreshStatus(root);
+      await get().refreshBranches(root);
+      await get().loadLog(root, true);
+      void useEditorStore.getState().reloadAllFromDisk();
+
+      if (outcome.status === "conflict") {
+        set({ subTab: "changes" });
+        useUiStore.getState().setBottomOpen(true);
+        useUiStore
+          .getState()
+          .pushToast(
+            "warning",
+            `Rebase stopped on conflict (${outcome.conflicts.length} file${outcome.conflicts.length === 1 ? "" : "s"}). Resolve conflicts and click Continue.`,
+          );
+        return "conflict";
+      }
+
+      if (outcome.status === "up_to_date") {
+        useUiStore.getState().pushToast("info", `Current branch '${cur}' is up to date with '${cleanOnto}'`);
+      } else {
+        useUiStore
+          .getState()
+          .pushToast("success", `Rebased '${cur}' onto '${cleanOnto}'`);
+      }
+      return "ok";
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Rebase failed: ${String(err)}`);
+      return "error";
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  rebaseAction: async (root, action) => {
+    const label =
+      action === "abort"
+        ? "Aborting rebase..."
+        : action === "skip"
+          ? "Skipping commit..."
+          : "Continuing rebase...";
+    set({ busyAction: label });
+    try {
+      const outcome = await backend.gitRebaseAction(root, action);
+      await get().refreshStatus(root);
+      await get().refreshBranches(root);
+      await get().loadLog(root, true);
+      void useEditorStore.getState().reloadAllFromDisk();
+
+      if (outcome.status === "conflict") {
+        useUiStore
+          .getState()
+          .pushToast(
+            "warning",
+            `Rebase paused on next conflict (${outcome.conflicts.length} file${outcome.conflicts.length === 1 ? "" : "s"}).`,
+          );
+        return "conflict";
+      }
+
+      const doneMsg =
+        action === "abort"
+          ? "Rebase aborted"
+          : action === "skip"
+            ? "Skipped commit; rebase completed"
+            : "Rebase completed";
+      useUiStore.getState().pushToast("success", doneMsg);
+      return "ok";
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Rebase ${action} failed: ${String(err)}`);
+      return "error";
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  resolveConflict: async (root, path, strategy) => {
+    set({ busyAction: `Resolving ${path} (${strategy})...` });
+    try {
+      await backend.gitResolveConflict(root, path, strategy);
+      await get().refreshStatus(root);
+      void useEditorStore.getState().reloadAllFromDisk();
+      useUiStore
+        .getState()
+        .pushToast(
+          "success",
+          `Resolved '${path}' using ${strategy === "ours" ? "Ours" : "Theirs"}`,
+        );
+      return true;
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Resolve conflict failed: ${String(err)}`);
+      return false;
     } finally {
       set({ busyAction: null });
     }

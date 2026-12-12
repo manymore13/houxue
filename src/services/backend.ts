@@ -9,6 +9,8 @@ import type {
   GitCredentialSummary,
   GitDiffPayload,
   GitIdentity,
+  GitMergeOptions,
+  GitOpOutcome,
   GitPushPreview,
   GitPushTagMode,
   GitStatusPayload,
@@ -113,7 +115,28 @@ export interface BackendAdapter {
   gitBranches: (root: string) => Promise<BranchInfo[]>;
   gitTags: (root: string) => Promise<string[]>;
   gitCheckout: (root: string, branch: string) => Promise<void>;
-  gitCreateBranch: (root: string, name: string) => Promise<void>;
+  gitCreateBranch: (
+    root: string,
+    name: string,
+    startPoint?: string,
+    checkout?: boolean,
+  ) => Promise<void>;
+  gitMerge: (
+    root: string,
+    source: string,
+    options?: GitMergeOptions,
+  ) => Promise<GitOpOutcome>;
+  gitMergeAction: (root: string, action: "continue" | "abort") => Promise<GitOpOutcome>;
+  gitRebase: (root: string, onto: string, autostash?: boolean) => Promise<GitOpOutcome>;
+  gitRebaseAction: (
+    root: string,
+    action: "continue" | "abort" | "skip",
+  ) => Promise<GitOpOutcome>;
+  gitResolveConflict: (
+    root: string,
+    path: string,
+    strategy: "ours" | "theirs",
+  ) => Promise<void>;
   gitRemoteOp: (root: string, op: "fetch" | "pull" | "push") => Promise<string>;
   gitCreateTag: (
     root: string,

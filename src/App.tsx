@@ -38,6 +38,9 @@ import { AboutModal } from "./components/modals/AboutModal";
 import { UpdateModal } from "./components/modals/UpdateModal";
 import { GitNewTagModal } from "./components/modals/GitNewTagModal";
 import { GitDeleteTagModal } from "./components/modals/GitDeleteTagModal";
+import { GitNewBranchModal } from "./components/modals/GitNewBranchModal";
+import { GitMergeModal } from "./components/modals/GitMergeModal";
+import { GitRebaseModal } from "./components/modals/GitRebaseModal";
 import { GitPushModal } from "./components/modals/GitPushModal";
 import { GitCloneModal } from "./components/modals/GitCloneModal";
 import { NewWorkspaceModal } from "./components/modals/NewWorkspaceModal";
@@ -505,6 +508,9 @@ export default function App() {
       <UpdateModal />
       <GitNewTagModal />
       <GitDeleteTagModal />
+      <GitNewBranchModal />
+      <GitMergeModal />
+      <GitRebaseModal />
       <GitPushModal />
       <GitCloneModal />
       <NewWorkspaceModal />

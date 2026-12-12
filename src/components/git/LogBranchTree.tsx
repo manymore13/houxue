@@ -7,6 +7,9 @@ import {
   Copy,
   Filter,
   GitBranch,
+  GitCommitHorizontal,
+  GitMerge,
+  Plus,
   Star,
   Tag,
   Trash2,
@@ -86,9 +89,12 @@ export function LogBranchTree({ width }: { width: number }) {
   const branches = useGitStore((s) => s.branches);
   const tags = useGitStore((s) => s.tags);
   const currentBranch = useGitStore((s) => s.branch);
+  const operationState = useGitStore((s) => s.operationState);
   const logBranch = useGitStore((s) => s.logBranch);
   const setLogBranch = useGitStore((s) => s.setLogBranch);
   const checkoutBranch = useGitStore((s) => s.checkoutBranch);
+  const mergeBranch = useGitStore((s) => s.mergeBranch);
+  const rebaseBranch = useGitStore((s) => s.rebaseBranch);
 
   const [query, setQuery] = useState("");
   const [localOpen, setLocalOpen] = useState(true);
@@ -166,15 +172,52 @@ export function LogBranchTree({ width }: { width: number }) {
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
+            const isDetached =
+              !currentBranch || currentBranch === "HEAD" || currentBranch === "(detached)";
+            const opBlocked = operationState !== "none" || isDetached;
+            const curLabel = currentBranch || "HEAD";
             openContextMenu(e.clientX, e.clientY, [
               {
                 label: `Checkout '${b.name}'`,
                 icon: <GitBranch size={13} strokeWidth={1.6} />,
-                disabled: !rootPath || b.current,
+                disabled: !rootPath || b.current || operationState !== "none",
                 onClick: () => {
                   if (rootPath) void checkoutBranch(rootPath, b.name);
                 },
               },
+              {
+                label: `New Branch from '${b.name}'...`,
+                icon: <Plus size={13} strokeWidth={1.8} />,
+                disabled: !rootPath,
+                onClick: () => {
+                  useUiStore.getState().setGitNewBranchTarget({
+                    startPoint: b.name,
+                    label: b.name,
+                  });
+                },
+              },
+              ...(!b.current
+                ? [
+                    { divider: true as const },
+                    {
+                      label: `Merge '${b.name}' into '${curLabel}'`,
+                      icon: <GitMerge size={13} strokeWidth={1.6} />,
+                      disabled: !rootPath || opBlocked,
+                      onClick: () => {
+                        if (rootPath) void mergeBranch(rootPath, b.name);
+                      },
+                    },
+                    {
+                      label: `Rebase '${curLabel}' onto '${b.name}'`,
+                      icon: <GitCommitHorizontal size={13} strokeWidth={1.6} />,
+                      disabled: !rootPath || opBlocked,
+                      onClick: () => {
+                        if (rootPath) void rebaseBranch(rootPath, b.name);
+                      },
+                    },
+                  ]
+                : []),
+              { divider: true },
               {
                 label: isSelected ? "Clear Log Filter" : "Filter Log by Branch",
                 icon: <Filter size={13} strokeWidth={1.6} />,

@@ -113,6 +113,21 @@ export interface GitFileEntry {
   untracked?: boolean;
 }
 
+export type GitOperationState = "none" | "merging" | "rebasing";
+
+export interface GitMergeOptions {
+  noFf?: boolean;
+  squash?: boolean;
+  noCommit?: boolean;
+  ffOnly?: boolean;
+}
+
+export interface GitOpOutcome {
+  status: "ok" | "conflict" | "up_to_date";
+  message: string;
+  conflicts: string[];
+}
+
 export interface GitStatusPayload {
   isRepo: boolean;
   branch: string;
@@ -120,6 +135,8 @@ export interface GitStatusPayload {
   behind: number;
   staged: GitFileEntry[];
   unstaged: GitFileEntry[];
+  operationState: GitOperationState;
+  conflicts: string[];
 }
 
 export interface GitDiffPayload {
