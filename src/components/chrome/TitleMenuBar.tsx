@@ -236,6 +236,7 @@ export function TitleMenuBar() {
 
   const remoteOp = useGitStore((s) => s.remoteOp);
   const refreshStatus = useGitStore((s) => s.refreshStatus);
+  const gitOperationState = useGitStore((s) => s.operationState);
 
   useEffect(() => {
     const syncMaximized = () => {
@@ -765,6 +766,74 @@ export function TitleMenuBar() {
           if (rootPath) useUiStore.getState().setGitPushModalOpen(true);
         },
       },
+      { label: "", divider: true },
+      {
+        label: "New Branch...",
+        disabled: !rootPath,
+        onClick: () => {
+          if (!rootPath) return;
+          const cur = useGitStore.getState().branch || "HEAD";
+          useUiStore.getState().setGitNewBranchTarget({ label: cur });
+        },
+      },
+      {
+        label: "Merge...",
+        disabled: !rootPath,
+        onClick: () => {
+          if (rootPath) useUiStore.getState().setGitMergeModalOpen(true);
+        },
+      },
+      {
+        label: "Rebase...",
+        disabled: !rootPath,
+        onClick: () => {
+          if (rootPath) useUiStore.getState().setGitRebaseModalOpen(true);
+        },
+      },
+      ...(gitOperationState === "merging"
+        ? [
+            { label: "", divider: true },
+            {
+              label: "Continue Merge",
+              disabled: !rootPath,
+              onClick: () => {
+                if (rootPath) void useGitStore.getState().mergeAction(rootPath, "continue");
+              },
+            },
+            {
+              label: "Abort Merge",
+              disabled: !rootPath,
+              onClick: () => {
+                if (rootPath) void useGitStore.getState().mergeAction(rootPath, "abort");
+              },
+            },
+          ]
+        : gitOperationState === "rebasing"
+          ? [
+              { label: "", divider: true },
+              {
+                label: "Continue Rebase",
+                disabled: !rootPath,
+                onClick: () => {
+                  if (rootPath) void useGitStore.getState().rebaseAction(rootPath, "continue");
+                },
+              },
+              {
+                label: "Skip Commit (Rebase)",
+                disabled: !rootPath,
+                onClick: () => {
+                  if (rootPath) void useGitStore.getState().rebaseAction(rootPath, "skip");
+                },
+              },
+              {
+                label: "Abort Rebase",
+                disabled: !rootPath,
+                onClick: () => {
+                  if (rootPath) void useGitStore.getState().rebaseAction(rootPath, "abort");
+                },
+              },
+            ]
+          : []),
       { label: "", divider: true },
       {
         label: "New Tag...",

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Ban,
+  Check,
   CheckSquare,
   Copy,
   FileDiff,
@@ -75,6 +77,8 @@ export function LocalChangesView() {
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const staged = useGitStore((s) => s.staged);
   const unstaged = useGitStore((s) => s.unstaged);
+  const operationState = useGitStore((s) => s.operationState);
+  const busyAction = useGitStore((s) => s.busyAction);
   const selectedChange = useGitStore((s) => s.selectedChange);
   const selectedDiff = useGitStore((s) => s.selectedDiff);
   const refreshStatus = useGitStore((s) => s.refreshStatus);
@@ -83,9 +87,13 @@ export function LocalChangesView() {
   const unstageFiles = useGitStore((s) => s.unstageFiles);
   const rollbackFiles = useGitStore((s) => s.rollbackFiles);
   const commit = useGitStore((s) => s.commit);
+  const mergeAction = useGitStore((s) => s.mergeAction);
+  const rebaseAction = useGitStore((s) => s.rebaseAction);
+  const resolveConflict = useGitStore((s) => s.resolveConflict);
 
   const commitFocusTrigger = useUiStore((s) => s.commitFocusTrigger);
 
+  const [conflictsOpen, setConflictsOpen] = useState(true);
   const [stagedOpen, setStagedOpen] = useState(true);
   const [changesOpen, setChangesOpen] = useState(true);
   const [unversionedOpen, setUnversionedOpen] = useState(true);
@@ -114,8 +122,12 @@ export function LocalChangesView() {
   const treeRef = useRef<HTMLDivElement>(null);
   const msgInputRef = useRef<HTMLTextAreaElement>(null);
 
+  const conflictEntries = useMemo(
+    () => unstaged.filter((e) => e.status === "C"),
+    [unstaged],
+  );
   const trackedUnstaged = useMemo(
-    () => unstaged.filter((e) => !e.untracked && e.status !== "U"),
+    () => unstaged.filter((e) => !e.untracked && e.status !== "U" && e.status !== "C"),
     [unstaged],
   );
   const unversionedFiles = useMemo(
@@ -124,17 +136,27 @@ export function LocalChangesView() {
   );
 
   const allEntries = useMemo(
-    () => [...staged, ...trackedUnstaged, ...unversionedFiles],
-    [staged, trackedUnstaged, unversionedFiles],
+    () => [...conflictEntries, ...staged, ...trackedUnstaged, ...unversionedFiles],
+    [conflictEntries, staged, trackedUnstaged, unversionedFiles],
   );
 
   const visibleEntries = useMemo(
     () => [
+      ...(conflictsOpen ? conflictEntries : []),
       ...(stagedOpen ? staged : []),
       ...(changesOpen ? trackedUnstaged : []),
       ...(unversionedOpen ? unversionedFiles : []),
     ],
-    [staged, stagedOpen, trackedUnstaged, changesOpen, unversionedFiles, unversionedOpen],
+    [
+      conflictEntries,
+      conflictsOpen,
+      staged,
+      stagedOpen,
+      trackedUnstaged,
+      changesOpen,
+      unversionedFiles,
+      unversionedOpen,
+    ],
   );
 
   const selectedEntries = useMemo(
@@ -786,6 +808,128 @@ export function LocalChangesView() {
     ]);
   };
 
+  const renderConflictRow = (entry: GitFileEntry) => {
+    const key = entryKey(entry);
+    const isSelected = selectedKeys.has(key);
+
+    return (
+      <div
+        key={key}
+        data-longpress
+        onClick={(e) => handleRowClick(e, entry)}
+        onDoubleClick={() => {
+          if (rootPath) {
+            void useEditorStore.getState().openFile(toFullPath(rootPath, entry.path), rootPath);
+          }
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          treeRef.current?.focus();
+          setSelectedKeys(new Set([key]));
+          setAnchorKey(key);
+          if (rootPath) void selectChangeFile(rootPath, entry);
+          openContextMenu(e.clientX, e.clientY, [
+            {
+              label: "Accept Ours",
+              icon: <Check size={13} strokeWidth={1.8} />,
+              disabled: !rootPath || busyAction !== null,
+              onClick: () => {
+                if (rootPath) void resolveConflict(rootPath, entry.path, "ours");
+              },
+            },
+            {
+              label: "Accept Theirs",
+              icon: <Check size={13} strokeWidth={1.8} />,
+              disabled: !rootPath || busyAction !== null,
+              onClick: () => {
+                if (rootPath) void resolveConflict(rootPath, entry.path, "theirs");
+              },
+            },
+            { divider: true },
+            {
+              label: "Open in Editor",
+              icon: <FileText size={13} strokeWidth={1.6} />,
+              disabled: !rootPath,
+              onClick: () => {
+                if (rootPath) {
+                  void useEditorStore.getState().openFile(toFullPath(rootPath, entry.path), rootPath);
+                }
+              },
+            },
+            {
+              label: "Mark as Resolved (Stage)",
+              icon: <Plus size={13} strokeWidth={1.8} />,
+              disabled: !rootPath || busyAction !== null,
+              onClick: () => {
+                if (rootPath) void stageFiles(rootPath, [entry.path]);
+              },
+            },
+            { divider: true },
+            {
+              label: "Copy Path",
+              icon: <Copy size={13} strokeWidth={1.6} />,
+              onClick: () => {
+                void navigator.clipboard?.writeText(entry.path);
+                useUiStore.getState().setStatusMessage(`Copied path: ${entry.path}`);
+              },
+            },
+          ]);
+        }}
+        title={`${entry.path} (Merge Conflict) · Double-click to edit manually`}
+        className={`idea-tree-row group h-[22px] pl-6 pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
+          isSelected ? "selected" : "hover:bg-[#FDF2F2]"
+        }`}
+      >
+        <FileTypeIcon name={entry.name} size={14} />
+        <span className="truncate font-medium text-[#C7222D]">{entry.name}</span>
+        {entry.dir && (
+          <span className="text-[11px] text-[#787878] truncate flex-1">{entry.dir}</span>
+        )}
+        {!entry.dir && <span className="flex-1" />}
+
+        <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (rootPath) void resolveConflict(rootPath, entry.path, "ours");
+            }}
+            className="idea-row-action px-1 py-0.5 text-[10px] rounded-[2px] bg-[#E8F1FA] hover:bg-[#D0E3F7] text-[#0032A0]"
+            title="Accept Ours (current branch)"
+          >
+            Ours
+          </button>
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (rootPath) void resolveConflict(rootPath, entry.path, "theirs");
+            }}
+            className="idea-row-action px-1 py-0.5 text-[10px] rounded-[2px] bg-[#E8F1FA] hover:bg-[#D0E3F7] text-[#0032A0]"
+            title="Accept Theirs (incoming branch)"
+          >
+            Theirs
+          </button>
+          <button
+            type="button"
+            disabled={busyAction !== null}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (rootPath) void stageFiles(rootPath, [entry.path]);
+            }}
+            className="idea-row-action p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#0A7700]"
+            title="Mark as Resolved (Stage)"
+          >
+            <Check size={11} strokeWidth={2.2} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   const renderEntryRow = (entry: GitFileEntry) => {
     const key = entryKey(entry);
     const isSelected = selectedKeys.has(key);
@@ -969,6 +1113,74 @@ export function LocalChangesView() {
         onKeyDown={handleTreeKeyDown}
         className="idea-tree idea-tool-surface flex flex-col min-w-[180px] shrink-0 bg-[#FFFFFF] focus:outline-none overflow-hidden"
       >
+        {/* Merging / Rebasing 状态横幅 */}
+        {operationState !== "none" && (
+          <div className="px-2 py-1.5 bg-[#FFF7E6] border-b border-[#E5C07B] text-[11.5px] shrink-0 space-y-1.5 select-none">
+            <div className="flex items-center gap-1.5 text-[#8A5300] font-semibold">
+              <AlertTriangle size={13} className="shrink-0 text-[#D97706]" strokeWidth={2} />
+              <span className="truncate">
+                {operationState === "merging" ? "Merge in progress" : "Rebase in progress"}
+              </span>
+              <span className="ml-auto text-[10.5px] font-normal text-[#785315] shrink-0">
+                {conflictEntries.length > 0
+                  ? `${conflictEntries.length} conflict${conflictEntries.length === 1 ? "" : "s"}`
+                  : "Ready"}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 flex-wrap">
+              <button
+                type="button"
+                disabled={!rootPath || conflictEntries.length > 0 || busyAction !== null}
+                onClick={() => {
+                  if (!rootPath) return;
+                  if (operationState === "merging") {
+                    void mergeAction(rootPath, "continue");
+                  } else {
+                    void rebaseAction(rootPath, "continue");
+                  }
+                }}
+                title={
+                  conflictEntries.length > 0
+                    ? "Resolve all conflicts before continuing"
+                    : "Continue operation"
+                }
+                className="px-2 py-0.5 text-[11px] idea-btn-primary disabled:opacity-45"
+              >
+                Continue
+              </button>
+              {operationState === "rebasing" && (
+                <button
+                  type="button"
+                  disabled={!rootPath || busyAction !== null}
+                  onClick={() => {
+                    if (rootPath) void rebaseAction(rootPath, "skip");
+                  }}
+                  className="px-2 py-0.5 text-[11px] idea-btn-default disabled:opacity-45"
+                  title="Skip current commit"
+                >
+                  Skip
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!rootPath || busyAction !== null}
+                onClick={() => {
+                  if (!rootPath) return;
+                  if (operationState === "merging") {
+                    void mergeAction(rootPath, "abort");
+                  } else {
+                    void rebaseAction(rootPath, "abort");
+                  }
+                }}
+                className="px-2 py-0.5 text-[11px] rounded-[2px] border border-[#D98282] bg-white hover:bg-[#FDF2F2] text-[#B91C1C] disabled:opacity-45 ml-auto"
+                title="Abort and restore pre-operation state"
+              >
+                Abort
+              </button>
+            </div>
+          </div>
+        )}
+
         <div
           className="flex-1 min-h-0 overflow-y-auto py-0.5 select-none"
           data-longpress
@@ -999,6 +1211,25 @@ export function LocalChangesView() {
             ]);
           }}
         >
+          {/* Merge Conflicts */}
+          {conflictEntries.length > 0 && (
+            <div className="mb-0.5">
+              <div
+                onClick={() => setConflictsOpen((v) => !v)}
+                className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer bg-[#FDF2F2] hover:bg-[#FCE4E4] text-[12px]"
+              >
+                <span className="text-[#C7222D]">
+                  {conflictsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                </span>
+                <span className="font-semibold text-[#C7222D]">Merge Conflicts</span>
+                <span className="text-[11px] text-[#991B1B]">
+                  {conflictEntries.length} {conflictEntries.length === 1 ? "file" : "files"}
+                </span>
+              </div>
+              {conflictsOpen && conflictEntries.map(renderConflictRow)}
+            </div>
+          )}
+
           {/* Staged Changes */}
           {staged.length > 0 && (
             <div>

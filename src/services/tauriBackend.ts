@@ -14,6 +14,7 @@ import type {
   GitCredentialSummary,
   GitDiffPayload,
   GitIdentity,
+  GitOpOutcome,
   GitPushPreview,
   GitStatusPayload,
   LargeFileInfo,
@@ -251,8 +252,40 @@ export const tauriBackend: BackendAdapter = {
     await invoke("git_checkout", { root, branch });
   },
 
-  async gitCreateBranch(root, name) {
-    await invoke("git_create_branch", { root, name });
+  async gitCreateBranch(root, name, startPoint, checkout = true) {
+    await invoke("git_create_branch", {
+      root,
+      name,
+      startPoint: startPoint ?? null,
+      checkout,
+    });
+  },
+
+  async gitMerge(root, source, options) {
+    return invoke<GitOpOutcome>("git_merge", {
+      root,
+      source,
+      noFf: options?.noFf ?? false,
+      squash: options?.squash ?? false,
+      noCommit: options?.noCommit ?? false,
+      ffOnly: options?.ffOnly ?? false,
+    });
+  },
+
+  async gitMergeAction(root, action) {
+    return invoke<GitOpOutcome>("git_merge_action", { root, action });
+  },
+
+  async gitRebase(root, onto, autostash = false) {
+    return invoke<GitOpOutcome>("git_rebase", { root, onto, autostash });
+  },
+
+  async gitRebaseAction(root, action) {
+    return invoke<GitOpOutcome>("git_rebase_action", { root, action });
+  },
+
+  async gitResolveConflict(root, path, strategy) {
+    await invoke("git_resolve_conflict", { root, path, strategy });
   },
 
   async gitRemoteOp(root, op) {
