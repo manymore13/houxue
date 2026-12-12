@@ -10,6 +10,8 @@ use crate::git::{
     split_name_dir, BranchInfo, CommitEntry, CommitFileEntry, GitDiffPayload, GitFileEntry,
     GitStatusPayload, MAX_DIFF_TEXT_BYTES,
 };
+#[cfg(any(target_os = "android", target_os = "ios"))]
+use crate::git::GitOpOutcome;
 use crate::git::GitPushPreview;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use git2::{
@@ -40,6 +42,8 @@ fn empty_status() -> GitStatusPayload {
         behind: 0,
         staged: Vec::new(),
         unstaged: Vec::new(),
+        operation_state: "none".to_string(),
+        conflicts: Vec::new(),
     }
 }
 
@@ -133,6 +137,7 @@ pub fn status(root: &str) -> Result<GitStatusPayload, String> {
 
     let mut staged = Vec::new();
     let mut unstaged = Vec::new();
+    let mut conflicts = Vec::new();
 
     for entry in statuses.iter() {
         let flags = entry.status();
@@ -144,6 +149,7 @@ pub fn status(root: &str) -> Result<GitStatusPayload, String> {
         // A conflicted entry also carries INDEX_*/WT_* bits; report it once as
         // a single "C" row like the porcelain "u " record does.
         if flags.contains(Status::CONFLICTED) {
+            conflicts.push(raw.clone());
             unstaged.push(make_entry(&raw, "C", false, false));
             continue;
         }
@@ -161,6 +167,15 @@ pub fn status(root: &str) -> Result<GitStatusPayload, String> {
         }
     }
 
+    let operation_state = match repo.state() {
+        git2::RepositoryState::Merge => "merging",
+        git2::RepositoryState::Rebase
+        | git2::RepositoryState::RebaseInteractive
+        | git2::RepositoryState::RebaseMerge => "rebasing",
+        _ => "none",
+    }
+    .to_string();
+
     let (branch, ahead, behind) = head_summary(&repo);
     Ok(GitStatusPayload {
         is_repo: true,
@@ -169,6 +184,8 @@ pub fn status(root: &str) -> Result<GitStatusPayload, String> {
         behind,
         staged,
         unstaged,
+        operation_state,
+        conflicts,
     })
 }
 
@@ -818,23 +835,44 @@ pub fn checkout(root: &str, branch: &str) -> Result<(), String> {
         .map_err(|e| format!("更新 HEAD 失败: {e}"))
 }
 
-/// `git checkout -b <name>`
-pub fn create_branch(root: &str, name: &str) -> Result<(), String> {
+/// `git checkout -b <name> [start_point]` or `git branch <name> [start_point]`
+pub fn create_branch(
+    root: &str,
+    name: &str,
+    start_point: Option<&str>,
+    checkout: bool,
+) -> Result<(), String> {
     let clean = name.trim();
     if clean.is_empty() || clean.starts_with('-') {
         return Err("无效的分支名称".to_string());
     }
     let repo = open_repo(root)?;
-    let head = repo
-        .head()
-        .map_err(|e| format!("当前仓库还没有可用的提交: {e}"))?;
-    let commit = head
-        .peel_to_commit()
-        .map_err(|e| format!("读取 HEAD 提交失败: {e}"))?;
+    let commit = match start_point.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(sp) => {
+            if sp.starts_with('-') {
+                return Err("无效的起点引用".to_string());
+            }
+            repo.revparse_single(sp)
+                .map_err(|e| format!("找不到起点 {sp}: {e}"))?
+                .peel_to_commit()
+                .map_err(|e| format!("起点 {sp} 不是有效的提交: {e}"))?
+        }
+        None => repo
+            .head()
+            .map_err(|e| format!("当前仓库还没有可用的提交: {e}"))?
+            .peel_to_commit()
+            .map_err(|e| format!("读取 HEAD 提交失败: {e}"))?,
+    };
     repo.branch(clean, &commit, false)
         .map_err(|e| format!("创建分支失败: {e}"))?;
-    repo.set_head(&format!("refs/heads/{clean}"))
-        .map_err(|e| format!("切换到新分支失败: {e}"))
+    if checkout {
+        let obj = commit.into_object();
+        repo.checkout_tree(&obj, Some(CheckoutBuilder::new().safe()))
+            .map_err(|e| format!("检出新分支工作区失败: {e}"))?;
+        repo.set_head(&format!("refs/heads/{clean}"))
+            .map_err(|e| format!("切换到新分支失败: {e}"))?;
+    }
+    Ok(())
 }
 
 /// `git tag [-f] [-a -m <msg>] <name> [target]`
@@ -1770,8 +1808,58 @@ pub async fn git_checkout(root: String, branch: String) -> Result<(), String> {
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
-pub async fn git_create_branch(root: String, name: String) -> Result<(), String> {
-    create_branch(&root, &name)
+pub async fn git_create_branch(
+    root: String,
+    name: String,
+    start_point: Option<String>,
+    checkout: Option<bool>,
+) -> Result<(), String> {
+    create_branch(&root, &name, start_point.as_deref(), checkout.unwrap_or(true))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_merge(
+    _root: String,
+    _source: String,
+    _no_ff: Option<bool>,
+    _squash: Option<bool>,
+    _no_commit: Option<bool>,
+    _ff_only: Option<bool>,
+) -> Result<GitOpOutcome, String> {
+    Err("移动端暂不支持 Merge 操作，请在桌面端使用".to_string())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_merge_action(_root: String, _action: String) -> Result<GitOpOutcome, String> {
+    Err("移动端暂不支持 Merge 操作，请在桌面端使用".to_string())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_rebase(
+    _root: String,
+    _onto: String,
+    _autostash: Option<bool>,
+) -> Result<GitOpOutcome, String> {
+    Err("移动端暂不支持 Rebase 操作，请在桌面端使用".to_string())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_rebase_action(_root: String, _action: String) -> Result<GitOpOutcome, String> {
+    Err("移动端暂不支持 Rebase 操作，请在桌面端使用".to_string())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_resolve_conflict(
+    _root: String,
+    _path: String,
+    _strategy: String,
+) -> Result<(), String> {
+    Err("移动端暂不支持冲突快捷解决，请在桌面端使用".to_string())
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -2361,7 +2449,7 @@ mod tests {
             .expect("current branch")
             .name;
 
-        create_branch(&root, "feature").unwrap();
+        create_branch(&root, "feature", None, true).unwrap();
         assert!(branches(&root)
             .unwrap()
             .iter()
@@ -2373,7 +2461,7 @@ mod tests {
             .iter()
             .any(|b| b.name == original && b.current));
 
-        assert!(create_branch(&root, "-bad").is_err());
+        assert!(create_branch(&root, "-bad", None, true).is_err());
     }
 
     #[test]

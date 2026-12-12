@@ -4,7 +4,8 @@ use houxue_lib::fs::{
 };
 use houxue_lib::git::{
     git_branches, git_checkout, git_commit, git_commit_files, git_create_branch, git_diff_content,
-    git_init, git_last_commit_message, git_log, git_rollback, git_stage, git_status, git_unstage,
+    git_init, git_last_commit_message, git_log, git_merge, git_merge_action, git_rebase,
+    git_rebase_action, git_resolve_conflict, git_rollback, git_stage, git_status, git_unstage,
 };
 use houxue_lib::pty::PtyManager;
 use houxue_lib::search::{
@@ -195,7 +196,7 @@ async fn create_rich_git_fixture(label: &str) -> (TempSandbox, String) {
         .unwrap();
 
     // Create a second branch with its own commit, then switch back
-    git_create_branch(root_str.clone(), "feature/extra-branch".to_string())
+    git_create_branch(root_str.clone(), "feature/extra-branch".to_string(), None, Some(true))
         .await
         .unwrap();
     fs::write(root.join("branch_note.md"), "分支上的笔记\n").unwrap();
@@ -675,7 +676,7 @@ async fn e2e_3_git_cli_full_workflow_and_edge_cases() {
     assert!(branches.iter().any(|b| b.name == default_branch && b.current));
     assert!(branches.iter().any(|b| b.name == "feature/extra-branch" && !b.current));
 
-    git_create_branch(root_str.clone(), "test/e2e-branch".to_string())
+    git_create_branch(root_str.clone(), "test/e2e-branch".to_string(), None, Some(true))
         .await
         .unwrap();
     let st_branch = git_status(root_str.clone()).await.unwrap();
@@ -1091,4 +1092,277 @@ async fn e2e_6_large_file_virtual_mode_and_thousands_files_project() {
     assert_eq!(big_hit.files.len(), 1);
     assert_eq!(big_hit.files[0].relative_path, "server_huge.log");
     assert_eq!(big_hit.files[0].matches[0].line, 150_000);
+}
+
+fn run_git_raw(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .expect("failed to execute git");
+    assert!(
+        out.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+#[tokio::test]
+async fn e2e_10_git_create_branch_from_branch_and_commit() {
+    let sandbox = TempSandbox::new("branch-startpoint");
+    let root = sandbox.path();
+    let root_str = sandbox.root_str();
+
+    git_init(root_str.clone()).await.unwrap();
+    run_git_raw(root, &["config", "user.name", "E2E Tester"]);
+    run_git_raw(root, &["config", "user.email", "e2e@houxue.local"]);
+
+    fs::write(root.join("doc.txt"), "v1\n").unwrap();
+    git_stage(root_str.clone(), vec!["doc.txt".to_string()])
+        .await
+        .unwrap();
+    git_commit(root_str.clone(), "commit 1".to_string(), false)
+        .await
+        .unwrap();
+    let c1_hash = run_git_raw(root, &["rev-parse", "HEAD"]);
+
+    fs::write(root.join("doc.txt"), "v2\n").unwrap();
+    git_stage(root_str.clone(), vec!["doc.txt".to_string()])
+        .await
+        .unwrap();
+    git_commit(root_str.clone(), "commit 2".to_string(), false)
+        .await
+        .unwrap();
+    let default_branch = git_status(root_str.clone()).await.unwrap().branch;
+
+    // 1. Create branch from commit 1 WITHOUT checkout -> stays on default_branch
+    git_create_branch(
+        root_str.clone(),
+        "from-c1-no-checkout".to_string(),
+        Some(c1_hash.clone()),
+        Some(false),
+    )
+    .await
+    .unwrap();
+    let st = git_status(root_str.clone()).await.unwrap();
+    assert_eq!(st.branch, default_branch);
+    assert_eq!(
+        run_git_raw(root, &["rev-parse", "from-c1-no-checkout"]),
+        c1_hash
+    );
+
+    // 2. Create branch from another branch WITH checkout -> switches to new branch at c1
+    git_create_branch(
+        root_str.clone(),
+        "from-branch-checkout".to_string(),
+        Some("from-c1-no-checkout".to_string()),
+        Some(true),
+    )
+    .await
+    .unwrap();
+    let st2 = git_status(root_str.clone()).await.unwrap();
+    assert_eq!(st2.branch, "from-branch-checkout");
+    assert_eq!(fs::read_to_string(root.join("doc.txt")).unwrap().trim(), "v1");
+}
+
+#[tokio::test]
+async fn e2e_11_git_merge_rebase_and_conflict_resolution() {
+    let sandbox = TempSandbox::new("merge-rebase-conflict");
+    let root = sandbox.path();
+    let root_str = sandbox.root_str();
+
+    git_init(root_str.clone()).await.unwrap();
+    run_git_raw(root, &["config", "user.name", "E2E Tester"]);
+    run_git_raw(root, &["config", "user.email", "e2e@houxue.local"]);
+
+    fs::write(root.join("shared.txt"), "base\n").unwrap();
+    git_stage(root_str.clone(), vec!["shared.txt".to_string()])
+        .await
+        .unwrap();
+    git_commit(root_str.clone(), "base commit".to_string(), false)
+        .await
+        .unwrap();
+    let main_branch = git_status(root_str.clone()).await.unwrap().branch;
+
+    // Clean --no-ff merge test
+    git_create_branch(root_str.clone(), "feat/clean".to_string(), None, Some(true))
+        .await
+        .unwrap();
+    fs::write(root.join("clean.txt"), "clean feature\n").unwrap();
+    git_stage(root_str.clone(), vec!["clean.txt".to_string()])
+        .await
+        .unwrap();
+    git_commit(root_str.clone(), "add clean".to_string(), false)
+        .await
+        .unwrap();
+    git_checkout(root_str.clone(), main_branch.clone())
+        .await
+        .unwrap();
+    let no_ff_res = git_merge(
+        root_str.clone(),
+        "feat/clean".to_string(),
+        Some(true),
+        Some(false),
+        Some(false),
+        Some(false),
+    )
+    .await
+    .unwrap();
+    assert_eq!(no_ff_res.status, "ok");
+    assert!(root.join("clean.txt").exists());
+
+    // Prepare diverging branches with real conflict on shared.txt
+    git_create_branch(
+        root_str.clone(),
+        "feat/conflict".to_string(),
+        None,
+        Some(true),
+    )
+    .await
+    .unwrap();
+    fs::write(root.join("shared.txt"), "from feature\n").unwrap();
+    git_stage(root_str.clone(), vec!["shared.txt".to_string()])
+        .await
+        .unwrap();
+    git_commit(root_str.clone(), "feature edit".to_string(), false)
+        .await
+        .unwrap();
+
+    git_checkout(root_str.clone(), main_branch.clone())
+        .await
+        .unwrap();
+    fs::write(root.join("shared.txt"), "from main\n").unwrap();
+    git_stage(root_str.clone(), vec!["shared.txt".to_string()])
+        .await
+        .unwrap();
+    git_commit(root_str.clone(), "main edit".to_string(), false)
+        .await
+        .unwrap();
+
+    // 1. Merge conflict -> detect merging state -> abort
+    let conflict_merge = git_merge(
+        root_str.clone(),
+        "feat/conflict".to_string(),
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(conflict_merge.status, "conflict");
+    assert!(conflict_merge.conflicts.contains(&"shared.txt".to_string()));
+    let st_merging = git_status(root_str.clone()).await.unwrap();
+    assert_eq!(st_merging.operation_state, "merging");
+    assert!(st_merging.conflicts.contains(&"shared.txt".to_string()));
+
+    let abort_res = git_merge_action(root_str.clone(), "abort".to_string())
+        .await
+        .unwrap();
+    assert_eq!(abort_res.status, "ok");
+    assert_eq!(
+        git_status(root_str.clone()).await.unwrap().operation_state,
+        "none"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("shared.txt")).unwrap().trim(),
+        "from main"
+    );
+
+    // 2. Re-merge -> resolve with theirs -> continue
+    let conflict_merge2 = git_merge(
+        root_str.clone(),
+        "feat/conflict".to_string(),
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(conflict_merge2.status, "conflict");
+    git_resolve_conflict(
+        root_str.clone(),
+        "shared.txt".to_string(),
+        "theirs".to_string(),
+    )
+    .await
+    .unwrap();
+    let cont_res = git_merge_action(root_str.clone(), "continue".to_string())
+        .await
+        .unwrap();
+    assert_eq!(cont_res.status, "ok");
+    assert_eq!(
+        git_status(root_str.clone()).await.unwrap().operation_state,
+        "none"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("shared.txt")).unwrap().trim(),
+        "from feature"
+    );
+
+    // 3. Rebase conflict -> detect rebasing -> abort -> re-rebase -> resolve ours -> continue
+    git_checkout(root_str.clone(), "feat/conflict".to_string())
+        .await
+        .unwrap();
+    fs::write(root.join("shared.txt"), "feature rebase edit\n").unwrap();
+    git_stage(root_str.clone(), vec!["shared.txt".to_string()])
+        .await
+        .unwrap();
+    git_commit(root_str.clone(), "feature rebase commit".to_string(), false)
+        .await
+        .unwrap();
+
+    git_checkout(root_str.clone(), main_branch.clone())
+        .await
+        .unwrap();
+    fs::write(root.join("shared.txt"), "main rebase target\n").unwrap();
+    git_stage(root_str.clone(), vec!["shared.txt".to_string()])
+        .await
+        .unwrap();
+    git_commit(root_str.clone(), "main rebase commit".to_string(), false)
+        .await
+        .unwrap();
+
+    git_checkout(root_str.clone(), "feat/conflict".to_string())
+        .await
+        .unwrap();
+    let reb_conflict = git_rebase(root_str.clone(), main_branch.clone(), Some(false))
+        .await
+        .unwrap();
+    assert_eq!(reb_conflict.status, "conflict");
+    let st_rebasing = git_status(root_str.clone()).await.unwrap();
+    assert_eq!(st_rebasing.operation_state, "rebasing");
+    assert!(st_rebasing.conflicts.contains(&"shared.txt".to_string()));
+
+    let reb_abort = git_rebase_action(root_str.clone(), "abort".to_string())
+        .await
+        .unwrap();
+    assert_eq!(reb_abort.status, "ok");
+    assert_eq!(
+        git_status(root_str.clone()).await.unwrap().operation_state,
+        "none"
+    );
+
+    let reb_conflict2 = git_rebase(root_str.clone(), main_branch.clone(), Some(false))
+        .await
+        .unwrap();
+    assert_eq!(reb_conflict2.status, "conflict");
+    git_resolve_conflict(
+        root_str.clone(),
+        "shared.txt".to_string(),
+        "ours".to_string(),
+    )
+    .await
+    .unwrap();
+    let reb_cont = git_rebase_action(root_str.clone(), "continue".to_string())
+        .await
+        .unwrap();
+    assert_eq!(reb_cont.status, "ok");
+    assert_eq!(
+        git_status(root_str.clone()).await.unwrap().operation_state,
+        "none"
+    );
 }

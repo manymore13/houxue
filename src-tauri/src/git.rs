@@ -29,6 +29,16 @@ pub struct GitStatusPayload {
     pub behind: u32,
     pub staged: Vec<GitFileEntry>,
     pub unstaged: Vec<GitFileEntry>,
+    pub operation_state: String,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitOpOutcome {
+    pub status: String,
+    pub message: String,
+    pub conflicts: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,6 +109,40 @@ async fn run_git(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     cmd.env("GIT_OPTIONAL_LOCKS", "0")
         .arg("-c")
         .arg("core.quotepath=false")
+        .args(args)
+        .current_dir(root);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let output = cmd
+        .output()
+        .await
+        .map_err(|e| format!("无法执行 git 命令: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let msg = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(if msg.is_empty() {
+            format!("git 命令失败 (退出码 {:?})", output.status.code())
+        } else {
+            msg
+        });
+    }
+    Ok(output.stdout)
+}
+
+/// Non-interactive git execution (prevents merge/rebase --continue from opening an editor and hanging).
+async fn run_git_non_interactive(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
+    let mut cmd = Command::new("git");
+    cmd.env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .env("GIT_SEQUENCE_EDITOR", "true")
+        .arg("-c")
+        .arg("core.quotepath=false")
+        .arg("-c")
+        .arg("core.editor=true")
         .args(args)
         .current_dir(root);
     #[cfg(target_os = "windows")]
@@ -264,6 +308,7 @@ pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
     let mut behind: u32 = 0;
     let mut staged = Vec::new();
     let mut unstaged = Vec::new();
+    let mut conflicts = Vec::new();
 
     let mut i = 0;
     while i < records.len() {
@@ -351,6 +396,7 @@ pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
             if parts.len() == 11 {
                 let path = parts[10].replace('\\', "/");
                 let (name, dir) = split_name_dir(&path);
+                conflicts.push(path.clone());
                 unstaged.push(GitFileEntry {
                     path,
                     name,
@@ -381,6 +427,8 @@ pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
         behind,
         staged,
         unstaged,
+        operation_state: "none".to_string(),
+        conflicts,
     }
 }
 
@@ -459,6 +507,42 @@ pub async fn git_init(root: String) -> Result<(), String> {
     Ok(())
 }
 
+async fn detect_operation_state(root: &str) -> String {
+    let git_dir_raw = match run_git(root, &["rev-parse", "--git-dir"]).await {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_string(),
+        Err(_) => return "none".to_string(),
+    };
+    if git_dir_raw.is_empty() {
+        return "none".to_string();
+    }
+    let git_dir = {
+        let p = PathBuf::from(&git_dir_raw);
+        if p.is_absolute() {
+            p
+        } else {
+            Path::new(root).join(p)
+        }
+    };
+    if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
+        "rebasing".to_string()
+    } else if git_dir.join("MERGE_HEAD").exists() {
+        "merging".to_string()
+    } else {
+        "none".to_string()
+    }
+}
+
+async fn list_unmerged_files(root: &str) -> Vec<String> {
+    let Ok(bytes) = run_git(root, &["diff", "--name-only", "--diff-filter=U"]).await else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&bytes)
+        .lines()
+        .map(|l| l.trim().replace('\\', "/"))
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
@@ -472,6 +556,8 @@ pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
                     behind: 0,
                     staged: vec![],
                     unstaged: vec![],
+                    operation_state: "none".to_string(),
+                    conflicts: vec![],
                 });
             }
         }
@@ -483,6 +569,8 @@ pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
                 behind: 0,
                 staged: vec![],
                 unstaged: vec![],
+                operation_state: "none".to_string(),
+                conflicts: vec![],
             });
         }
     }
@@ -499,7 +587,9 @@ pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
         ],
     )
     .await?;
-    Ok(parse_porcelain_v2_z(&bytes))
+    let mut payload = parse_porcelain_v2_z(&bytes);
+    payload.operation_state = detect_operation_state(&root).await;
+    Ok(payload)
 }
 
 pub(crate) fn join_rel_path(root: &str, rel_path: &str) -> PathBuf {
@@ -987,12 +1077,250 @@ pub async fn git_checkout(root: String, branch: String) -> Result<(), String> {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
-pub async fn git_create_branch(root: String, name: String) -> Result<(), String> {
+pub async fn git_create_branch(
+    root: String,
+    name: String,
+    start_point: Option<String>,
+    checkout: Option<bool>,
+) -> Result<(), String> {
     let clean = name.trim();
     if clean.is_empty() || clean.starts_with('-') {
         return Err("无效的分支名称".to_string());
     }
-    run_git(&root, &["checkout", "-b", clean]).await?;
+    let sp = start_point
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(target) = sp {
+        if target.starts_with('-') {
+            return Err("无效的起点引用".to_string());
+        }
+    }
+
+    let should_checkout = checkout.unwrap_or(true);
+    let mut args: Vec<&str> = if should_checkout {
+        vec!["checkout", "-b", clean]
+    } else {
+        vec!["branch", clean]
+    };
+
+    if let Some(target) = sp {
+        // Avoid setting push upstream to e.g. origin/main when branching feat/foo from origin/main
+        let same_remote_leaf = target
+            .split_once('/')
+            .map(|(_, leaf)| leaf == clean)
+            .unwrap_or(false);
+        if target.contains('/') && !same_remote_leaf {
+            args.insert(args.len() - 1, "--no-track");
+        }
+        args.push(target);
+    }
+
+    run_git(&root, &args).await?;
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_merge(
+    root: String,
+    source: String,
+    no_ff: Option<bool>,
+    squash: Option<bool>,
+    no_commit: Option<bool>,
+    ff_only: Option<bool>,
+) -> Result<GitOpOutcome, String> {
+    let clean_source = source.trim();
+    if clean_source.is_empty() || clean_source.starts_with('-') {
+        return Err("无效的合并源分支".to_string());
+    }
+    let opt_no_ff = no_ff.unwrap_or(false);
+    let opt_squash = squash.unwrap_or(false);
+    let opt_no_commit = no_commit.unwrap_or(false);
+    let opt_ff_only = ff_only.unwrap_or(false);
+
+    if opt_ff_only && (opt_no_ff || opt_squash) {
+        return Err("--ff-only 不能与 --no-ff 或 --squash 同时使用".to_string());
+    }
+
+    let mut args: Vec<&str> = vec!["merge"];
+    if opt_no_ff {
+        args.push("--no-ff");
+    }
+    if opt_squash {
+        args.push("--squash");
+    }
+    if opt_no_commit {
+        args.push("--no-commit");
+    }
+    if opt_ff_only {
+        args.push("--ff-only");
+    }
+    args.push(clean_source);
+
+    match run_git_non_interactive(&root, &args).await {
+        Ok(out) => {
+            let msg = String::from_utf8_lossy(&out).trim().to_string();
+            let status = if msg.to_ascii_lowercase().contains("already up to date")
+                || msg.to_ascii_lowercase().contains("already up-to-date")
+            {
+                "up_to_date"
+            } else {
+                "ok"
+            };
+            Ok(GitOpOutcome {
+                status: status.to_string(),
+                message: msg,
+                conflicts: Vec::new(),
+            })
+        }
+        Err(err) => {
+            let state = detect_operation_state(&root).await;
+            let conflicts = list_unmerged_files(&root).await;
+            if state == "merging" || !conflicts.is_empty() {
+                Ok(GitOpOutcome {
+                    status: "conflict".to_string(),
+                    message: err,
+                    conflicts,
+                })
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_merge_action(root: String, action: String) -> Result<GitOpOutcome, String> {
+    let args: Vec<&str> = match action.as_str() {
+        "abort" => vec!["merge", "--abort"],
+        "continue" => vec!["merge", "--continue"],
+        other => return Err(format!("不支持的 Merge 操作: {other}")),
+    };
+
+    match run_git_non_interactive(&root, &args).await {
+        Ok(out) => Ok(GitOpOutcome {
+            status: "ok".to_string(),
+            message: String::from_utf8_lossy(&out).trim().to_string(),
+            conflicts: Vec::new(),
+        }),
+        Err(err) => {
+            if action == "continue" {
+                let state = detect_operation_state(&root).await;
+                let conflicts = list_unmerged_files(&root).await;
+                if state == "merging" && !conflicts.is_empty() {
+                    return Ok(GitOpOutcome {
+                        status: "conflict".to_string(),
+                        message: err,
+                        conflicts,
+                    });
+                }
+            }
+            Err(err)
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_rebase(
+    root: String,
+    onto: String,
+    autostash: Option<bool>,
+) -> Result<GitOpOutcome, String> {
+    let clean_onto = onto.trim();
+    if clean_onto.is_empty() || clean_onto.starts_with('-') {
+        return Err("无效的 Rebase 目标分支".to_string());
+    }
+
+    let mut args: Vec<&str> = vec!["rebase"];
+    if autostash.unwrap_or(false) {
+        args.push("--autostash");
+    }
+    args.push(clean_onto);
+
+    match run_git_non_interactive(&root, &args).await {
+        Ok(out) => {
+            let msg = String::from_utf8_lossy(&out).trim().to_string();
+            let status = if msg.to_ascii_lowercase().contains("is up to date") {
+                "up_to_date"
+            } else {
+                "ok"
+            };
+            Ok(GitOpOutcome {
+                status: status.to_string(),
+                message: msg,
+                conflicts: Vec::new(),
+            })
+        }
+        Err(err) => {
+            let state = detect_operation_state(&root).await;
+            let conflicts = list_unmerged_files(&root).await;
+            if state == "rebasing" || !conflicts.is_empty() {
+                Ok(GitOpOutcome {
+                    status: "conflict".to_string(),
+                    message: err,
+                    conflicts,
+                })
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_rebase_action(root: String, action: String) -> Result<GitOpOutcome, String> {
+    let args: Vec<&str> = match action.as_str() {
+        "continue" => vec!["rebase", "--continue"],
+        "abort" => vec!["rebase", "--abort"],
+        "skip" => vec!["rebase", "--skip"],
+        other => return Err(format!("不支持的 Rebase 操作: {other}")),
+    };
+
+    match run_git_non_interactive(&root, &args).await {
+        Ok(out) => Ok(GitOpOutcome {
+            status: "ok".to_string(),
+            message: String::from_utf8_lossy(&out).trim().to_string(),
+            conflicts: Vec::new(),
+        }),
+        Err(err) => {
+            if action == "continue" || action == "skip" {
+                let state = detect_operation_state(&root).await;
+                let conflicts = list_unmerged_files(&root).await;
+                if state == "rebasing" || !conflicts.is_empty() {
+                    return Ok(GitOpOutcome {
+                        status: "conflict".to_string(),
+                        message: err,
+                        conflicts,
+                    });
+                }
+            }
+            Err(err)
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_resolve_conflict(
+    root: String,
+    path: String,
+    strategy: String,
+) -> Result<(), String> {
+    let norm = path.trim().replace('\\', "/");
+    if norm.is_empty() || !is_safe_relative_subpath(&norm) {
+        return Err("无效的文件路径".to_string());
+    }
+    let flag = match strategy.as_str() {
+        "ours" => "--ours",
+        "theirs" => "--theirs",
+        other => return Err(format!("不支持的冲突解决策略: {other}")),
+    };
+    run_git(&root, &["checkout", flag, "--", &norm]).await?;
+    run_git(&root, &["add", "--", &norm]).await?;
     Ok(())
 }
 
@@ -1622,7 +1950,7 @@ mod tests {
         .to_string();
 
         // Create a side branch with its own commit & tag (not merged into default branch)
-        git_create_branch(local.clone(), "feature/side".to_string()).await.unwrap();
+        git_create_branch(local.clone(), "feature/side".to_string(), None, Some(true)).await.unwrap();
         fs::write(local_dir.join("side.txt"), "side\n").unwrap();
         git_stage(local.clone(), vec!["side.txt".to_string()]).await.unwrap();
         git_commit(local.clone(), "feat: side".to_string(), false).await.unwrap();
@@ -1764,7 +2092,7 @@ mod tests {
             .unwrap();
 
         // Create a side branch with another file and push it
-        git_create_branch(seed.clone(), "feat/docs".to_string())
+        git_create_branch(seed.clone(), "feat/docs".to_string(), None, Some(true))
             .await
             .unwrap();
         fs::write(seed_dir.join("GUIDE.md"), "# Guide\n").unwrap();
