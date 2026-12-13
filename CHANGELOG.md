@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-13
+
+### Fixed
+- **Non-Blocking Filesystem Watcher Commands**: Offloaded `watch_workspace` and `unwatch_workspace` onto blocking worker threads (`tokio::task::spawn_blocking`) so `ReadDirectoryChangesW` rescans during branch checkouts never stall the main UI/WebView2 thread.
+- **Branch Double-Click Checkout Race**: Debounced single-click log filtering in `LogBranchTree` (`220ms`) and cancelled it on double-click so checking out a branch does not fire duplicate log filter reloads.
+- **Git Log & Watcher Event Coalescing**: Serialized `loadLog` and `selectCommit` with sequence guards, added re-entrancy protection to `checkoutBranch`, and debounced `git:dirty` (`250ms`) and `ev.rescan` (`350ms`) sync events.
+- **Global UI Error Boundary**: Wrapped the root `<App />` in an `ErrorBoundary` with a one-click `Reload Window` recovery view.
+
 ## [0.3.3] - 2026-12-13
 
 ### Changed
