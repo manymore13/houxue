@@ -22,175 +22,196 @@ import type {
   SessionState,
 } from "../types/models";
 
-const ROOT = "D:\\dev\\wx-card";
+const ROOT = "D:\\dev\\agent-runtime";
 
 const IMG_BEFORE =
   "data:image/svg+xml;utf8," +
   encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-      <rect width="512" height="512" rx="256" fill="#EDF0F5"/>
-      <circle cx="256" cy="210" r="84" fill="#6C707E"/>
-      <path d="M116 420c24-78 86-114 140-114s116 36 140 114" fill="#6C707E"/>
-      <text x="256" y="472" text-anchor="middle" font-family="Segoe UI" font-size="22" fill="#6C707E">v1 Classic Avatar</text>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
+      <rect width="640" height="400" rx="16" fill="#EDF0F5"/>
+      <rect x="40" y="40" width="560" height="320" rx="10" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="2"/>
+      <rect x="72" y="80" width="180" height="24" rx="4" fill="#9CA3AF"/>
+      <rect x="72" y="124" width="320" height="14" rx="3" fill="#D1D5DB"/>
+      <rect x="72" y="150" width="260" height="14" rx="3" fill="#E5E7EB"/>
+      <circle cx="480" cy="210" r="64" fill="#9CA3AF"/>
+      <text x="320" y="330" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="18" font-weight="600" fill="#6B7280">v1 · Legacy Layout</text>
     </svg>`,
   );
 
 const IMG_AFTER =
   "data:image/svg+xml;utf8," +
   encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400">
       <defs>
         <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#4083C9"/>
-          <stop offset="100%" stop-color="#2675BF"/>
+          <stop offset="0%" stop-color="#38BDF8"/>
+          <stop offset="100%" stop-color="#2563EB"/>
         </linearGradient>
       </defs>
-      <rect width="512" height="512" rx="256" fill="#D4E2FF"/>
-      <circle cx="256" cy="204" r="88" fill="url(#g)"/>
-      <path d="M112 422c26-82 88-118 144-118s118 36 144 118" fill="url(#g)"/>
-      <circle cx="384" cy="128" r="28" fill="#067D17"/>
-      <text x="256" y="472" text-anchor="middle" font-family="Segoe UI" font-size="22" fill="#0B57D0">v2 IntelliJ Light</text>
+      <rect width="640" height="400" rx="16" fill="#0F172A"/>
+      <rect x="40" y="40" width="560" height="320" rx="10" fill="#1E293B" stroke="#38BDF8" stroke-width="2"/>
+      <rect x="72" y="80" width="210" height="24" rx="4" fill="url(#g)"/>
+      <rect x="72" y="124" width="320" height="14" rx="3" fill="#94A3B8"/>
+      <rect x="72" y="150" width="280" height="14" rx="3" fill="#475569"/>
+      <circle cx="480" cy="200" r="64" fill="url(#g)"/>
+      <circle cx="526" cy="146" r="18" fill="#22C55E"/>
+      <text x="320" y="330" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="18" font-weight="600" fill="#38BDF8">v2 · Crystal Classic</text>
     </svg>`,
   );
 
 const INITIAL_FILES: Record<string, string> = {
-  "D:\\dev\\wx-card\\AGENTS.md": `# AGENTS.md — 协作规则与工作区地图
+  "D:\\dev\\agent-runtime\\AGENTS.md": `# AGENTS.md — Repository Map & Working Rules
 
-> 一份不到 100 行的项目地图，比 500 行过期说明书更省 Token、更稳定。
+> Keep this map under 100 lines so terminal coding agents stay fast and deterministic.
 
-## 核心约定
+## Architecture Constraints
 
-1. 桌面框架严格采用 **Tauri 2 + WebView2**，控制运行时总内存处于 \`150MB–250MB\`。
-2. 编辑器与词级 Diff 统一基于 **CodeMirror 6 + @codemirror/merge**。
-3. 所有外部修改由 Rust \`notify\` 防抖监听器驱动，禁止轮询。
-`,
-  "D:\\dev\\wx-card\\README.md": `# wx-card 内容工作区
+1. **Zero-copy IPC**: Stream large file slices over bounded channels; never buffer >4 MB on the main thread.
+2. **Word-level Diff**: Compute unified and side-by-side patches via \`@codemirror/merge\`.
+3. **Filesystem Sync**: React immediately to \`notify\` watcher events without background polling.
 
-轻量、高密度、IntelliJ Light 浅色主题桌面文档与 Git 工作台。
+## Pre-Commit Verification Checklist
 
-## 快速开始
+- [x] Run \`cargo test --workspace\` with zero skipped integration tests
+- [x] Verify \`npm run build\` and TypeScript strict checks pass
+- [ ] Review staged hunks in **Local Changes** before running \`git commit\`
 
-- 使用 \`Ctrl+P\` 快速跳转文件
-- 使用 \`Ctrl+Shift+F\` 全文检索
-- 使用 \`Ctrl+K\` 唤起 Git 提交面板
-`,
-  "D:\\dev\\wx-card\\notes\\01-note.md": `# 01-note · 写作调研笔记
-
-## 为什么轻量化依然重要
-
-- 启动速度决定工具每天被打开的频率
-- 内存占用 \`180MB\` 左右可以在后台长期常驻
-- 高密度 Classic UI 在长文编辑与代码审阅间切换毫无割裂感
-
-- [x] 验证 CodeMirror 6 首屏渲染耗时
-- [x] 完成 IntelliJ Light 视觉令牌抽离
-- [ ] 实测 5 个大 Markdown 标签页内存水位
-`,
-  "D:\\dev\\wx-card\\notes\\02-wechat.md": `# 备选标题（发稿时三选一，其余删除）
-
-1. 【真实困惑型】AI 编程会话越开越多、代码越写越厚，新窗口 Token 会跟着暴涨吗？
-2. 【反常识结论型】给 AI 写项目说明最容易踩的坑：过期文档比没写更坑，百行地图才省 Token
-3. 【收益/实操型】多款 AI 编程工具混用不翻车：一份不到 100 行的 AGENTS.md 怎么写、怎么维护
-
----
-
-用 AI 写代码久了，我前阵子突然冒出两个挺现实的焦虑。
-
-第一，一个项目迭代了几个月，历史聊天记录攒了上百条，仓库里的文件也越写越多。每次新开一个会话窗口，起步消耗的 Token 会不会跟着水涨船高？
-
-第二，平时我偶尔会在 Antigravity、Claude Code 这类不同工具（行话常叫 Harness，说白了就是包在模型外面的那层运行外壳，管读文件、跑命令和拼上下文）之间来回切换。换个工具重开窗口，总不能每次都把整个项目的来龙去脉重新讲一遍吧？
-
-带着这两个问题，我把工具的上下文加载机制仔细核了一遍，还顺手给手头一个项目动了次手术。捋顺之后发现，之前担心的方向几乎全跑偏了。
-
-## 历史会话和仓库文件变多，并不会直接撑爆起步 Token
-
-很多人直觉里觉得，项目越大、聊得越多，新会话就越贵。其实拆开看，这两件事都不是罪魁祸首。
-
-每个新会话都是干干净净的独立空间，旧的聊天记录不会自动灌进来，除非你自己手动引用。仓库里的几百上千个代码文件也一样，工具不会一开局就把全部文件塞进上下文，而是等你下指令后，再去按需定位、按需读取相关片段。
-
-> [!TIP]
-> 真正决定新窗口起步成本的，不是仓库里有多少文件，而是启动时**默认注入的系统提示词、规则文件和工具定义**。
-
-### 核心清单与自检表
-
-- [x] 核对 \`AGENTS.md\` 体积控制在 100 行以内
-- [x] 确认按需读取策略不会全量扫描构建产物目录
-- [ ] 补充实测前后的内存与响应对比表格
-
-| 维度 | 传统重型 IDE | Houxue（Tauri 2 + CM6） |
+| Subsystem | Runtime Budget | Owner |
 | --- | --- | --- |
-| 常规内存占用 | 650MB – 1.2GB | **150MB – 250MB** |
-| 冷启动耗时 | 4.5s+ | **< 1.2s** |
-| 词级 Diff 高亮 | 内置重型组件 | \`@codemirror/merge\` |
-
-![示例配图](../docs/marketing/assets/xhs-avatar-circle.png)
+| Core Engine (Rust) | **< 45 MB RSS** | \`src/engine.rs\` |
+| Diff & Router | **< 12 ms / patch** | \`src/router.ts\` |
+| Docs & Diagrams | Lazy KaTeX + Mermaid | \`docs/architecture.md\` |
 `,
-  "D:\\dev\\wx-card\\notes\\03-cards.md": `# 03-cards · 小红书卡片文案草稿
+  "D:\\dev\\agent-runtime\\README.md": `# agent-runtime
 
-## 卡片 1：痛点共鸣
-- 标题：为什么你的 AI 工具越用越慢？
-- 核心金句：**别把过时说明书喂给新会话**
+Fast, deterministic local runtime and diff inspection harness for terminal AI coding agents.
 
-## 卡片 2：架构对比
-\`\`\`ts
-// 极简按需加载示例
-export async function loadExtension(hasMath: boolean) {
-  if (!hasMath) return null;
-  return import("katex");
+## Quick Commands
+
+- \`Ctrl+P\` — Quick Open any file or symbol path
+- \`Ctrl+Shift+F\` — Instant regex search across workspace
+- \`Ctrl+K\` — Review staged & unstaged hunks and commit
+- \`Alt+F12\` — Toggle integrated PTY terminal
+`,
+  "D:\\dev\\agent-runtime\\docs\\architecture.md": `# Architecture Overview
+
+\`\`\`mermaid
+flowchart LR
+  CLI["Claude Code / Codex CLI"] -->|writes files| FS["Local Workspace"]
+  FS -->|notify 300ms debounce| Watch["Rust Watcher"]
+  Watch -->|fs:changed| UI["Houxue Diff & Docs UI"]
+  UI -->|git stage / commit| Repo["Git Repository"]
+\`\`\`
+
+## Latency Target
+
+The patch pipeline processes $N$ changed lines in $O(N \\log N)$ time while keeping memory flat:
+
+\`\`\`rust
+pub fn stream_patch(path: &Path, max_bytes: usize) -> io::Result<PatchStats> {
+    let reader = BufReader::with_capacity(64 * 1024, File::open(path)?);
+    Ok(PatchStats::from_reader(reader, max_bytes))
 }
 \`\`\`
 `,
-  "D:\\dev\\wx-card\\package.json": `{
-  "name": "wx-card",
-  "version": "1.0.0",
+  "D:\\dev\\agent-runtime\\src\\engine.rs": `use std::path::Path;
+use std::time::Duration;
+
+#[derive(Debug, Clone)]
+pub struct WatcherConfig {
+    pub debounce: Duration,
+    pub max_batch: usize,
+    pub ignore_git_objects: bool,
+}
+
+impl Default for WatcherConfig {
+    fn default() -> Self {
+        Self {
+            debounce: Duration::from_millis(300),
+            max_batch: 256,
+            ignore_git_objects: true,
+        }
+    }
+}
+
+pub fn should_rescan(overflowed: bool, root: &Path) -> bool {
+    overflowed && root.exists()
+}
+`,
+  "D:\\dev\\agent-runtime\\src\\router.ts": `export interface DiffSessionStats {
+  memoryMb: number;
+  changedFiles: number;
+  renderMs: number;
+}
+
+export function formatRuntimeBudget(stats: DiffSessionStats): string {
+  return \`RSS: \${stats.memoryMb} MB · Changed: \${stats.changedFiles} · Diff: \${stats.renderMs}ms\`;
+}
+
+export function selectViewerMode(byteLength: number): "codemirror" | "large-file" {
+  return byteLength > 2 * 1024 * 1024 ? "large-file" : "codemirror";
+}
+`,
+  "D:\\dev\\agent-runtime\\package.json": `{
+  "name": "agent-runtime",
+  "version": "0.4.1",
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test src/**/*.test.ts"
   }
 }
 `,
-  "D:\\dev\\wx-card\\.gitignore": `node_modules/
+  "D:\\dev\\agent-runtime\\.gitignore": `node_modules/
+target/
 dist/
-.wrangler/
-`,
-  "D:\\dev\\wx-card\\src\\index.js": `export function initCard() {
-  return { ready: true };
-}
-`,
-  "D:\\dev\\wx-card\\src\\index.ts": `export interface WorkspaceStats {
-  memoryMb: number;
-  openTabs: number;
-  gitDirtyCount: number;
-}
-
-export function formatMemoryBudget(stats: WorkspaceStats): string {
-  return \`Memory: \${stats.memoryMb} MB · Tabs: \${stats.openTabs}\`;
-}
+.env.local
 `,
 };
 
 const BASE_VERSIONS: Record<string, string> = {
-  "AGENTS.md": `# AGENTS.md — 协作规则与工作区地图
+  "AGENTS.md": `# AGENTS.md — Repository Map & Working Rules
 
-> 一份精简的项目地图。
+> Keep this map concise so coding agents stay deterministic.
 
-## 核心约定
+## Architecture Constraints
 
-1. 桌面框架采用 Tauri 2 + WebView2。
-2. 编辑器使用 CodeMirror 6。
-3. 文件监听采用防抖机制。
+1. **Zero-copy IPC**: Stream large file slices over bounded channels.
+2. **Word-level Diff**: Compute patches via \`@codemirror/merge\`.
+3. **Filesystem Sync**: React to watcher events without polling.
+
+## Pre-Commit Verification Checklist
+
+- [x] Run \`cargo test --workspace\`
+- [ ] Verify \`npm run build\`
+- [ ] Review staged hunks in **Local Changes**
 `,
-  "notes/02-wechat.md": INITIAL_FILES["D:\\dev\\wx-card\\notes\\02-wechat.md"]
-    .replace("【反常识结论型】给 AI 写项目说明最容易踩的坑：过期文档比没写更坑，百行地图才省 Token", "【反常识结论型】给 AI 写项目说明最容易踩的坑：过期文档比没写更坑")
-    .replace("**150MB – 250MB**", "180MB – 260MB"),
-  "src/index.ts": `export interface WorkspaceStats {
+  "src/router.ts": `export interface DiffSessionStats {
   memoryMb: number;
-  openTabs: number;
+  changedFiles: number;
 }
 
-export function formatMemoryBudget(stats: WorkspaceStats): string {
-  return \`Memory: \${stats.memoryMb}MB\`;
+export function formatRuntimeBudget(stats: DiffSessionStats): string {
+  return \`RSS: \${stats.memoryMb}MB · Files: \${stats.changedFiles}\`;
+}
+`,
+  "src/engine.rs": `use std::path::Path;
+use std::time::Duration;
+
+#[derive(Debug, Clone)]
+pub struct WatcherConfig {
+    pub debounce: Duration,
+    pub max_batch: usize,
+}
+
+impl Default for WatcherConfig {
+    fn default() -> Self {
+        Self {
+            debounce: Duration::from_millis(500),
+            max_batch: 128,
+        }
+    }
 }
 `,
 };
@@ -198,41 +219,40 @@ export function formatMemoryBudget(stats: WorkspaceStats): string {
 const files = new Map<string, string>(Object.entries(INITIAL_FILES));
 const dirs = new Set<string>([
   ROOT,
-  `${ROOT}\\.wrangler`,
+  `${ROOT}\\assets`,
   `${ROOT}\\docs`,
-  `${ROOT}\\docs\\marketing`,
-  `${ROOT}\\docs\\marketing\\assets`,
-  `${ROOT}\\node_modules`,
-  `${ROOT}\\notes`,
   `${ROOT}\\src`,
 ]);
 
 const binaryImages = new Map<string, { url: string; size: number; w: number; h: number }>([
   [
-    `${ROOT}\\docs\\marketing\\assets\\xhs-avatar-circle.png`,
-    { url: IMG_AFTER, size: 3764224, w: 1536, h: 1536 },
+    `${ROOT}\\assets\\banner-preview.png`,
+    { url: IMG_AFTER, size: 184320, w: 640, h: 400 },
   ],
 ]);
 
-let currentBranch = "dev";
+let currentBranch = "main";
 const branches: BranchInfo[] = [
-  { name: "dev", current: true, remote: false, ahead: 1, behind: 0 },
-  { name: "main", current: false, remote: false, ahead: 1, behind: 0 },
-  { name: "backup/v1-archive", current: false, remote: false, ahead: 0, behind: 0 },
-  { name: "feat/classic-ui", current: false, remote: false, ahead: 0, behind: 0 },
-  { name: "feat/log-branches", current: false, remote: false, ahead: 0, behind: 0 },
+  { name: "main", current: true, remote: false, ahead: 2, behind: 0 },
+  { name: "feat/diff-engine", current: false, remote: false, ahead: 1, behind: 0 },
+  { name: "fix/watcher-debounce", current: false, remote: false, ahead: 0, behind: 0 },
   { name: "origin/main", current: false, remote: true, ahead: 0, behind: 0 },
-  { name: "origin/dev", current: false, remote: true, ahead: 0, behind: 0 },
+  { name: "origin/feat/diff-engine", current: false, remote: true, ahead: 0, behind: 0 },
 ];
 const tags: string[] = [
-  "cms-auto-register-2026-11-03",
-  "cms-backup-2026-11-02",
-  "cms-clean-mini-2026-11-02",
-  "cms-codemirror-2026-11-01",
-  "cms-docs-2026-11-01",
+  "v0.4.1",
+  "v0.4.0",
+  "v0.3.9",
 ];
 
 let gitEntries: GitFileEntry[] = [
+  {
+    path: "src/router.ts",
+    name: "router.ts",
+    dir: "src",
+    status: "M",
+    staged: false,
+  },
   {
     path: "AGENTS.md",
     name: "AGENTS.md",
@@ -241,31 +261,23 @@ let gitEntries: GitFileEntry[] = [
     staged: false,
   },
   {
-    path: "notes/02-wechat.md",
-    name: "02-wechat.md",
-    dir: "notes",
-    status: "M",
-    staged: false,
-  },
-  {
-    path: "src/index.ts",
-    name: "index.ts",
+    path: "src/engine.rs",
+    name: "engine.rs",
     dir: "src",
     status: "M",
+    staged: true,
+  },
+  {
+    path: "assets/banner-preview.png",
+    name: "banner-preview.png",
+    dir: "assets",
+    status: "M",
     staged: false,
   },
   {
-    path: "notes/03-cards.md",
-    name: "03-cards.md",
-    dir: "notes",
-    status: "U",
-    staged: false,
-    untracked: true,
-  },
-  {
-    path: "docs/marketing/assets/xhs-avatar-circle.png",
-    name: "xhs-avatar-circle.png",
-    dir: "docs\\marketing\\assets",
+    path: "docs/architecture.md",
+    name: "architecture.md",
+    dir: "docs",
     status: "U",
     staged: false,
     untracked: true,
@@ -274,60 +286,76 @@ let gitEntries: GitFileEntry[] = [
 
 let commitLog: CommitEntry[] = [
   {
-    hash: "a1b2c3d4e5f60001",
-    shortHash: "a1b2c3d4",
-    author: "leiyanlian",
-    email: "leiyanlian@houxue.local",
+    hash: "f4a9c2e1b8d00001",
+    shortHash: "f4a9c2e1",
+    author: "Alex Chen",
+    email: "alex@agent-runtime.dev",
+    date: "18 mins ago",
+    timestamp: Math.floor(Date.now() / 1000) - 18 * 60,
+    message: "feat(diff): add word-level highlight and slider image diff",
+    refs: "HEAD -> main, tag: v0.4.1",
+    parents: ["c8e3d1a4f7b20002", "d91b4e2f6a3c0003"],
+  },
+  {
+    hash: "d91b4e2f6a3c0003",
+    shortHash: "d91b4e2f",
+    author: "Maya Lin",
+    email: "maya@agent-runtime.dev",
     date: "2 hours ago",
     timestamp: Math.floor(Date.now() / 1000) - 2 * 3600,
-    message: "Merge branch 'feat/classic-ui' into dev",
-    refs: "HEAD -> dev, origin/dev, origin/HEAD",
-    parents: ["9f8e7d6c5b4a0002", "b4c5d6e7f8a90004"],
+    message: "perf(watcher): reduce notify debounce window to 300ms",
+    refs: "feat/diff-engine, origin/feat/diff-engine",
+    parents: ["a72e5c8b1f900004"],
   },
   {
-    hash: "b4c5d6e7f8a90004",
-    shortHash: "b4c5d6e7",
-    author: "leiyanlian",
-    email: "leiyanlian@houxue.local",
+    hash: "c8e3d1a4f7b20002",
+    shortHash: "c8e3d1a4",
+    author: "Alex Chen",
+    email: "alex@agent-runtime.dev",
     date: "5 hours ago",
     timestamp: Math.floor(Date.now() / 1000) - 5 * 3600,
-    message: "feat(git): render IDEA-style branch ref icons and hover popover",
-    refs: "feat/classic-ui",
-    parents: ["7c6b5a4938270003"],
+    message: "docs(agents): tighten AGENTS.md checklist for coding agents",
+    refs: "origin/main, tag: v0.4.0",
+    parents: ["a72e5c8b1f900004"],
   },
   {
-    hash: "9f8e7d6c5b4a0002",
-    shortHash: "9f8e7d6c",
-    author: "leiyanlian",
-    email: "leiyanlian@houxue.local",
+    hash: "a72e5c8b1f900004",
+    shortHash: "a72e5c8b",
+    author: "Maya Lin",
+    email: "maya@agent-runtime.dev",
     date: "yesterday",
     timestamp: Math.floor(Date.now() / 1000) - 26 * 3600,
-    message: "feat(editor): integrate CodeMirror 6 and markdown-it line sync",
-    refs: "origin/main, tag: cms-auto-register-2026-11-03",
-    parents: ["7c6b5a4938270003"],
+    message: "feat(editor): integrate CodeMirror 6 and large file streaming",
+    refs: "fix/watcher-debounce",
+    parents: ["83d0f9b2c4e10005"],
   },
   {
-    hash: "7c6b5a4938270003",
-    shortHash: "7c6b5a49",
-    author: "leiyanlian",
-    email: "leiyanlian@houxue.local",
+    hash: "83d0f9b2c4e10005",
+    shortHash: "83d0f9b2",
+    author: "Alex Chen",
+    email: "alex@agent-runtime.dev",
     date: "3 days ago",
     timestamp: Math.floor(Date.now() / 1000) - 72 * 3600,
-    message: "chore: initialize wx-card workspace structure",
+    message: "chore: initialize agent-runtime workspace structure",
+    refs: "tag: v0.3.9",
     parents: [],
   },
 ];
 
 const commitFilesMap: Record<string, CommitFileEntry[]> = {
-  a1b2c3d4e5f60001: [
-    { path: "notes/02-wechat.md", name: "02-wechat.md", dir: "notes", status: "M" },
-    { path: "AGENTS.md", name: "AGENTS.md", dir: "", status: "A" },
+  f4a9c2e1b8d00001: [
+    { path: "src/router.ts", name: "router.ts", dir: "src", status: "M" },
+    { path: "assets/banner-preview.png", name: "banner-preview.png", dir: "assets", status: "M" },
   ],
-  "9f8e7d6c5b4a0002": [
-    { path: "src/index.ts", name: "index.ts", dir: "src", status: "M" },
-    { path: "notes/01-note.md", name: "01-note.md", dir: "notes", status: "A" },
+  d91b4e2f6a3c0003: [
+    { path: "src/engine.rs", name: "engine.rs", dir: "src", status: "M" },
   ],
-  "7c6b5a4938270003": [
+  c8e3d1a4f7b20002: [
+    { path: "AGENTS.md", name: "AGENTS.md", dir: "", status: "M" },
+    { path: "docs/architecture.md", name: "architecture.md", dir: "docs", status: "A" },
+  ],
+  a72e5c8b1f900004: [
+    { path: "package.json", name: "package.json", dir: "", status: "M" },
     { path: "README.md", name: "README.md", dir: "", status: "A" },
   ],
 };
@@ -337,11 +365,11 @@ const ptyBuffers = new Map<string, string>();
 let ptyCounter = 1;
 const mockCredentials: GitCredentialSummary[] = [];
 let mockIdentity: GitIdentity | null = {
-  name: "Houxue User",
-  email: "houxue@example.com",
+  name: "Alex Chen",
+  email: "alex@agent-runtime.dev",
 };
 
-const SESSION_KEY = "houxue_mock_session_v1";
+const SESSION_KEY = "houxue_mock_session_v2";
 
 function toRel(fullPath: string, root: string): string {
   const normRoot = root.replace(/\//g, "\\").replace(/\\+$/, "");
@@ -477,7 +505,7 @@ export const mockBackend: BackendAdapter = {
 
     return Array.from(seen.values()).sort((a, b) => {
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-      return a.name.localeCompare(b.name, "zh-Hans-CN", { sensitivity: "base" });
+      return a.name.localeCompare(b.name, "en-US", { sensitivity: "base" });
     });
   },
 
@@ -577,13 +605,13 @@ export const mockBackend: BackendAdapter = {
       Array.from(files.keys()).some((k) => k.toLowerCase() === srcKey) ||
       Array.from(binaryImages.keys()).some((k) => k.toLowerCase() === srcKey);
     if (!isDir && !isFile) {
-      throw new Error(`源文件或目录不存在: ${srcPath}`);
+      throw new Error(`Source file or directory not found: ${srcPath}`);
     }
     if (
       isDir &&
       (normDest.toLowerCase() === srcKey || normDest.toLowerCase().startsWith(srcKey + "\\"))
     ) {
-      throw new Error("不能将目录移动到其自身或子目录内");
+      throw new Error("Cannot move a directory into itself or its subdirectory");
     }
 
     const target = `${normDest}\\${name}`;
@@ -593,7 +621,7 @@ export const mockBackend: BackendAdapter = {
       Array.from(files.keys()).some((k) => k.toLowerCase() === targetKey) ||
       Array.from(binaryImages.keys()).some((k) => k.toLowerCase() === targetKey);
     if (exists) {
-      throw new Error(`目标目录已存在同名项: ${name}`);
+      throw new Error(`Target already exists: ${name}`);
     }
 
     if (isDir) {
@@ -646,13 +674,13 @@ export const mockBackend: BackendAdapter = {
       Array.from(files.keys()).some((k) => k.toLowerCase() === srcKey) ||
       Array.from(binaryImages.keys()).some((k) => k.toLowerCase() === srcKey);
     if (!isDir && !isFile) {
-      throw new Error(`源文件或目录不存在: ${srcPath}`);
+      throw new Error(`Source file or directory not found: ${srcPath}`);
     }
     if (
       isDir &&
       (normDest.toLowerCase() === srcKey || normDest.toLowerCase().startsWith(srcKey + "\\"))
     ) {
-      throw new Error("不能将目录复制到其自身或子目录内");
+      throw new Error("Cannot copy a directory into itself or its subdirectory");
     }
 
     const existsPath = (candidate: string) => {
@@ -1001,10 +1029,10 @@ export const mockBackend: BackendAdapter = {
         newText: "",
         oldImageUrl: IMG_BEFORE,
         newImageUrl: IMG_AFTER,
-        oldSize: 2140120,
-        newSize: 3764224,
-        oldDimensions: "1,024×1,024 PNG",
-        newDimensions: "1,536×1,536 PNG",
+        oldSize: 128400,
+        newSize: 184320,
+        oldDimensions: "640×400 PNG",
+        newDimensions: "640×400 PNG",
       };
     }
 
@@ -1055,7 +1083,7 @@ export const mockBackend: BackendAdapter = {
         {
           hash: hash + "000000000",
           shortHash: hash,
-          author: "leiyanlian",
+          author: "Alex Chen",
           date: "just now",
           message,
           refs: `HEAD -> ${currentBranch}`,
@@ -1093,7 +1121,7 @@ export const mockBackend: BackendAdapter = {
   },
 
   async gitCommitBranches() {
-    return ["HEAD", currentBranch, "main", "origin/main", "origin/dev"].filter(
+    return ["HEAD", currentBranch, "main", "feat/diff-engine", "origin/main"].filter(
       (v, i, arr) => arr.indexOf(v) === i,
     );
   },
@@ -1164,7 +1192,7 @@ export const mockBackend: BackendAdapter = {
   async gitCreateTag(_root, name, target, _message, force = false) {
     const clean = name.trim();
     if (!clean || /\s/.test(clean) || clean.startsWith("-")) {
-      throw new Error(`Tag 名称格式不合法: ${clean}`);
+      throw new Error(`Invalid tag name: ${clean}`);
     }
     if (!force && tags.includes(clean)) {
       throw new Error(`fatal: tag '${clean}' already exists`);
@@ -1307,9 +1335,11 @@ export const mockBackend: BackendAdapter = {
       if (cmd === "pwd") {
         out += `${ROOT}\r\n`;
       } else if (cmd === "ls" || cmd === "dir") {
-        out += `AGENTS.md  README.md  docs/  notes/  src/\r\n`;
+        out += `AGENTS.md  README.md  assets/  docs/  package.json  src/\r\n`;
       } else if (cmd === "git status") {
         out += `On branch ${currentBranch}\r\nChanges not staged for commit: ${gitEntries.filter((e) => !e.staged).length}\r\n`;
+      } else if (cmd === "git diff --stat") {
+        out += ` AGENTS.md     | 14 ++++++++++----\r\n src/router.ts |  9 +++++++--\r\n src/engine.rs |  8 ++++++--\r\n 3 files changed, 23 insertions(+), 8 deletions(-)\r\n`;
       } else if (cmd === "clear" || cmd === "cls") {
         out = "\x1b[2J\x1b[H";
       } else if (cmd) {
@@ -1370,8 +1400,8 @@ export const mockBackend: BackendAdapter = {
       recentWorkspaces: [ROOT],
       openTabs: [
         `${ROOT}\\AGENTS.md`,
-        `${ROOT}\\package.json`,
-        `${ROOT}\\notes\\02-wechat.md`,
+        `${ROOT}\\src\\router.ts`,
+        `${ROOT}\\docs\\architecture.md`,
       ],
       activeTabPath: `${ROOT}\\AGENTS.md`,
       leftWidth: 230,
@@ -1380,7 +1410,7 @@ export const mockBackend: BackendAdapter = {
       leftTab: "project",
       bottomOpen: true,
       bottomTab: "git",
-      markdownMode: "preview",
+      markdownMode: "split",
       previewCentered: false,
     };
   },
