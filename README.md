@@ -5,7 +5,7 @@
 <h1 align="center">Houxue</h1>
 
 <p align="center">
-  <strong>A lightweight, native desktop workbench for Markdown, Code, Git &amp; Terminal — inspired by IntelliJ Classic UI.</strong>
+  <strong>An open-source, lightweight IntelliJ Classic-style Git, Diff &amp; Docs workbench — the fast native companion for Claude Code, Codex, and daily Git workflows.</strong>
 </p>
 
 <p align="center">
@@ -21,19 +21,32 @@
   <img src="https://img.shields.io/badge/Stack-Tauri%202%20%2B%20Rust%20%2B%20React%2019-38bdf8.svg?style=flat-square" alt="Stack" />
 </p>
 
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="Houxue Demo — Git Diff, Image Slider, Git Log DAG, Darcula Markdown & Terminal" width="900" />
+</p>
+
 ---
 
 ## Why Houxue?
 
-Most developers juggle three bloated tools every day: a heavy IDE just to read docs or inspect a repo, a separate Git client to review diffs, and a Markdown app that doesn't understand Git or code.
+Two everyday developer workflows still feel unnecessarily painful:
 
-**Houxue** brings them together into one fast, distraction-free desktop workbench:
+1. **Reviewing terminal AI coding agent changes without booting a 3 GB IDE** — When working in **Claude Code**, **Codex**, or **OpenCode**, inspecting multi-file diffs, browsing the directory tree, and editing `AGENTS.md` / `SPEC.md` inside a terminal is tedious. Booting a full JetBrains IDE or heavy Electron workspace just for review and docs feels overkill.
+2. **Missing IntelliJ's Git & Diff UI outside of a full IDE** — IntelliJ IDEA has arguably the best Git workflow (Local Changes, word-level & side-by-side Diff, commit DAG, conflict resolver), while standalone Git clients like Fork or GitKraken are proprietary.
 
-- **Native & Featherlight** — Built on Tauri 2 + Rust instead of Electron or JVM. Starts in under a second and stays around ~150–250 MB RAM so you can keep it open all day.
-- **High-Density Classic UI** — Familiar IntelliJ Classic Light, Darcula, and High Contrast themes with zero AI popups or visual clutter.
-- **Real Git Workbench Built In** — Local Changes, word-level & unified Diff, Image Before/After Slider Diff, Git Log graph, branch switching, and one-click Commit/Push.
-- **Markdown, Code & Huge Files** — Split Markdown preview (KaTeX math, Mermaid diagrams, HTML export), CodeMirror 6 syntax editing, and a streaming **Large File Viewer** for multi-hundred-MB logs without freezing.
-- **Zero-Config Local-First** — Works directly on any local folder or Git repository. No cloud lock-in, no account required.
+**Houxue** extracts the fast, high-density workbench half into an open-source native desktop app built on **Tauri 2 + Rust + CodeMirror 6** — staying around **~150–250 MB RAM** with zero JVM, zero Electron, and no LSP/debugger bloat.
+
+---
+
+## Key Capabilities
+
+| Area | What You Get Out of the Box |
+| --- | --- |
+| **IntelliJ-Grade Git & Diff** | Local Changes tree (Staged / Unstaged / Unversioned), Unified & Side-by-Side word-level Diff, **Image Before/After Slider Diff**, multi-lane **Git Log DAG** with branch/tag badges, Commit / Amend / Fetch / Pull / Push (with unpushed tag diff preview), Branch / Merge / Rebase & interactive Conflict Resolver |
+| **AI CLI Companion & Live Sync** | Built-in PTY terminal (`xterm.js` + ConPTY / Unix PTY), plus debounced Rust `notify` file watching with self-healing directory rescans — edits made by terminal agents appear instantly in the Project tree and Local Changes |
+| **Markdown, Docs & Diagrams** | Edit / Split / Preview modes with scroll sync, Outline panel, **KaTeX** math, **Mermaid** diagrams (theme-aware in Light & Darcula), interactive task checkboxes, and styled HTML export |
+| **Code & Multi-Hundred-MB Logs** | CodeMirror 6 syntax editing, instant regex Global Search (`Ctrl+Shift+F`), Quick Open (`Ctrl+P`), Local History snapshots, and a streaming **Large File Viewer** for huge logs |
+| **Classic Ergonomics** | IntelliJ Classic Light, Darcula, and High Contrast themes, customizable Keymap recorder, Zen Mode, Power Save Mode, and zero cloud lock-in |
 
 ---
 
@@ -41,8 +54,8 @@ Most developers juggle three bloated tools every day: a heavy IDE just to read d
 
 <table>
   <tr>
-    <td><strong>Classic Light</strong></td>
-    <td><strong>Darcula Dark</strong></td>
+    <td><strong>Classic Light — Docs Preview &amp; Word-Level Diff</strong></td>
+    <td><strong>Darcula Dark — Split Mermaid/KaTeX &amp; Git Log DAG</strong></td>
   </tr>
   <tr>
     <td><img src="docs/assets/screenshot-light.png" alt="Houxue Classic Light" /></td>
@@ -52,28 +65,16 @@ Most developers juggle three bloated tools every day: a heavy IDE just to read d
 
 ---
 
-## Key Features
-
-| Area | Highlights |
-| --- | --- |
-| **Markdown & Docs** | Edit / Split / Preview modes, live Outline panel, KaTeX math, Mermaid diagrams, HTML preview server, and styled HTML export |
-| **Git Workbench** | Local Changes tree, side-by-side & unified Diff, **Image Diff slider**, interactive Git Log & branch tree, Commit / Amend / Fetch / Pull / Push |
-| **Code & Large Files** | CodeMirror 6 multi-language editing, instant regex Global Search (`Ctrl+Shift+F`), Quick Open (`Ctrl+P`), and indexed **Large File Viewer** |
-| **Integrated Terminal** | Built-in PTY terminal (`xterm.js` + ConPTY / Unix PTY) right inside the bottom tool window |
-| **Developer Ergonomics** | Local History snapshots, customizable Keymap recorder, Power Save Mode, Zen Mode, real-time `notify` file watching |
-
----
-
 ## How Houxue Compares
 
-| | **Houxue** | IntelliJ IDEA | VS Code | Obsidian |
+| | **Houxue** | IntelliJ IDEA | Fork / GitKraken | VS Code |
 | --- | :---: | :---: | :---: | :---: |
-| **Typical Memory** | **~150–250 MB** | 1.5–4 GB+ | 500 MB–1.5 GB | 400–800 MB |
-| **Startup Speed** | **Instant (< 1s)** | Slow (5–15s) | Medium (2–4s) | Medium (2–4s) |
-| **Classic IDE Density** | **Yes** | Yes | Partial | No |
-| **Full Visual Git + Diff** | **Built-in** | Built-in | Via extensions | Via plugins |
-| **Markdown + Mermaid + KaTeX** | **Built-in** | Basic | Via extensions | Built-in |
-| **Huge Log / Large File Viewer** | **Built-in** | Slow / Limited | Truncated | No |
+| **Open-Source & Free** | **Apache-2.0** | Community / Paid | Proprietary | MIT / Binary |
+| **Typical Memory** | **~150–250 MB** | 1.5–4 GB+ | 200–600 MB | 500 MB–1.5 GB |
+| **Cold Startup** | **< 1s** | 5–15s | 1–3s | 2–4s |
+| **IntelliJ-Style Git + Image Diff** | **Built-in** | Built-in | Partial | Via extensions |
+| **Markdown + Mermaid + KaTeX** | **Built-in** | Basic | No | Via extensions |
+| **Integrated Terminal + Huge Logs** | **Built-in** | Slow on huge logs | No | Truncated |
 
 ---
 
@@ -81,7 +82,10 @@ Most developers juggle three bloated tools every day: a heavy IDE just to read d
 
 ### Download Prebuilt Binaries
 
-Grab the latest installer for **Windows**, **macOS**, or **Linux** from [GitHub Releases](https://github.com/manymore13/houxue/releases).
+Grab the latest desktop installer for **Windows (`windows-x64`)**, **macOS (`macos-universal`)**, or **Linux (`AppImage` / `.deb`)** from [GitHub Releases](https://github.com/manymore13/houxue/releases).
+
+> [!NOTE]
+> **Windows SmartScreen Notice**: The Windows installer is built publicly in [GitHub Actions](./.github/workflows/release.yml) from this open-source repository, but is not yet signed with a paid EV code-signing certificate. Windows Defender SmartScreen may display an *"Unknown publisher"* prompt on first launch — click **More info → Run anyway**, or build directly from source below.
 
 ### Build from Source
 
@@ -101,17 +105,11 @@ npm run tauri build
 
 ---
 
-## Contributing
+## Contributing & License
 
-Contributions, bug reports, and feature ideas are warmly welcome! Please read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a Pull Request.
-
-## License & Trademark
-
-- **Source Code**: Licensed under the [Apache License 2.0](./LICENSE).
-- **Brand & Official Distribution**: The **Houxue / 厚雪** name, logo, and official store listings are protected under [TRADEMARK.md](./TRADEMARK.md).
-
----
+- **Contributions**: Bug reports, UX feedback, and Pull Requests are very welcome! Please read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a PR.
+- **License**: Source code is licensed under the [Apache License 2.0](./LICENSE).
 
 <p align="center">
-  If Houxue saves you time or memory every day, consider giving it a ⭐ on GitHub!
+  If Houxue saves you RAM or makes reviewing Git &amp; AI agent diffs faster, consider giving it a ⭐ on GitHub!
 </p>

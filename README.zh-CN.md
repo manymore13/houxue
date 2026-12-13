@@ -2,10 +2,10 @@
   <img src="docs/assets/houxue-logo.png" alt="Houxue" width="96" height="96" />
 </p>
 
-<h1 align="center">Houxue</h1>
+<h1 align="center">Houxue（厚雪）</h1>
 
 <p align="center">
-  <strong>轻量级 JetBrains Classic 风格「文档 + 代码 + Git + 终端」原生桌面工作台</strong>
+  <strong>开源轻量级 IntelliJ Classic 风格 Git / Diff / 文档工作台 — 专为 Claude Code、Codex 终端 AI 编程与日常 Git 工作流打造的原生桌面伴侣。</strong>
 </p>
 
 <p align="center">
@@ -21,19 +21,32 @@
   <img src="https://img.shields.io/badge/Stack-Tauri%202%20%2B%20Rust%20%2B%20React%2019-38bdf8.svg?style=flat-square" alt="Stack" />
 </p>
 
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="Houxue 演示 — Git 词级 Diff、图片滑块对比、Git Log 分支图、Darcula Markdown 分屏与内置终端" width="900" />
+</p>
+
 ---
 
-## 为什么选择厚雪（Houxue）？
+## 为什么做厚雪（Houxue）？
 
-日常写文档、看代码、做 Git 提交时，你是不是经常被迫同时开着三个笨重软件：动辄占用数 GB 内存的重型 IDE、单独的 Git 客户端，以及不懂 Git 与代码结构的 Markdown 笔记软件？
+日常开发中有两个高频场景一直很别扭：
 
-**厚雪（Houxue）** 将这些高频工作流融合成一个纯净、极速的原生桌面工作台：
+1. **用 Claude Code / Codex 在终端写代码时，Review 改动与改文档很痛苦**：在纯终端里逐个看多文件 Diff、翻目录树、修改 `AGENTS.md` 或架构文档非常低效；但为此专门启动一个占用 2–4 GB 内存的 IntelliJ IDEA 又太重了。
+2. **离开重型 IDE 后，很难找到同样好用的开源 Git 客户端**：IntelliJ IDEA 的 Local Changes、词级/双栏 Diff、提交图谱与冲突解决体验公认顶级，而市面上独立的 Git 客户端（如 Fork、GitKraken）大多闭源或收费。
 
-- **原生轻量，常驻无负担** — 基于 Tauri 2 + Rust 打造，秒级启动，常规内存占用约 150–250 MB，告别重型 IDE 与 Electron 臃肿。
-- **高密度经典 IDE 审美** — 还原 IntelliJ Classic Light、Darcula 与高对比度主题，信息密度高、交互直觉零学习成本，无冗余弹窗打扰。
-- **开箱即用的完整 Git 工作台** — 内置 Local Changes、词级/行级 Diff、**图片卷帘对比 Diff**、分支树与 Git Log，一键完成 Commit / Pull / Push。
-- **文档、代码与超大文件通吃** — Markdown 实时分屏预览（支持 KaTeX 数学公式、Mermaid 图表、HTML 导出）、CodeMirror 6 多语言编辑，以及不卡顿秒开百兆日志的**大文件索引查看器**。
-- **本地优先，零绑定** — 直接打开任意本地目录或 Git 仓库即可工作，无需登录账号，不绑定任何云服务。
+**厚雪（Houxue）** 基于 **Tauri 2 + Rust + CodeMirror 6**，把经典 IDE 中最顺手的那一半——**高密度文件树 + 完整 Git/Diff 工作台 + Markdown 文档 + 终端**——拆出来做成一款开箱即用的原生桌面应用，常规内存仅 **~150–250 MB**，没有 JVM / Electron 负担，也不堆砌无用功能。
+
+---
+
+## 核心能力
+
+| 模块 | 开箱即用的核心体验 |
+| --- | --- |
+| **IntelliJ 级 Git 与 Diff** | Local Changes（Staged / Unstaged / 未跟踪文件树）、单栏与双栏词级 Diff、**图片左右卷帘对比 Diff**、多泳道 **Git Log 提交图谱**（含分支/Tag 徽章与悬浮详情）、Commit / Amend / Fetch / Pull / Push（推送前自动比对远端未推 Tag）、Branch / Merge / Rebase 与交互式冲突解决 |
+| **AI CLI 伴侣与实时同步** | 原生集成 PTY 终端（`xterm.js` + ConPTY / Unix PTY）；后端 Rust `notify` 防抖监听外部变更并自愈重扫，终端里 AI 工具改完文件，左侧目录树与 Local Changes 秒级同步 |
+| **Markdown 文档与图表** | 编辑 / 分屏 / 纯预览三态与行级滚动同步、大纲面板（Outline）、**KaTeX** 数学公式、**Mermaid** 图表（自动适配浅色与 Darcula 深色主题）、可交互任务勾选框及样式化 HTML 导出 |
+| **代码编辑与百兆大文件** | CodeMirror 6 多语言高亮、正则全文搜索（`Ctrl+Shift+F`）、快速跳转（`Ctrl+P`）、本地历史快照（Local History），以及不卡顿秒开百兆日志的**流式大文件查看器** |
+| **经典桌面效率细节** | Classic Light、Darcula 与高对比度三套主题、可视化快捷键录制（Keymap）、专注模式（Zen Mode）、省电模式（Power Save），纯本地优先、零账号绑定 |
 
 ---
 
@@ -41,8 +54,8 @@
 
 <table>
   <tr>
-    <td><strong>Classic Light 浅色主题</strong></td>
-    <td><strong>Darcula 暗色主题</strong></td>
+    <td><strong>Classic Light 浅色主题 — 文档预览与词级 Diff</strong></td>
+    <td><strong>Darcula 暗色主题 — 分屏图表与 Git Log 图谱</strong></td>
   </tr>
   <tr>
     <td><img src="docs/assets/screenshot-light.png" alt="厚雪 Classic Light" /></td>
@@ -52,36 +65,27 @@
 
 ---
 
-## 核心特性
-
-| 模块 | 核心能力 |
-| --- | --- |
-| **Markdown 与文档** | 编辑 / 分屏 / 纯预览三态切换、实时大纲（Outline）、KaTeX 公式、Mermaid 图表、本地 HTML 实时预览与样式导出 |
-| **Git 工作台** | Local Changes 文件树、双栏与统一 Diff、**图片左右卷帘对比**、Git Log 提交图谱与分支切换、Commit / Amend / Fetch / Pull / Push |
-| **代码与大文件** | CodeMirror 6 语法高亮、正则全文搜索（`Ctrl+Shift+F`）、快速跳转（`Ctrl+P`）、流式**超大文件查看与检索** |
-| **内置终端** | 底部工具栏原生集成 PTY 终端（`xterm.js` + Windows ConPTY / Unix PTY） |
-| **效率细节** | 本地历史快照（Local History）、可视化快捷键录制（Keymap）、省电模式（Power Save）、专注模式（Zen Mode）、毫秒级文件变动监听 |
-
----
-
 ## 横向对比
 
-| 对比项 | **厚雪 (Houxue)** | IntelliJ IDEA | VS Code | Obsidian |
+| 对比项 | **厚雪 (Houxue)** | IntelliJ IDEA | Fork / GitKraken | VS Code |
 | --- | :---: | :---: | :---: | :---: |
-| **常规内存占用** | **约 150–250 MB** | 1.5–4 GB+ | 500 MB–1.5 GB | 400–800 MB |
-| **冷启动速度** | **秒开（< 1s）** | 较慢（5–15s） | 中等（2–4s） | 中等（2–4s） |
-| **经典 IDE 高密度布局** | **原生支持** | 原生支持 | 部分 | 不支持 |
-| **可视化 Git + 图片 Diff** | **开箱即用** | 内置 | 需装插件 | 需装插件 |
-| **Markdown + Mermaid + 公式** | **开箱即用** | 基础支持 | 需装插件 | 内置 |
-| **百兆大文件秒开检索** | **开箱即用** | 易卡顿 | 截断受限 | 不支持 |
+| **开源免费** | **Apache-2.0** | 社区版 / 收费 | 闭源 / 收费 | MIT / 二进制分发 |
+| **常规内存占用** | **约 150–250 MB** | 1.5–4 GB+ | 200–600 MB | 500 MB–1.5 GB |
+| **冷启动速度** | **秒开（< 1s）** | 较慢（5–15s） | 1–3s | 2–4s |
+| **IDEA 风格 Git + 图片 Diff** | **开箱即用** | 内置 | 部分支持 | 需装插件 |
+| **Markdown + Mermaid + 公式** | **开箱即用** | 基础支持 | 不支持 | 需装插件 |
+| **内置终端 + 百兆日志检索** | **开箱即用** | 大日志易卡顿 | 不支持 | 截断受限 |
 
 ---
 
 ## 快速开始
 
-### 下载安装
+### 下载安装包
 
-前往 [GitHub Releases](https://github.com/manymore13/houxue/releases) 下载对应 **Windows** / **macOS** / **Linux** 安装包。
+前往 [GitHub Releases](https://github.com/manymore13/houxue/releases) 下载对应 **Windows（`windows-x64`）** / **macOS（`macos-universal`）** / **Linux（`AppImage` / `.deb`）** 桌面安装包。
+
+> [!NOTE]
+> **Windows SmartScreen 提示说明**：Windows 安装包由本开源仓库的 [GitHub Actions](./.github/workflows/release.yml) 公开自动构建，目前尚未购买商业 EV 代码签名证书。首次运行时 Windows SmartScreen 可能会提示“未知发布者”，点击**“更多信息 → 仍要运行”**即可，或按下方步骤从源码自行编译。
 
 ### 从源码构建
 
@@ -101,17 +105,11 @@ npm run tauri build
 
 ---
 
-## 参与贡献
+## 参与贡献与开源协议
 
-欢迎提交 Issue、功能建议与 Pull Request！提交前请阅读 [CONTRIBUTING.md](./CONTRIBUTING.md)。
-
-## 开源协议与品牌说明
-
-- **源代码协议**：采用 [Apache License 2.0](./LICENSE) 开源。
-- **品牌与官方分发**：**Houxue / 厚雪** 名称、图标及官方应用商店分发标识受 [TRADEMARK.md](./TRADEMARK.md) 保护。
-
----
+- **参与贡献**：欢迎提交 Issue、使用反馈与 Pull Request！提交前请阅读 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+- **开源协议**：本项目源代码采用 [Apache License 2.0](./LICENSE) 开源。
 
 <p align="center">
-  如果厚雪帮你省下了每天的等待时间和内存，欢迎点一颗 ⭐ Star 支持！
+  如果厚雪帮你省下了内存、或让 Review AI 与 Git 改动更顺手，欢迎点一颗 ⭐ Star 支持！
 </p>
