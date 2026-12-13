@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-13
+
+### Changed
+- **Windows NSIS Installer Icon**: Configured the Windows NSIS installer and uninstaller to use the Houxue application icon instead of the default NSIS icon.
+- **Cleaner Tool Window Rails**: Removed unused placeholder buttons (`TODO`, `Problems`, `Services`, `Bookmarks`) and the redundant right tool window rail (`Notifications` and duplicate `Outline`) to maximize editor space.
+- **Desktop-Only Release Pipeline**: Tagged releases now build Windows (`windows-x64`), macOS (`macos-universal`), and Linux (`linux-x64`) desktop packages only, deferring Android builds to the on-demand workflow.
+
+### Fixed
+- **Desktop Update Check Fallback**: Desktop builds falling back to the GitHub Releases API now open the GitHub Release page instead of matching Android `.apk` assets, and handle `404` responses cleanly when no release is published yet.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added
