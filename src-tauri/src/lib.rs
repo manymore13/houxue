@@ -45,7 +45,12 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             if let Some(main_window) = app.get_webview_window("main") {
+                // Install the Win32 WM_GETMINMAXINFO subclass BEFORE maximizing so
+                // the frameless window maximizes strictly within the monitor's work area
+                // (never covering the taskbar or bleeding onto an adjacent screen).
                 window_fix::install_window_fix(&main_window);
+                let _ = main_window.maximize();
+                let _ = main_window.show();
             }
             // Park the credential and identity store paths where libgit2 callbacks
             // can reach them without a Tauri AppHandle.
