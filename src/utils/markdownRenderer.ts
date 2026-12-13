@@ -147,7 +147,7 @@ function createMarkdownInstance(docPath: string): MarkdownIt {
     const info = token.info.trim().toLowerCase();
     if (info === "mermaid") {
       const lineStart = token.map ? token.map[0] + 1 : 1;
-      return `<div class="mermaid-block" data-line-start="${lineStart}" data-mermaid="${encodeURIComponent(token.content)}"><pre class="text-inkMuted text-[11px]">Mermaid 图表加载中...</pre></div>\n`;
+      return `<div class="mermaid-block" data-line-start="${lineStart}" data-mermaid="${encodeURIComponent(token.content)}"><pre class="text-inkMuted text-[11px]">Rendering Mermaid...</pre></div>\n`;
     }
     if (defaultFence) return defaultFence(tokens, idx, options, env, self);
     return self.renderToken(tokens, idx, options);
@@ -311,7 +311,13 @@ export async function hydrateMermaidBlocks(container: HTMLElement): Promise<void
   if (blocks.length === 0) return;
 
   const mermaid = (await import("mermaid")).default;
-  mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "strict" });
+  const isDark =
+    typeof document !== "undefined" && document.documentElement.dataset.theme === "darcula";
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: isDark ? "dark" : "neutral",
+    securityLevel: "strict",
+  });
 
   for (let i = 0; i < blocks.length; i++) {
     const el = blocks[i];
@@ -321,7 +327,7 @@ export async function hydrateMermaidBlocks(container: HTMLElement): Promise<void
       const { svg } = await mermaid.render(`houxue-mermaid-${Date.now()}-${i}`, code);
       el.innerHTML = svg;
     } catch {
-      el.innerHTML = `<pre class="text-[#C93B3B] text-[12px]">Mermaid 语法解析失败</pre>`;
+      el.innerHTML = `<pre class="text-[#C93B3B] text-[12px]">Mermaid syntax error</pre>`;
     }
   }
 }

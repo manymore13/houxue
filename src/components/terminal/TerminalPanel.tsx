@@ -115,9 +115,11 @@ function XtermInstance({
     fitRef.current = fit;
 
     const safeFit = () => {
-      if (!host || host.clientWidth < 20 || host.clientHeight < 20) return false;
+      if (!host || !termRef.current || !fitRef.current || host.clientWidth < 20 || host.clientHeight < 20) {
+        return false;
+      }
       try {
-        fit.fit();
+        fitRef.current.fit();
         return true;
       } catch {
         return false;
@@ -180,6 +182,7 @@ function XtermInstance({
         void backend.ptyKill(ptyIdRef.current);
       }
       term.dispose();
+      fitRef.current = null;
       termRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -194,15 +197,21 @@ function XtermInstance({
   }, [theme]);
 
   useEffect(() => {
-    if (active && hostRef.current && hostRef.current.clientWidth >= 20 && hostRef.current.clientHeight >= 20) {
-      requestAnimationFrame(() => {
-        try {
-          fitRef.current?.fit();
-        } catch {
-          // ignore
-        }
-      });
+    if (!active || !hostRef.current || hostRef.current.clientWidth < 20 || hostRef.current.clientHeight < 20) {
+      return;
     }
+    const raf = requestAnimationFrame(() => {
+      const term = termRef.current;
+      const fit = fitRef.current;
+      if (!term || !fit) return;
+      try {
+        fit.fit();
+      } catch {
+        // ignore
+      }
+      term.focus();
+    });
+    return () => cancelAnimationFrame(raf);
   }, [active]);
 
   const handleContextMenu = (e: React.MouseEvent) => {

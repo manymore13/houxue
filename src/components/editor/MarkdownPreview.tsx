@@ -21,6 +21,7 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
   const [html, setHtml] = useState("");
   const previewCentered = useUiStore((s) => s.previewCentered);
   const markdownMode = useUiStore((s) => s.markdownMode);
+  const theme = useUiStore((s) => s.theme);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const jumpRequest = useEditorStore((s) => s.jumpRequest);
   const updateContent = useEditorStore((s) => s.updateContent);
@@ -32,13 +33,6 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
       const rendered = await renderMarkdownDocument(content, path, rootPath);
       if (cancelled) return;
       setHtml(rendered.html);
-      if (rendered.hasMermaid && contentRef.current) {
-        requestAnimationFrame(() => {
-          if (!cancelled && contentRef.current) {
-            void hydrateMermaidBlocks(contentRef.current);
-          }
-        });
-      }
     }, 60);
 
     return () => {
@@ -46,6 +40,21 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
       window.clearTimeout(timer);
     };
   }, [content, path, rootPath]);
+
+  useEffect(() => {
+    const container = contentRef.current;
+    if (!container || !html.includes("mermaid-block")) return;
+    let cancelled = false;
+    const raf = requestAnimationFrame(() => {
+      if (!cancelled && contentRef.current) {
+        void hydrateMermaidBlocks(contentRef.current);
+      }
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
+  }, [html, theme]);
 
   const scrollToLine = (targetLine: number, smooth = false) => {
     if (!scrollRef.current || !contentRef.current) return;
