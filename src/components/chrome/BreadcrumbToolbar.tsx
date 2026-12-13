@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, ChevronDown, FileSearch } from "lucide-react";
+import { ChevronRight, FileSearch, Maximize2, Minimize2 } from "lucide-react";
 import type { FileNode } from "../../types/models";
 import { backend } from "../../services/backend";
+import { usePlatform } from "../../hooks/usePlatform";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -9,16 +10,13 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
 import { joinPath } from "../../utils/pathUtils";
 import {
-  IdeaBuildHammerIcon,
-  IdeaRunIcon,
-  IdeaDebugIcon,
-  IdeaStopIcon,
   IdeaGitUpdateIcon,
   IdeaGitCommitIcon,
   IdeaGitPushIcon,
   IdeaHistoryIcon,
   IdeaRollbackIcon,
   IdeaSearchIcon,
+  IdeaToolTerminalIcon,
 } from "../icons/IdeaIcons";
 
 export function BreadcrumbToolbar() {
@@ -39,11 +37,16 @@ export function BreadcrumbToolbar() {
   const setSubTab = useGitStore((s) => s.setSubTab);
   const loadLog = useGitStore((s) => s.loadLog);
 
+  const { supportsLocalPty } = usePlatform();
   const openGitAndFocusCommit = useUiStore((s) => s.openGitAndFocusCommit);
   const setQuickOpenVisible = useUiStore((s) => s.setQuickOpenVisible);
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
   const setBottomOpen = useUiStore((s) => s.setBottomOpen);
+  const bottomOpen = useUiStore((s) => s.bottomOpen);
+  const bottomTab = useUiStore((s) => s.bottomTab);
   const toggleBottomTab = useUiStore((s) => s.toggleBottomTab);
+  const zenMode = useUiStore((s) => s.zenMode);
+  const toggleZenMode = useUiStore((s) => s.toggleZenMode);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
 
   const [crumbPopupIdx, setCrumbPopupIdx] = useState<number | null>(null);
@@ -177,55 +180,8 @@ export function BreadcrumbToolbar() {
         })}
       </div>
 
-      {/* 右侧 IntelliJ IDEA 2024.3 Classic 主工具栏 */}
+      {/* 右侧精简实用工具栏：Git + Workbench 快捷入口 */}
       <div className="flex items-center gap-1 shrink-0">
-        {/* Build + Run Config 组 */}
-        <button
-          type="button"
-          onClick={() => setStatusMessage("Build Project: up to date")}
-          className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-          title="Build Project (Ctrl+F9)"
-        >
-          <IdeaBuildHammerIcon size={15} />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleBottomTab("terminal")}
-          className="idea-control-surface h-[22px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[3px] flex items-center gap-2 text-[11.5px] text-[#000000]"
-          title="Current File Configuration"
-        >
-          <span>Current File</span>
-          <ChevronDown size={11} className="text-[#6E6E6E]" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleBottomTab("terminal")}
-          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-          title="Run 'Current File'"
-        >
-          <IdeaRunIcon size={14} disabled />
-        </button>
-        <button
-          type="button"
-          disabled
-          className="w-[22px] h-[22px] rounded-[3px] flex items-center justify-center opacity-60 cursor-default"
-          title="Debug (Not configured)"
-        >
-          <IdeaDebugIcon size={14} disabled />
-        </button>
-        <button
-          type="button"
-          disabled
-          className="w-[22px] h-[22px] rounded-[3px] flex items-center justify-center opacity-60 cursor-default"
-          title="Stop (No running process)"
-        >
-          <IdeaStopIcon size={13} disabled />
-        </button>
-
-        <div className="h-[16px] w-[1px] bg-[#D1D1D1] mx-1" />
-
         {/* Classic Git: 工具组 */}
         {isRepo && (
           <>
@@ -291,7 +247,35 @@ export function BreadcrumbToolbar() {
           </>
         )}
 
-        {/* Search Everywhere + Find in Files + Settings */}
+        {/* Terminal + Zen Mode + Search Everywhere + Find in Files */}
+        {supportsLocalPty && (
+          <button
+            type="button"
+            onClick={() => toggleBottomTab("terminal")}
+            className={`w-[24px] h-[22px] rounded-[3px] flex items-center justify-center ${
+              bottomOpen && bottomTab === "terminal"
+                ? "bg-[#DFDFDF]"
+                : "hover:bg-[#DFDFDF]"
+            }`}
+            title="Toggle Terminal (Alt+F12)"
+          >
+            <IdeaToolTerminalIcon size={14} />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => toggleZenMode()}
+          className={`w-[24px] h-[22px] rounded-[3px] text-[#595959] flex items-center justify-center ${
+            zenMode ? "bg-[#DFDFDF]" : "hover:bg-[#DFDFDF]"
+          }`}
+          title={zenMode ? "Exit Zen Mode (Ctrl+Shift+Enter)" : "Toggle Zen Mode (Ctrl+Shift+Enter)"}
+        >
+          {zenMode ? (
+            <Minimize2 size={13} strokeWidth={1.7} />
+          ) : (
+            <Maximize2 size={13} strokeWidth={1.7} />
+          )}
+        </button>
         <button
           type="button"
           onClick={() => setQuickOpenVisible(true)}

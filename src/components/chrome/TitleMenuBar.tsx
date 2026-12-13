@@ -700,29 +700,6 @@ export function TitleMenuBar() {
         onClick: () => void reformatActiveFile(tabSize),
       },
     ],
-    Refactor: [
-      {
-        label: "Rename...",
-        shortcut: "F2",
-        onClick: () =>
-          setStatusMessage("Select a file in Project tree and press F2 to rename"),
-      },
-    ],
-    Build: [
-      {
-        label: "Build Project",
-        shortcut: "Ctrl+F9",
-        onClick: () => setStatusMessage("Build completed cleanly"),
-      },
-    ],
-    Run: [
-      {
-        label: "Open Terminal",
-        shortcut: "Alt+F12",
-        disabled: !platform.supportsLocalPty,
-        onClick: () => toggleBottomTab("terminal"),
-      },
-    ],
     Tools: [
       {
         label: "Open Terminal...",
