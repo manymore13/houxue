@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+### Added
+- **Git Reset, Cherry-Pick & Revert Commit**: Added `Cherry-Pick`, `Revert Commit`, and `Reset Current Branch to Here...` (`Soft` / `Mixed` / `Hard` with destructive confirmation guard) in the Git Log context menu, plus branch-tree `Reset Current Branch to '<branch>'...`, automatic `-m 1` handling for merge commits, and full `cherry-picking` / `reverting` conflict Continue & Abort support across desktop and mobile engines.
+- **Git Stash Manager**: Added a unified `Stash / Unstash Changes` modal (with optional message, `Include untracked files (-u)` enabled by default, and `Pop` / `Apply` / `Drop` actions), accessible from both the `Local Changes` toolbar and the top `Git` menu.
+- **Git Fetch Toolbar & Keymap Shortcuts**: Added one-click `Fetch All & Prune` buttons to the `Git` panel header and `Local Changes` toolbar, wired `Update Project / Pull` (`Ctrl+T`) and configurable `Fetch` into the unified Keymap, and added disabled states for `Stage All` / `Unstage All`.
+
+### Changed
+- **Instant Git Tab Switching**: Kept `Local Changes` and `Log` mounted with isolated commit diff state (`commitDiff`), eliminating redundant Git subprocess reloads and CodeMirror rebuilds when switching tabs while preserving commit drafts and working-tree diffs.
+- **Desktop Pull Prune Parity**: Updated desktop `git pull` to pass `--prune`, matching the mobile libgit2 engine so deleted remote branches are cleaned up consistently.
+
 ## [0.3.4] - 2026-12-13
 
 ### Fixed
