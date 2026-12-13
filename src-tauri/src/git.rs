@@ -2651,7 +2651,11 @@ mod tests {
         git_stage(root.clone(), vec!["a.txt".to_string()]).await.unwrap();
         git_commit(root.clone(), "c1: base".to_string(), false).await.unwrap();
         let default_branch = git_status(root.clone()).await.unwrap().branch;
-        let c1_hash = git_log(root.clone(), 0, 5, None, None).await.unwrap()[0].hash.clone();
+        let c1_hash = git_log(root.clone(), 0, 5, None, Some("HEAD".to_string()))
+            .await
+            .unwrap()[0]
+            .hash
+            .clone();
 
         // Commit 2 on default branch
         fs::write(dir.join("a.txt"), "main line\n").unwrap();
@@ -2665,12 +2669,20 @@ mod tests {
         fs::write(dir.join("b.txt"), "feature b\n").unwrap();
         git_stage(root.clone(), vec!["b.txt".to_string()]).await.unwrap();
         git_commit(root.clone(), "side: add b".to_string(), false).await.unwrap();
-        let side_b_hash = git_log(root.clone(), 0, 5, None, None).await.unwrap()[0].hash.clone();
+        let side_b_hash = git_log(root.clone(), 0, 5, None, Some("HEAD".to_string()))
+            .await
+            .unwrap()[0]
+            .hash
+            .clone();
 
         fs::write(dir.join("a.txt"), "side conflict\n").unwrap();
         git_stage(root.clone(), vec!["a.txt".to_string()]).await.unwrap();
         git_commit(root.clone(), "side: conflict a".to_string(), false).await.unwrap();
-        let side_conflict_hash = git_log(root.clone(), 0, 5, None, None).await.unwrap()[0].hash.clone();
+        let side_conflict_hash = git_log(root.clone(), 0, 5, None, Some("HEAD".to_string()))
+            .await
+            .unwrap()[0]
+            .hash
+            .clone();
 
         // Switch back to default branch
         git_checkout(root.clone(), default_branch.clone()).await.unwrap();
@@ -2680,7 +2692,11 @@ mod tests {
         assert_eq!(cp_ok.status, "ok");
         assert!(dir.join("b.txt").exists());
 
-        let cp_hash = git_log(root.clone(), 0, 5, None, None).await.unwrap()[0].hash.clone();
+        let cp_hash = git_log(root.clone(), 0, 5, None, Some("HEAD".to_string()))
+            .await
+            .unwrap()[0]
+            .hash
+            .clone();
         let rv_ok = git_revert(root.clone(), cp_hash).await.unwrap();
         assert_eq!(rv_ok.status, "ok");
         assert!(!dir.join("b.txt").exists());
