@@ -25,6 +25,8 @@ export function useFsSync() {
     let unlistenFs: (() => void) | undefined;
     let unlistenGit: (() => void) | undefined;
     let indexRefreshTimer: number | null = null;
+    let gitDirtyTimer: number | null = null;
+    let rescanTimer: number | null = null;
     let pollTimer: number | null = null;
     let pollInFlight = false;
     let lastSignatures: Map<string, string> | null = null;
@@ -71,13 +73,17 @@ export function useFsSync() {
         if (useUiStore.getState().powerSaveMode) return;
         if (ev.rescan) {
           // The watcher itself failed (usually a Windows buffer overflow). The
-          // OS handle may be permanently deaf, so re-arm the backend watcher
-          // before rebuilding the view — this event is the only warning we get.
-          const root = useWorkspaceStore.getState().rootPath;
-          if (root) {
-            void backend.watchWorkspace(root).catch(() => {});
-          }
-          rescan();
+          // OS handle may be permanently deaf, so debounce re-arming + rescan
+          // so bulk checkouts don't trigger repeated back-to-back rebuilds.
+          if (rescanTimer) window.clearTimeout(rescanTimer);
+          rescanTimer = window.setTimeout(() => {
+            rescanTimer = null;
+            const root = useWorkspaceStore.getState().rootPath;
+            if (root) {
+              void backend.watchWorkspace(root).catch(() => {});
+            }
+            rescan();
+          }, 350);
           return;
         }
         // Minimal refresh: only the folders that can have changed visually.
@@ -93,7 +99,13 @@ export function useFsSync() {
     void backend
       .onGitDirty(() => {
         if (useUiStore.getState().powerSaveMode) return;
-        refreshGitWorkspace();
+        if (gitDirtyTimer) window.clearTimeout(gitDirtyTimer);
+        gitDirtyTimer = window.setTimeout(() => {
+          gitDirtyTimer = null;
+          if (useUiStore.getState().powerSaveMode) return;
+          if (useGitStore.getState().busyAction) return;
+          refreshGitWorkspace();
+        }, 250);
       })
       .then((fn) => {
         unlistenGit = fn;
@@ -146,6 +158,8 @@ export function useFsSync() {
 
     return () => {
       if (indexRefreshTimer) window.clearTimeout(indexRefreshTimer);
+      if (gitDirtyTimer) window.clearTimeout(gitDirtyTimer);
+      if (rescanTimer) window.clearTimeout(rescanTimer);
       if (pollTimer) window.clearInterval(pollTimer);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);

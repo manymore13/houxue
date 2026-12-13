@@ -105,6 +105,8 @@ interface GitState {
 
 const LOG_PAGE_SIZE = 50;
 let workspaceSyncSeq = 0;
+let logLoadSeq = 0;
+let commitSelectSeq = 0;
 
 export const useGitStore = create<GitState>((set, get) => ({
   isRepo: true,
@@ -346,6 +348,7 @@ export const useGitStore = create<GitState>((set, get) => ({
 
   loadLog: async (root, reset = false, opts) => {
     const seq = workspaceSyncSeq;
+    const myLogSeq = ++logLoadSeq;
     const prevCommits = get().commits;
     const prevSelected = get().selectedCommit;
     const skip = reset ? 0 : prevCommits.length;
@@ -353,7 +356,7 @@ export const useGitStore = create<GitState>((set, get) => ({
     const branch = get().logBranch?.trim() || undefined;
     try {
       const list = await backend.gitLog(root, skip, LOG_PAGE_SIZE, filter, branch);
-      if (seq !== workspaceSyncSeq) return;
+      if (seq !== workspaceSyncSeq || myLogSeq !== logLoadSeq) return;
 
       const preserveSelection = Boolean(reset && opts?.preserveSelection);
       if (preserveSelection) {
@@ -399,7 +402,11 @@ export const useGitStore = create<GitState>((set, get) => ({
               const commitBranches = await backend
                 .gitCommitBranches(root, matched.hash)
                 .catch(() => get().commitBranches);
-              if (seq === workspaceSyncSeq && get().selectedCommit?.hash === matched.hash) {
+              if (
+                seq === workspaceSyncSeq &&
+                myLogSeq === logLoadSeq &&
+                get().selectedCommit?.hash === matched.hash
+              ) {
                 set({ commitBranches });
               }
               return;
@@ -409,7 +416,11 @@ export const useGitStore = create<GitState>((set, get) => ({
             const commitBranches = await backend
               .gitCommitBranches(root, list[0].hash)
               .catch(() => get().commitBranches);
-            if (seq === workspaceSyncSeq && get().selectedCommit?.hash === list[0].hash) {
+            if (
+              seq === workspaceSyncSeq &&
+              myLogSeq === logLoadSeq &&
+              get().selectedCommit?.hash === list[0].hash
+            ) {
               set({ commitBranches });
             }
             return;
@@ -418,7 +429,7 @@ export const useGitStore = create<GitState>((set, get) => ({
         await get().selectCommit(root, list[0]);
       }
     } catch (err) {
-      if (seq !== workspaceSyncSeq) return;
+      if (seq !== workspaceSyncSeq || myLogSeq !== logLoadSeq) return;
       set({ commits: [], logHasMore: false });
       // A non-repository (or a repository without commits) is not an error; the
       // backend already reports those as an empty list. Anything that reaches
@@ -434,13 +445,14 @@ export const useGitStore = create<GitState>((set, get) => ({
 
   selectCommit: async (root, commit) => {
     const seq = workspaceSyncSeq;
+    const mySelSeq = ++commitSelectSeq;
     set({ selectedCommit: commit, commitFiles: [], commitBranches: [], selectedCommitFile: null });
     try {
       const [files, commitBranches] = await Promise.all([
         backend.gitCommitFiles(root, commit.hash),
         backend.gitCommitBranches(root, commit.hash).catch(() => [] as string[]),
       ]);
-      if (seq !== workspaceSyncSeq) return;
+      if (seq !== workspaceSyncSeq || mySelSeq !== commitSelectSeq) return;
       const first = files[0] ?? null;
       set({ commitFiles: files, commitBranches, selectedCommitFile: first });
       if (first) {
@@ -449,7 +461,7 @@ export const useGitStore = create<GitState>((set, get) => ({
         set({ selectedDiff: null });
       }
     } catch {
-      if (seq !== workspaceSyncSeq) return;
+      if (seq !== workspaceSyncSeq || mySelSeq !== commitSelectSeq) return;
       set({ commitFiles: [], commitBranches: [], selectedDiff: null });
     }
   },
@@ -470,11 +482,13 @@ export const useGitStore = create<GitState>((set, get) => ({
   },
 
   checkoutBranch: async (root, branch) => {
+    if (get().busyAction) return;
     set({ busyAction: `Switching to ${branch}...` });
     try {
       await backend.gitCheckout(root, branch);
       await get().refreshStatus(root);
       await get().refreshBranches(root);
+      await get().refreshTags(root);
       await get().loadLog(root, true);
       void useEditorStore.getState().reloadAllFromDisk();
       useUiStore.getState().setStatusMessage(`Checked out branch ${branch}`);
