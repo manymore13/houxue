@@ -6,47 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
 ### Added
-- Rebranded project to **Houxue (厚雪)** with new geometric snowflake × Git-node visual identity and full desktop/Windows Store icon set.
-- Bilingual `README.md` / `README.zh-CN.md`, Apache-2.0 `LICENSE`, `NOTICE`, `TRADEMARK.md`, community templates, and cross-platform GitHub Actions CI & Release workflows.
-- Indexed **Large File Viewer** for streaming multi-hundred-MB files with fast search.
-- Local HTML preview server and unified IntelliJ-style context menus.
-- `npm run check:versions` verifies that `package.json`, `package-lock.json`,
-  `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`
-  agree; CI runs it together with the frontend unit tests on Node 24.
-- `scripts/clean-dist.mjs` replaces the Python helper, so `npm run build` can
-  start from an empty `dist/` on any machine with Node.
+- **Git Branch, Merge, Rebase & Conflict Workflow**: Added IDEA-style branch creation with selectable start points, Merge and Rebase modals, and an interactive conflict resolution UI backed by full Git CLI support.
+- **IntelliJ IDEA-Style Git Log**: Aligned Git Log ref badges, hover detail popovers, and multi-lane DAG commit graph with IntelliJ IDEA, and added automatic Git Log refresh on repository changes while preserving the selected commit.
+- **Unpushed Tags & Inline Commit Tags in Push Modal**: The Push dialog now diffs against remote tags to preview only unpushed tags and displays inline tag badges on pending commits.
+- **Project Tree File Operations**: Added in-tree copy, cut, paste, and pointer drag-and-drop move (`move_entry` / `copy_entry` with cycle and size guards).
+- **This Window / New Window Prompt**: Opening another workspace on desktop now prompts to open in the current window or launch a new window (with remembered preference).
+- **Filesystem Sync & Self-Healing**: Kept the Project tree in sync with external filesystem changes via directory fingerprints, affected-parent refresh, and automatic OS watcher re-arming.
+- **App Icon & Branding Refresh**: Updated the application icon with crystal H artwork (including flattened small sizes for crisp taskbar rendering) and synced README brand assets.
+- **Build & Version Guards**: Added `npm run check:versions` to keep all version manifests in sync and `scripts/clean-dist.mjs` to replace the Python clean helper.
 
 ### Changed
-- **Git credentials no longer travel on the command line.** `clone`, `fetch`,
-  `pull` and `push` pass the `Authorization` header as `GIT_CONFIG_*`
-  environment variables instead of `-c http.<url>.extraheader=…` arguments, and
-  `clone` no longer embeds the token in the remote URL (so `origin` is clean by
-  construction and the post-clone rewrite is gone).
-- Filesystem commands (`read_dir`, `write_file`, `create_entry`,
-  `save_pasted_image`, `rename_entry`, `trash_entry`, `path_kind`,
-  `dir_signatures`, `reveal_in_explorer`) run on blocking threads instead of the
-  IPC thread, so a slow network share no longer freezes the window.
-- Restored window layout is clamped to the current viewport, and the bottom tool
-  window is capped at 60% of the window height (the spec limit) instead of 78%.
+- **Initial Desktop Window Layout**: Maximized the initial desktop window after applying the Win32 work-area fix, clamped restored layouts to the current viewport, and capped the bottom tool window height at 60%.
+- **Git Credentials via Environment**: `clone`, `fetch`, `pull`, and `push` now pass `Authorization` headers through `GIT_CONFIG_*` environment variables instead of CLI flags or embedded remote URLs.
+- **Non-Blocking Filesystem IPC**: Moved blocking filesystem commands (`read_dir`, `write_file`, `create_entry`, `save_pasted_image`, `rename_entry`, `trash_entry`, `path_kind`, `dir_signatures`, `reveal_in_explorer`) onto blocking worker threads so slow shares never freeze the UI.
 
 ### Fixed
-- Desktop builds with the placeholder updater key now report available releases
-  through the GitHub API and offer the release page, instead of failing the
-  update check and offering an install that cannot work.
-- A failing OS watcher re-arms itself (the view refresh already existed, but the
-  deaf handle was never replaced).
-- `reveal_in_explorer` opens Finder/`xdg-open` on macOS and Linux and returns an
-  error where it cannot work, instead of silently succeeding.
-- The clone-authentication integration test is deterministic again: accepted
-  sockets inherit non-blocking mode on Windows, so the fixture closed connections
-  mid-response (`Recv failure: Connection was aborted`), and the auth challenge
-  response carried a duplicated blank line.
+- **Git Log Error Reporting**: Surfaced real Git log command failures instead of silently showing an empty history.
+- **Recent Workspaces Session Safety**: Guarded recent workspaces against HMR store resets and concurrent session writes.
+- **Updater Fallback**: Desktop builds using the placeholder updater key now check GitHub Releases via API and open the release page instead of failing update checks.
+- **Cross-Platform Reveal & Clipboard**: Fixed `reveal_in_explorer` on macOS/Linux to open Finder/`xdg-open` and return real errors on failure, and fixed native OS clipboard reads in WebView2.
+- **Deterministic Clone-Auth Test**: Fixed Windows non-blocking socket inheritance and duplicate blank lines in the clone authentication integration test.
 
 ### Security
-- Credential files are written with mode `0600` on Unix; the remaining
-  plaintext-at-rest tradeoff and the localhost preview server are documented in
-  [SECURITY.md](SECURITY.md).
+- Wrote credential files with mode `0600` on Unix and documented the plaintext-at-rest tradeoff and localhost preview server in `SECURITY.md`.
 
 ## [0.2.2] - 2026-12-10
 
