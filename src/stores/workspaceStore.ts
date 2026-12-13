@@ -10,12 +10,15 @@ interface WorkspaceState {
   rootPath: string | null;
   projectName: string;
   recentWorkspaces: string[];
+  /** True only after App startup has hydrated session.json (or restored via HMR). */
+  hydrated: boolean;
   expandedDirs: Record<string, boolean>;
   dirChildren: Record<string, FileNode[]>;
   selectedPath: string | null;
   loadingDirs: Record<string, boolean>;
   treeVersion: number;
 
+  markHydrated: () => void;
   openWorkspace: (path: string, opts?: { skipPersist?: boolean }) => Promise<void>;
   closeWorkspace: () => Promise<void>;
   setRecentWorkspaces: (list: string[]) => void;
@@ -42,11 +45,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   rootPath: null,
   projectName: "Houxue",
   recentWorkspaces: [],
+  hydrated: false,
   expandedDirs: {},
   dirChildren: {},
   selectedPath: null,
   loadingDirs: {},
   treeVersion: 0,
+
+  markHydrated: () => set({ hydrated: true }),
 
   openWorkspace: async (path, opts) => {
     const cleanRoot = normalizePath(path);
@@ -290,25 +296,38 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 }));
 
+type WorkspaceHmrSnapshot = Pick<
+  WorkspaceState,
+  | "rootPath"
+  | "projectName"
+  | "recentWorkspaces"
+  | "hydrated"
+  | "expandedDirs"
+  | "dirChildren"
+  | "selectedPath"
+>;
+
+const WORKSPACE_HMR_KEY = "__HOUXUE_WORKSPACE_HMR__";
+
 if (import.meta.hot) {
-  const prev = import.meta.hot.data?.workspaceSnapshot as
-    | Pick<
-        WorkspaceState,
-        "rootPath" | "projectName" | "recentWorkspaces" | "expandedDirs" | "dirChildren" | "selectedPath"
-      >
-    | undefined;
+  const g = globalThis as Record<string, unknown>;
+  const prev = (import.meta.hot.data?.workspaceSnapshot ??
+    g[WORKSPACE_HMR_KEY]) as WorkspaceHmrSnapshot | undefined;
   if (prev) {
     useWorkspaceStore.setState(prev);
   }
   import.meta.hot.dispose((data) => {
     const s = useWorkspaceStore.getState();
-    data.workspaceSnapshot = {
+    const snap: WorkspaceHmrSnapshot = {
       rootPath: s.rootPath,
       projectName: s.projectName,
       recentWorkspaces: s.recentWorkspaces,
+      hydrated: s.hydrated,
       expandedDirs: s.expandedDirs,
       dirChildren: s.dirChildren,
       selectedPath: s.selectedPath,
     };
+    data.workspaceSnapshot = snap;
+    g[WORKSPACE_HMR_KEY] = snap;
   });
 }

@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { backend } from "./services/backend";
-import { markSessionHydrated } from "./services/sessionPersistence";
+import {
+  isSessionHydrated,
+  markSessionHydrated,
+  persistSessionNow,
+} from "./services/sessionPersistence";
 import { useEditorStore } from "./stores/editorStore";
 import { useGitStore } from "./stores/gitStore";
 import {
@@ -251,6 +255,7 @@ export default function App() {
         // Do not mark hydrated on IPC/IO read failure, avoiding overwriting existing session.json with empty defaults
       } finally {
         if (mounted && loadSucceeded) {
+          useWorkspaceStore.getState().markHydrated();
           sessionReadyRef.current = true;
           markSessionHydrated();
           const ui = useUiStore.getState();
@@ -281,42 +286,9 @@ export default function App() {
 
   // Debounced session persistence
   useEffect(() => {
-    if (!sessionReadyRef.current) return;
+    if (!sessionReadyRef.current || !isSessionHydrated()) return;
     const timer = window.setTimeout(() => {
-      void backend.saveSession({
-        lastWorkspace: rootPath,
-        recentWorkspaces,
-        openTabs: tabs.map((t) => t.path),
-        activeTabPath,
-        leftWidth,
-        bottomHeight,
-        leftOpen,
-        leftTab,
-        bottomOpen,
-        bottomTab,
-        markdownMode,
-        htmlPreviewMode,
-        previewCentered,
-        theme,
-        uiFontFamily,
-        uiFontSize,
-        editorFontFamily,
-        editorFontSize,
-        editorLineHeight,
-        tabSize,
-        wordWrap,
-        showLineNumbers,
-        highlightActiveLine,
-        autoSaveOnBlur,
-        autoSaveDelayMs,
-        defaultEol,
-        powerSaveMode,
-        keybindings,
-        autoCheckUpdates,
-        updateMirrorPrefix,
-        projectOpenMode,
-        skippedUpdateVersion,
-      });
+      void persistSessionNow();
     }, 500);
     return () => window.clearTimeout(timer);
   }, [

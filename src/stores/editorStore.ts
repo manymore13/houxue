@@ -555,20 +555,29 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 }));
 
+type EditorHmrSnapshot = Pick<
+  EditorState,
+  "tabs" | "activeTabPath" | "recentFiles" | "lruOrder"
+>;
+
+const EDITOR_HMR_KEY = "__HOUXUE_EDITOR_HMR__";
+
 if (import.meta.hot) {
-  const prev = import.meta.hot.data?.editorSnapshot as
-    | Pick<EditorState, "tabs" | "activeTabPath" | "recentFiles" | "lruOrder">
-    | undefined;
+  const g = globalThis as Record<string, unknown>;
+  const prev = (import.meta.hot.data?.editorSnapshot ??
+    g[EDITOR_HMR_KEY]) as EditorHmrSnapshot | undefined;
   if (prev) {
     useEditorStore.setState(prev);
   }
   import.meta.hot.dispose((data) => {
     const s = useEditorStore.getState();
-    data.editorSnapshot = {
+    const snap: EditorHmrSnapshot = {
       tabs: s.tabs,
       activeTabPath: s.activeTabPath,
       recentFiles: s.recentFiles,
       lruOrder: s.lruOrder,
     };
+    data.editorSnapshot = snap;
+    g[EDITOR_HMR_KEY] = snap;
   });
 }

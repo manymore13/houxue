@@ -44,23 +44,31 @@ export function buildSessionSnapshot(): SessionState {
   };
 }
 
-let sessionHydrated = Boolean(import.meta.hot?.data?.sessionHydrated);
+const SESSION_HYDRATED_HMR_KEY = "__HOUXUE_SESSION_HYDRATED_HMR__";
+
+let sessionHydrated = Boolean(
+  import.meta.hot?.data?.sessionHydrated ??
+    (import.meta.hot
+      ? (globalThis as Record<string, unknown>)[SESSION_HYDRATED_HMR_KEY]
+      : false),
+);
 
 export function markSessionHydrated(): void {
   sessionHydrated = true;
 }
 
 export function isSessionHydrated(): boolean {
-  return sessionHydrated;
+  return sessionHydrated && useWorkspaceStore.getState().hydrated;
 }
 
 if (import.meta.hot) {
   import.meta.hot.dispose((data) => {
     data.sessionHydrated = sessionHydrated;
+    (globalThis as Record<string, unknown>)[SESSION_HYDRATED_HMR_KEY] = sessionHydrated;
   });
 }
 
 export async function persistSessionNow(opts?: { force?: boolean }): Promise<void> {
-  if (!sessionHydrated && !opts?.force) return;
+  if (!isSessionHydrated() && !opts?.force) return;
   await backend.saveSession(buildSessionSnapshot());
 }

@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 use tauri::Manager;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -115,14 +118,34 @@ pub fn save_session_to_path(path: &Path, state: &SessionState) -> Result<(), Str
         fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
     let json = serde_json::to_string_pretty(state).map_err(|e| format!("序列化会话失败: {e}"))?;
-    let tmp_path = path.with_extension("json.tmp");
-    if fs::write(&tmp_path, &json).is_ok() {
-        if fs::rename(&tmp_path, path).is_ok() {
-            return Ok(());
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("session.json");
+    let tmp_path = path.with_file_name(format!("{file_name}.{}.tmp", Uuid::new_v4()));
+    fs::write(&tmp_path, &json).map_err(|e| format!("写入临时会话文件失败: {e}"))?;
+
+    // Retry briefly on Windows sharing violations when another window reads/writes concurrently.
+    let mut last_err = None;
+    for attempt in 0..5 {
+        match fs::rename(&tmp_path, path) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last_err = Some(e);
+                if attempt < 4 {
+                    thread::sleep(Duration::from_millis(15));
+                }
+            }
         }
-        let _ = fs::remove_file(&tmp_path);
     }
-    fs::write(path, json).map_err(|e| format!("写入会话失败: {e}"))
+
+    let _ = fs::remove_file(&tmp_path);
+    Err(format!(
+        "原子替换会话文件失败: {}",
+        last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "unknown error".to_string())
+    ))
 }
 
 #[tauri::command]
@@ -150,7 +173,6 @@ pub fn save_session(app: tauri::AppHandle, state: SessionState) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uuid::Uuid;
 
     fn temp_session_path(label: &str) -> PathBuf {
         std::env::temp_dir()
