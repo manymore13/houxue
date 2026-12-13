@@ -233,7 +233,7 @@ const binaryImages = new Map<string, { url: string; size: number; w: number; h: 
 ]);
 
 let currentBranch = "main";
-const branches: BranchInfo[] = [
+let branches: BranchInfo[] = [
   { name: "main", current: true, remote: false, ahead: 2, behind: 0 },
   { name: "feat/diff-engine", current: false, remote: false, ahead: 1, behind: 0 },
   { name: "fix/watcher-debounce", current: false, remote: false, ahead: 0, behind: 0 },
@@ -1156,6 +1156,22 @@ export const mockBackend: BackendAdapter = {
     branches.unshift({ name: clean, current: checkout, remote: false });
     if (checkout) {
       currentBranch = clean;
+    }
+  },
+
+  async gitDeleteBranch(_root, name, remote = false, _force = false, deleteRemote = false) {
+    const clean = name.trim();
+    if (!clean) throw new Error("Branch name cannot be empty");
+    if (!remote && clean === currentBranch) {
+      throw new Error(`Cannot delete checked out branch '${clean}'`);
+    }
+    const idx = branches.findIndex((b) => Boolean(b.remote) === remote && b.name === clean);
+    if (idx < 0) {
+      throw new Error(`Branch '${clean}' not found`);
+    }
+    branches.splice(idx, 1);
+    if (!remote && deleteRemote) {
+      branches = branches.filter((b) => !(b.remote && b.name.endsWith(`/${clean}`)));
     }
   },
 

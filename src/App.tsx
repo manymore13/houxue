@@ -43,6 +43,7 @@ import { UpdateModal } from "./components/modals/UpdateModal";
 import { GitNewTagModal } from "./components/modals/GitNewTagModal";
 import { GitDeleteTagModal } from "./components/modals/GitDeleteTagModal";
 import { GitNewBranchModal } from "./components/modals/GitNewBranchModal";
+import { GitDeleteBranchModal } from "./components/modals/GitDeleteBranchModal";
 import { GitMergeModal } from "./components/modals/GitMergeModal";
 import { GitRebaseModal } from "./components/modals/GitRebaseModal";
 import { GitResetModal } from "./components/modals/GitResetModal";
@@ -492,6 +493,7 @@ export default function App() {
       <GitNewTagModal />
       <GitDeleteTagModal />
       <GitNewBranchModal />
+      <GitDeleteBranchModal />
       <GitMergeModal />
       <GitRebaseModal />
       <GitResetModal />

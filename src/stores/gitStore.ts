@@ -76,6 +76,13 @@ interface GitState {
     startPoint?: string,
     checkout?: boolean,
   ) => Promise<boolean>;
+  deleteBranch: (
+    root: string,
+    name: string,
+    remote?: boolean,
+    force?: boolean,
+    deleteRemote?: boolean,
+  ) => Promise<boolean>;
   mergeBranch: (
     root: string,
     source: string,
@@ -572,6 +579,32 @@ export const useGitStore = create<GitState>((set, get) => ({
       return true;
     } catch (err) {
       useUiStore.getState().pushToast("error", `Create branch failed: ${String(err)}`);
+      return false;
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  deleteBranch: async (root, name, remote = false, force = false, deleteRemote = false) => {
+    const clean = name.trim();
+    if (!clean) return false;
+    set({ busyAction: `Deleting branch ${clean}...` });
+    try {
+      await backend.gitDeleteBranch(root, clean, remote, force, deleteRemote);
+      if (get().logBranch === clean) {
+        set({ logBranch: null });
+      }
+      await Promise.all([get().refreshStatus(root), get().refreshBranches(root)]);
+      await get().loadLog(root, true);
+      const label = remote
+        ? `Deleted remote branch '${clean}'`
+        : deleteRemote
+          ? `Deleted branch '${clean}' (local & remote)`
+          : `Deleted local branch '${clean}'`;
+      useUiStore.getState().pushToast("success", label);
+      return true;
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Delete branch failed: ${String(err)}`);
       return false;
     } finally {
       set({ busyAction: null });

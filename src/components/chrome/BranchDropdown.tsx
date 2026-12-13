@@ -6,6 +6,7 @@ import {
   GitCommitHorizontal,
   GitMerge,
   Plus,
+  Trash2,
   X,
 } from "lucide-react";
 import type { BranchInfo } from "../../types/models";
@@ -115,7 +116,7 @@ export function BranchDropdown({
         </button>
 
         {isExpanded && (
-          <div className="bg-[#F7F9FC] border-y border-[#E0E6EE] py-0.5 pl-5 pr-1.5 space-y-0.5 text-[11.5px]">
+          <div className="bg-[#F2F7FC] border-y border-[#CFE0F0] py-0.5 pl-5 pr-1.5 space-y-0.5 text-[11.5px]">
             {!b.current && (
               <button
                 type="button"
@@ -174,6 +175,21 @@ export function BranchDropdown({
                   <span className="truncate">
                     Rebase &apos;{curLabel}&apos; onto &apos;{b.name}&apos;
                   </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!rootPath || operationState !== "none"}
+                  onClick={() => {
+                    useUiStore.getState().setGitDeleteBranchTarget({
+                      name: b.name,
+                      remote: Boolean(b.remote),
+                    });
+                    setOpen(false);
+                  }}
+                  className="w-full px-2 py-1 text-left flex items-center gap-1.5 rounded-[2px] hover:bg-[#C7222D] hover:text-white text-[#C7222D] disabled:opacity-45"
+                >
+                  <Trash2 size={12} strokeWidth={1.7} />
+                  <span className="truncate">Delete...</span>
                 </button>
               </>
             )}

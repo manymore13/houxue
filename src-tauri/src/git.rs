@@ -1206,6 +1206,58 @@ pub async fn git_create_branch(
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
+pub async fn git_delete_branch(
+    root: String,
+    name: String,
+    remote: bool,
+    force: bool,
+    delete_remote: bool,
+) -> Result<(), String> {
+    let clean = name.trim();
+    if clean.is_empty() || clean.starts_with('-') || clean.chars().any(char::is_whitespace) {
+        return Err("无效的分支名称".to_string());
+    }
+
+    if remote {
+        let Some((remote_name, remote_branch)) = clean.split_once('/') else {
+            return Err("无效的远程分支名称".to_string());
+        };
+        if remote_name.is_empty()
+            || remote_branch.is_empty()
+            || remote_branch.starts_with('-')
+            || remote_branch == "HEAD"
+        {
+            return Err("无效的远程分支名称".to_string());
+        }
+        run_git_net(
+            &root,
+            Some(remote_name),
+            &["push", remote_name, "--delete", remote_branch],
+        )
+        .await?;
+        return Ok(());
+    }
+
+    let flag = if force { "-D" } else { "-d" };
+    run_git(&root, &["branch", flag, clean]).await?;
+
+    if delete_remote {
+        let remote_name = resolve_default_remote(&root)
+            .await
+            .unwrap_or_else(|| "origin".to_string());
+        run_git_net(
+            &root,
+            Some(remote_name.as_str()),
+            &["push", remote_name.as_str(), "--delete", clean],
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
 pub async fn git_merge(
     root: String,
     source: String,
@@ -2764,5 +2816,73 @@ mod tests {
         assert!(git_stash_list(root.clone()).await.unwrap().is_empty());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn deletes_local_and_remote_branches_safely() {
+        let local_dir = make_temp_dir("del-branch-local");
+        let bare_dir = make_temp_dir("del-branch-bare");
+        let local = local_dir.to_string_lossy().to_string();
+        let bare = bare_dir.to_string_lossy().to_string();
+
+        run_git(&bare, &["init", "--bare"]).await.unwrap();
+        git_init(local.clone()).await.unwrap();
+        run_git(&local, &["config", "user.email", "houxue@example.com"])
+            .await
+            .unwrap();
+        run_git(&local, &["config", "user.name", "Houxue Test"])
+            .await
+            .unwrap();
+        run_git(&local, &["remote", "add", "origin", &bare]).await.unwrap();
+
+        fs::write(local_dir.join("README.md"), "# Init\n").unwrap();
+        git_stage(local.clone(), vec!["README.md".to_string()]).await.unwrap();
+        git_commit(local.clone(), "init".to_string(), false).await.unwrap();
+        let default_branch = git_status(local.clone()).await.unwrap().branch;
+        run_git(&local, &["push", "-u", "origin", &default_branch])
+            .await
+            .unwrap();
+
+        // Create merged branch, push it, then switch back and delete both local & remote
+        git_create_branch(local.clone(), "feat/merged".to_string(), None, Some(true))
+            .await
+            .unwrap();
+        run_git(&local, &["push", "-u", "origin", "feat/merged"])
+            .await
+            .unwrap();
+        git_checkout(local.clone(), default_branch.clone()).await.unwrap();
+
+        git_delete_branch(local.clone(), "feat/merged".to_string(), false, false, true)
+            .await
+            .unwrap();
+        let branches_after_1 = git_branches(local.clone()).await.unwrap();
+        assert!(!branches_after_1.iter().any(|b| !b.remote && b.name == "feat/merged"));
+
+        // Create unmerged branch (with a commit ahead of its upstream): safe delete fails, force delete succeeds
+        git_create_branch(local.clone(), "feat/unmerged".to_string(), None, Some(true))
+            .await
+            .unwrap();
+        fs::write(local_dir.join("work.txt"), "wip\n").unwrap();
+        git_stage(local.clone(), vec!["work.txt".to_string()]).await.unwrap();
+        git_commit(local.clone(), "wip".to_string(), false).await.unwrap();
+        run_git(&local, &["push", "-u", "origin", "feat/unmerged"])
+            .await
+            .unwrap();
+        fs::write(local_dir.join("unpushed.txt"), "unpushed\n").unwrap();
+        git_stage(local.clone(), vec!["unpushed.txt".to_string()]).await.unwrap();
+        git_commit(local.clone(), "unpushed".to_string(), false).await.unwrap();
+        git_checkout(local.clone(), default_branch).await.unwrap();
+
+        assert!(git_delete_branch(local.clone(), "feat/unmerged".to_string(), false, false, false).await.is_err());
+        git_delete_branch(local.clone(), "feat/unmerged".to_string(), false, true, false)
+            .await
+            .unwrap();
+        // Remote branch delete directly
+        git_delete_branch(local.clone(), "origin/feat/unmerged".to_string(), true, false, false)
+            .await
+            .unwrap();
+
+        let _ = fs::remove_dir_all(&local_dir);
+        let _ = fs::remove_dir_all(&bare_dir);
     }
 }
