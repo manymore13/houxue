@@ -4,6 +4,7 @@ import { useEditorStore } from "../stores/editorStore";
 import { useGitStore } from "../stores/gitStore";
 import { useUiStore } from "../stores/uiStore";
 import { useWorkspaceStore } from "../stores/workspaceStore";
+import { requestOpenProject } from "../utils/openProject";
 import { getActiveShortcut, matchesShortcut, type KeymapActionId } from "../utils/keymap";
 
 export function useGlobalShortcuts() {
@@ -140,9 +141,7 @@ export function useGlobalShortcuts() {
         e.preventDefault();
         const chosen = await backend.pickFolder();
         if (chosen) {
-          await useEditorStore.getState().saveAllDirty();
-          useEditorStore.getState().clearTabs();
-          await useWorkspaceStore.getState().openWorkspace(chosen);
+          await requestOpenProject(chosen);
         }
       }
     };

@@ -31,6 +31,8 @@ import { mockBackend } from "./mockBackend";
 export interface BackendAdapter {
   isTauri: boolean;
   getPlatformInfo: () => Promise<PlatformInfo>;
+  getStartupWorkspace: () => Promise<string | null>;
+  openInNewWindow: (path: string) => Promise<void>;
   pickFolder: () => Promise<string | null>;
   saveFileDialog: (defaultName: string, filterName?: string, extensions?: string[]) => Promise<string | null>;
   watchWorkspace: (root: string) => Promise<void>;

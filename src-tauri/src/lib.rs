@@ -79,6 +79,9 @@ pub fn run() {
         .manage(PendingUpdateState::default())
         .manage(Arc::new(WorkspaceIndexState::default()))
         .manage(Arc::new(SearchCancelState::default()))
+        .manage(platform::StartupWorkspace(
+            platform::parse_startup_workspace_from_args(std::env::args()),
+        ))
         .invoke_handler(tauri::generate_handler![
             fs::read_dir,
             fs::dir_signatures,
@@ -147,6 +150,8 @@ pub fn run() {
             pty::pty_resize,
             pty::pty_kill,
             platform::get_platform_info,
+            platform::get_startup_workspace,
+            platform::open_in_new_window,
             updater::updater_check,
             updater::updater_install,
         ])

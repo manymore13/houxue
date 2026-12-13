@@ -31,6 +31,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { useUpdateStore } from "../../stores/updateStore";
 import { extractBaseName, useWorkspaceStore } from "../../stores/workspaceStore";
 import { exportMarkdownToHtml } from "../../utils/exportHtml";
+import { requestOpenProject } from "../../utils/openProject";
 import { getActiveShortcut, type KeymapActionId } from "../../utils/keymap";
 import { HouxueLogoIcon } from "../icons/IdeaIcons";
 
@@ -191,7 +192,6 @@ export function TitleMenuBar() {
   const projectName = useWorkspaceStore((s) => s.projectName);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const recentWorkspaces = useWorkspaceStore((s) => s.recentWorkspaces);
-  const openWorkspace = useWorkspaceStore((s) => s.openWorkspace);
   const closeWorkspace = useWorkspaceStore((s) => s.closeWorkspace);
   const clearRecentWorkspaces = useWorkspaceStore((s) => s.clearRecentWorkspaces);
   const refreshExpandedDirs = useWorkspaceStore((s) => s.refreshExpandedDirs);
@@ -277,9 +277,7 @@ export function TitleMenuBar() {
     }
     const chosen = await backend.pickFolder();
     if (chosen) {
-      await useEditorStore.getState().saveAllDirty();
-      useEditorStore.getState().clearTabs();
-      await openWorkspace(chosen);
+      await requestOpenProject(chosen);
     }
   };
 
@@ -336,9 +334,7 @@ export function TitleMenuBar() {
             subtitle: w,
             checked: !!rootPath && rootPath.toLowerCase() === w.toLowerCase(),
             onClick: async () => {
-              await useEditorStore.getState().saveAllDirty();
-              useEditorStore.getState().clearTabs();
-              await openWorkspace(w);
+              await requestOpenProject(w);
             },
           })),
           { label: "", divider: true },

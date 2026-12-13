@@ -38,6 +38,7 @@ pub struct SessionState {
     pub auto_check_updates: bool,
     pub update_mirror_prefix: String,
     pub skipped_update_version: Option<String>,
+    pub project_open_mode: String,
 }
 
 impl Default for SessionState {
@@ -74,6 +75,7 @@ impl Default for SessionState {
             auto_check_updates: true,
             update_mirror_prefix: String::new(),
             skipped_update_version: None,
+            project_open_mode: "ask".to_string(),
         }
     }
 }
@@ -191,6 +193,7 @@ mod tests {
             auto_check_updates: false,
             update_mirror_prefix: "https://ghfast.top/".to_string(),
             skipped_update_version: Some("0.2.0".to_string()),
+            project_open_mode: "new-window".to_string(),
         };
 
         save_session_to_path(&path, &state).expect("save should succeed");

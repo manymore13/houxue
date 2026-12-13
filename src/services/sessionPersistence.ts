@@ -39,6 +39,7 @@ export function buildSessionSnapshot(): SessionState {
     keybindings: ui.keybindings,
     autoCheckUpdates: ui.autoCheckUpdates,
     updateMirrorPrefix: ui.updateMirrorPrefix,
+    projectOpenMode: ui.projectOpenMode,
     skippedUpdateVersion: ui.skippedUpdateVersion,
   };
 }

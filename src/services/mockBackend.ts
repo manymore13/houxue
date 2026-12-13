@@ -369,6 +369,19 @@ export const mockBackend: BackendAdapter = {
     };
   },
 
+  async getStartupWorkspace() {
+    if (typeof window === "undefined") return null;
+    const raw = new URLSearchParams(window.location.search).get("workspace");
+    return raw && raw.trim() ? raw.trim() : null;
+  },
+
+  async openInNewWindow(path) {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("workspace", path);
+    window.open(url.toString(), "_blank", "noopener");
+  },
+
   async pickFolder() {
     return ROOT;
   },

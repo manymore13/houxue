@@ -230,6 +230,8 @@ export interface QuickOpenSearchResult {
   jumpLine?: number | null;
 }
 
+export type ProjectOpenMode = "ask" | "this-window" | "new-window";
+
 export interface SessionState {
   lastWorkspace: string | null;
   recentWorkspaces: string[];
@@ -262,6 +264,7 @@ export interface SessionState {
   autoCheckUpdates?: boolean;
   updateMirrorPrefix?: string;
   skippedUpdateVersion?: string | null;
+  projectOpenMode?: ProjectOpenMode;
 }
 
 export interface UpdateCheckResult {

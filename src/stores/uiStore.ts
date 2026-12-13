@@ -5,6 +5,7 @@ import type {
   MarkdownViewMode,
   NewEntryMode,
   PlatformInfo,
+  ProjectOpenMode,
   SessionState,
   SettingsTab,
   ThemeId,
@@ -28,6 +29,7 @@ export interface IdeSettings {
   keybindings: Record<string, string>;
   autoCheckUpdates: boolean;
   updateMirrorPrefix: string;
+  projectOpenMode: ProjectOpenMode;
 }
 
 export const DEFAULT_IDE_SETTINGS: IdeSettings = {
@@ -48,6 +50,7 @@ export const DEFAULT_IDE_SETTINGS: IdeSettings = {
   keybindings: {},
   autoCheckUpdates: true,
   updateMirrorPrefix: "",
+  projectOpenMode: "ask",
 };
 
 export type ToastKind = "info" | "success" | "warning" | "error";
@@ -56,6 +59,11 @@ export interface ToastItem {
   id: number;
   kind: ToastKind;
   message: string;
+}
+
+export interface PendingOpenProject {
+  path: string;
+  title?: string;
 }
 
 export interface GitNewTagTarget {
@@ -100,6 +108,7 @@ interface UiState {
   gitCloneModalOpen: boolean;
   newWorkspaceModalOpen: boolean;
   workspacePickerOpen: boolean;
+  pendingOpenProject: PendingOpenProject | null;
   gitNewTagTarget: GitNewTagTarget | null;
   gitDeleteTagName: string | null;
   gitNewBranchTarget: GitNewBranchTarget | null;
@@ -129,6 +138,7 @@ interface UiState {
   keybindings: Record<string, string>;
   autoCheckUpdates: boolean;
   updateMirrorPrefix: string;
+  projectOpenMode: ProjectOpenMode;
   skippedUpdateVersion: string | null;
 
   setLeftWidth: (w: number) => void;
@@ -164,6 +174,7 @@ interface UiState {
   setGitCloneModalOpen: (v: boolean) => void;
   setNewWorkspaceModalOpen: (v: boolean) => void;
   setWorkspacePickerOpen: (v: boolean) => void;
+  setPendingOpenProject: (target: PendingOpenProject | null) => void;
   setGitNewTagTarget: (target: GitNewTagTarget | null) => void;
   setGitDeleteTagName: (name: string | null) => void;
   setGitNewBranchTarget: (target: GitNewBranchTarget | null) => void;
@@ -232,6 +243,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   gitCloneModalOpen: false,
   newWorkspaceModalOpen: false,
   workspacePickerOpen: false,
+  pendingOpenProject: null,
   gitNewTagTarget: null,
   gitDeleteTagName: null,
   gitNewBranchTarget: null,
@@ -348,6 +360,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   setNewWorkspaceModalOpen: (v) => set({ newWorkspaceModalOpen: v }),
   setWorkspacePickerOpen: (v) => set({ workspacePickerOpen: v }),
   setGitNewTagTarget: (target) => set({ gitNewTagTarget: target }),
+  setPendingOpenProject: (target) => set({ pendingOpenProject: target }),
   setGitDeleteTagName: (name) => set({ gitDeleteTagName: name }),
   setGitNewBranchTarget: (target) => set({ gitNewBranchTarget: target }),
   setGitMergeModalOpen: (v) => set({ gitMergeModalOpen: v }),
@@ -368,6 +381,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       gitCloneModalOpen: false,
       newWorkspaceModalOpen: false,
       workspacePickerOpen: false,
+      pendingOpenProject: null,
       gitNewTagTarget: null,
       gitDeleteTagName: null,
       gitNewBranchTarget: null,
@@ -420,6 +434,12 @@ export const useUiStore = create<UiState>((set, get) => ({
         patch.updateMirrorPrefix !== undefined
           ? patch.updateMirrorPrefix.trim()
           : s.updateMirrorPrefix,
+      projectOpenMode:
+        patch.projectOpenMode === "ask" ||
+        patch.projectOpenMode === "this-window" ||
+        patch.projectOpenMode === "new-window"
+          ? patch.projectOpenMode
+          : s.projectOpenMode,
     })),
 
   adjustUiFontSize: (delta) =>
@@ -481,6 +501,12 @@ export const useUiStore = create<UiState>((set, get) => ({
       keybindings: patch.keybindings ?? s.keybindings,
       autoCheckUpdates: patch.autoCheckUpdates ?? s.autoCheckUpdates,
       updateMirrorPrefix: patch.updateMirrorPrefix ?? s.updateMirrorPrefix,
+      projectOpenMode:
+        patch.projectOpenMode === "ask" ||
+        patch.projectOpenMode === "this-window" ||
+        patch.projectOpenMode === "new-window"
+          ? patch.projectOpenMode
+          : s.projectOpenMode,
       skippedUpdateVersion:
         patch.skippedUpdateVersion !== undefined
           ? patch.skippedUpdateVersion

@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FolderOpen, X } from "lucide-react";
 import { backend } from "../../services/backend";
 import { usePlatform } from "../../hooks/usePlatform";
-import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { requestOpenProject } from "../../utils/openProject";
 import { dirname, joinPath, repoNameFromUrl } from "../../utils/pathUtils";
 
 function Field({
@@ -41,7 +41,6 @@ export function GitCloneModal() {
   const pushToast = useUiStore((s) => s.pushToast);
   const platform = usePlatform();
   const rootPath = useWorkspaceStore((s) => s.rootPath);
-  const openWorkspace = useWorkspaceStore((s) => s.openWorkspace);
 
   const [url, setUrl] = useState("");
   const [branch, setBranch] = useState("");
@@ -132,11 +131,9 @@ export function GitCloneModal() {
         branch.trim() || undefined,
       )) || target;
 
-      await useEditorStore.getState().saveAllDirty();
-      useEditorStore.getState().clearTabs();
-      await openWorkspace(clonedPath);
       pushToast("success", `Cloned into ${clonedPath}`);
       setOpen(false);
+      await requestOpenProject(clonedPath, { title: "New Project" });
     } catch (err) {
       setError(String(err));
       setBusy(false);

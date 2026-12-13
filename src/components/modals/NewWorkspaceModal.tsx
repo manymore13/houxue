@@ -3,7 +3,7 @@ import { FolderPlus, X } from "lucide-react";
 import { backend } from "../../services/backend";
 import { usePlatform } from "../../hooks/usePlatform";
 import { useUiStore } from "../../stores/uiStore";
-import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { requestOpenProject } from "../../utils/openProject";
 import { joinPath } from "../../utils/pathUtils";
 
 const INPUT_CLASS =
@@ -20,7 +20,6 @@ export function NewWorkspaceModal() {
   const setOpen = useUiStore((s) => s.setNewWorkspaceModalOpen);
   const pushToast = useUiStore((s) => s.pushToast);
   const platform = usePlatform();
-  const openWorkspace = useWorkspaceStore((s) => s.openWorkspace);
 
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -63,9 +62,9 @@ export function NewWorkspaceModal() {
       // libgit2's Repository::init creates the directory (and parents) itself,
       // so no separate mkdir is needed here.
       await backend.gitInit(target);
-      await openWorkspace(target);
       pushToast("success", `Created workspace ${clean}`);
       setOpen(false);
+      await requestOpenProject(target, { title: "New Project" });
     } catch (err) {
       setError(String(err));
       setBusy(false);

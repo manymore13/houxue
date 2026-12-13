@@ -36,6 +36,14 @@ export const tauriBackend: BackendAdapter = {
     return invoke<PlatformInfo>("get_platform_info");
   },
 
+  async getStartupWorkspace() {
+    return invoke<string | null>("get_startup_workspace");
+  },
+
+  async openInNewWindow(path) {
+    await invoke("open_in_new_window", { path });
+  },
+
   async pickFolder() {
     const res = await open({ directory: true, multiple: false, title: "打开本地目录" });
     return typeof res === "string" ? res : null;

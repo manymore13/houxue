@@ -22,6 +22,7 @@ import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { requestOpenProject } from "../../utils/openProject";
 import { useNarrowViewport } from "../../hooks/useNarrowViewport";
 import { usePlatform } from "../../hooks/usePlatform";
 import { TouchKeyBar } from "./TouchKeyBar";
@@ -45,7 +46,6 @@ export function EditorWorkspace() {
   const activeTab = tabs.find((t) => t.path === activeTabPath);
 
   const rootPath = useWorkspaceStore((s) => s.rootPath);
-  const openWorkspace = useWorkspaceStore((s) => s.openWorkspace);
 
   const markdownMode = useUiStore((s) => s.markdownMode);
   const setMarkdownMode = useUiStore((s) => s.setMarkdownMode);
@@ -351,7 +351,7 @@ export function EditorWorkspace() {
                   }
                   const chosen = await backend.pickFolder();
                   if (chosen) {
-                    await openWorkspace(chosen);
+                    await requestOpenProject(chosen);
                   }
                 }}
                 className="flex items-center gap-2 hover:text-[#000000] text-left"

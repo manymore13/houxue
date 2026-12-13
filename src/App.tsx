@@ -16,6 +16,7 @@ import { useLongPressMenu } from "./hooks/useLongPressMenu";
 import { useNarrowViewport } from "./hooks/useNarrowViewport";
 import { useKeyboardInset } from "./hooks/useKeyboardInset";
 import { applyUiFontToDocument } from "./utils/uiFont";
+import { isSamePath } from "./utils/pathUtils";
 
 import { TitleMenuBar } from "./components/chrome/TitleMenuBar";
 import { BreadcrumbToolbar } from "./components/chrome/BreadcrumbToolbar";
@@ -44,6 +45,7 @@ import { GitRebaseModal } from "./components/modals/GitRebaseModal";
 import { GitPushModal } from "./components/modals/GitPushModal";
 import { GitCloneModal } from "./components/modals/GitCloneModal";
 import { NewWorkspaceModal } from "./components/modals/NewWorkspaceModal";
+import { OpenProjectModal } from "./components/modals/OpenProjectModal";
 import { WorkspacePickerModal } from "./components/modals/WorkspacePickerModal";
 import { ToastContainer } from "./components/chrome/ToastContainer";
 import { ContextMenuHost } from "./components/common/ContextMenu";
@@ -80,6 +82,7 @@ export default function App() {
   const keybindings = useUiStore((s) => s.keybindings);
   const autoCheckUpdates = useUiStore((s) => s.autoCheckUpdates);
   const updateMirrorPrefix = useUiStore((s) => s.updateMirrorPrefix);
+  const projectOpenMode = useUiStore((s) => s.projectOpenMode);
   const skippedUpdateVersion = useUiStore((s) => s.skippedUpdateVersion);
   const platformInfo = useUiStore((s) => s.platformInfo);
   const setLeftWidth = useUiStore((s) => s.setLeftWidth);
@@ -207,21 +210,33 @@ export default function App() {
     const init = async () => {
       let loadSucceeded = false;
       try {
-        const session = await backend.loadSession();
+        const [session, startupWorkspace] = await Promise.all([
+          backend.loadSession(),
+          backend.getStartupWorkspace().catch(() => null),
+        ]);
         if (!mounted) return;
         loadSucceeded = true;
         if (session) {
           useUiStore.getState().applyLayoutFromSession(session);
           useWorkspaceStore.getState().setRecentWorkspaces(session.recentWorkspaces ?? []);
-          if (session.lastWorkspace) {
-            await useWorkspaceStore
-              .getState()
-              .openWorkspace(session.lastWorkspace, { skipPersist: true });
-            if (!mounted) return;
+        }
+
+        const initialWorkspace = startupWorkspace || session?.lastWorkspace || null;
+        if (initialWorkspace) {
+          await useWorkspaceStore
+            .getState()
+            .openWorkspace(initialWorkspace, { skipPersist: true });
+          if (!mounted) return;
+
+          const shouldRestoreTabs =
+            !startupWorkspace ||
+            Boolean(session?.lastWorkspace && isSamePath(startupWorkspace, session.lastWorkspace));
+
+          if (shouldRestoreTabs && session) {
             for (const p of session.openTabs ?? []) {
               if (!mounted) return;
               try {
-                await useEditorStore.getState().openFile(p, session.lastWorkspace);
+                await useEditorStore.getState().openFile(p, initialWorkspace);
               } catch {
                 // Skip missing file from previous session
               }
@@ -299,6 +314,7 @@ export default function App() {
         keybindings,
         autoCheckUpdates,
         updateMirrorPrefix,
+        projectOpenMode,
         skippedUpdateVersion,
       });
     }, 500);
@@ -334,6 +350,7 @@ export default function App() {
     keybindings,
     autoCheckUpdates,
     updateMirrorPrefix,
+    projectOpenMode,
     skippedUpdateVersion,
   ]);
 
@@ -514,6 +531,7 @@ export default function App() {
       <GitPushModal />
       <GitCloneModal />
       <NewWorkspaceModal />
+      <OpenProjectModal />
       <WorkspacePickerModal />
       <ToastContainer />
       <ContextMenuHost />

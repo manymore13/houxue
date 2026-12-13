@@ -109,6 +109,7 @@ export function SettingsModal() {
         keybindings: { ...s.keybindings },
         autoCheckUpdates: s.autoCheckUpdates,
         updateMirrorPrefix: s.updateMirrorPrefix,
+        projectOpenMode: s.projectOpenMode,
       });
       setDraftMdMode(s.markdownMode);
       setDraftPreviewCentered(s.previewCentered);
@@ -517,6 +518,41 @@ export function SettingsModal() {
                       className="w-24 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
                     />
                     <span className="text-[11px] text-[#787878]">300 – 10000 ms</span>
+                  </div>
+
+                  {/* Project Opening */}
+                  <div className="pt-2.5 border-t border-[#EEEEEE] space-y-1.5">
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <label className="w-[175px] text-[#333333]">Open project in:</label>
+                      <div className="flex items-center gap-4">
+                        {(
+                          [
+                            { value: "ask", label: "Ask" },
+                            { value: "this-window", label: "This Window" },
+                            { value: "new-window", label: "New Window" },
+                          ] as const
+                        ).map((opt) => (
+                          <label
+                            key={opt.value}
+                            className="inline-flex items-center gap-1.5 cursor-pointer text-[12px]"
+                          >
+                            <input
+                              type="radio"
+                              name="projectOpenMode"
+                              checked={draft.projectOpenMode === opt.value}
+                              onChange={() =>
+                                setDraft((d) => ({ ...d, projectOpenMode: opt.value }))
+                              }
+                              className="accent-[#3672B8]"
+                            />
+                            <span>{opt.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#787878]">
+                      Controls whether opening another project while one is already open prompts you to choose This Window or New Window.
+                    </p>
                   </div>
 
                   <div className="pt-2 border-t border-[#EEEEEE]">
