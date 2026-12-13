@@ -131,6 +131,7 @@ pub fn run() {
             git_engine::git_tags,
             git_engine::git_checkout,
             git_engine::git_create_branch,
+            git_engine::git_delete_branch,
             git_engine::git_merge,
             git_engine::git_merge_action,
             git_engine::git_rebase,

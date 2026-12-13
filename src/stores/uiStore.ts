@@ -79,6 +79,11 @@ export interface GitNewBranchTarget {
   message?: string;
 }
 
+export interface GitDeleteBranchTarget {
+  name: string;
+  remote: boolean;
+}
+
 export interface GitResetTarget {
   target: string;
   label: string;
@@ -119,6 +124,7 @@ interface UiState {
   gitNewTagTarget: GitNewTagTarget | null;
   gitDeleteTagName: string | null;
   gitNewBranchTarget: GitNewBranchTarget | null;
+  gitDeleteBranchTarget: GitDeleteBranchTarget | null;
   gitMergeModalOpen: boolean;
   gitRebaseModalOpen: boolean;
   gitResetTarget: GitResetTarget | null;
@@ -187,6 +193,7 @@ interface UiState {
   setGitNewTagTarget: (target: GitNewTagTarget | null) => void;
   setGitDeleteTagName: (name: string | null) => void;
   setGitNewBranchTarget: (target: GitNewBranchTarget | null) => void;
+  setGitDeleteBranchTarget: (target: GitDeleteBranchTarget | null) => void;
   setGitMergeModalOpen: (v: boolean) => void;
   setGitRebaseModalOpen: (v: boolean) => void;
   setGitResetTarget: (target: GitResetTarget | null) => void;
@@ -258,6 +265,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   gitNewTagTarget: null,
   gitDeleteTagName: null,
   gitNewBranchTarget: null,
+  gitDeleteBranchTarget: null,
   gitMergeModalOpen: false,
   gitRebaseModalOpen: false,
   gitResetTarget: null,
@@ -376,6 +384,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   setPendingOpenProject: (target) => set({ pendingOpenProject: target }),
   setGitDeleteTagName: (name) => set({ gitDeleteTagName: name }),
   setGitNewBranchTarget: (target) => set({ gitNewBranchTarget: target }),
+  setGitDeleteBranchTarget: (target) => set({ gitDeleteBranchTarget: target }),
   setGitMergeModalOpen: (v) => set({ gitMergeModalOpen: v }),
   setGitRebaseModalOpen: (v) => set({ gitRebaseModalOpen: v }),
   setGitResetTarget: (target) => set({ gitResetTarget: target }),
@@ -400,6 +409,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       gitNewTagTarget: null,
       gitDeleteTagName: null,
       gitNewBranchTarget: null,
+      gitDeleteBranchTarget: null,
       gitMergeModalOpen: false,
       gitRebaseModalOpen: false,
       gitResetTarget: null,

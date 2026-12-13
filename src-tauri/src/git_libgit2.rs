@@ -1827,6 +1827,46 @@ pub async fn git_create_branch(
     create_branch(&root, &name, start_point.as_deref(), checkout.unwrap_or(true))
 }
 
+pub fn delete_branch(
+    root: &str,
+    name: &str,
+    remote: bool,
+    _force: bool,
+    delete_remote: bool,
+) -> Result<(), String> {
+    let clean = name.trim();
+    if clean.is_empty() || clean.starts_with('-') || clean.chars().any(char::is_whitespace) {
+        return Err("无效的分支名称".to_string());
+    }
+    if remote || delete_remote {
+        return Err("移动端暂不支持删除远端分支，请在桌面端使用".to_string());
+    }
+    let repo = open_repo(root)?;
+    let mut b = repo
+        .find_branch(clean, BranchType::Local)
+        .map_err(|e| format!("查找本地分支 '{clean}' 失败: {e}"))?;
+    if b.is_head() {
+        return Err(format!("无法删除当前检出的分支 '{clean}'"));
+    }
+    b.delete()
+        .map_err(|e| format!("删除分支 '{clean}' 失败: {e}"))?;
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_delete_branch(
+    root: String,
+    name: String,
+    remote: bool,
+    force: bool,
+    delete_remote: bool,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || delete_branch(&root, &name, remote, force, delete_remote))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn git_merge(
@@ -3191,5 +3231,24 @@ mod tests {
             log(&root, 0, 5, None, Some("HEAD")).unwrap()[0].hash,
             c1_hex
         );
+    }
+
+    #[test]
+    fn libgit2_deletes_local_branch_and_rejects_head() {
+        let work = TempRepo::new("del-branch-libgit2");
+        work.write("a.txt", "base\n");
+        work.commit("c1");
+        let root = work.root();
+        let default_branch = status(&root).unwrap().branch;
+
+        create_branch(&root, "feat/tmp", None, false).unwrap();
+        assert!(branches(&root).unwrap().iter().any(|b| b.name == "feat/tmp"));
+
+        // Reject deleting current HEAD branch
+        assert!(delete_branch(&root, &default_branch, false, false, false).is_err());
+
+        // Delete non-HEAD local branch
+        delete_branch(&root, "feat/tmp", false, false, false).unwrap();
+        assert!(!branches(&root).unwrap().iter().any(|b| b.name == "feat/tmp"));
     }
 }

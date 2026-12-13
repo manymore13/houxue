@@ -278,6 +278,16 @@ export const tauriBackend: BackendAdapter = {
     });
   },
 
+  async gitDeleteBranch(root, name, remote = false, force = false, deleteRemote = false) {
+    await invoke("git_delete_branch", {
+      root,
+      name,
+      remote,
+      force,
+      deleteRemote,
+    });
+  },
+
   async gitMerge(root, source, options) {
     return invoke<GitOpOutcome>("git_merge", {
       root,

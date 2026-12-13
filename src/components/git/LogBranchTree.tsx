@@ -257,6 +257,17 @@ export function LogBranchTree({ width }: { width: number }) {
                         });
                       },
                     },
+                    {
+                      label: `Delete '${b.name}'...`,
+                      icon: <Trash2 size={13} strokeWidth={1.6} />,
+                      disabled: !rootPath || operationState !== "none",
+                      onClick: () => {
+                        useUiStore.getState().setGitDeleteBranchTarget({
+                          name: b.name,
+                          remote: Boolean(b.remote),
+                        });
+                      },
+                    },
                   ]
                 : []),
               { divider: true },

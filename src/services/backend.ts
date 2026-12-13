@@ -127,6 +127,13 @@ export interface BackendAdapter {
     startPoint?: string,
     checkout?: boolean,
   ) => Promise<void>;
+  gitDeleteBranch: (
+    root: string,
+    name: string,
+    remote?: boolean,
+    force?: boolean,
+    deleteRemote?: boolean,
+  ) => Promise<void>;
   gitMerge: (
     root: string,
     source: string,
