@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-13
+
+### Changed
+- **Focused Workbench Chrome**: Removed placeholder/duplicate top menus (`Refactor`, `Build`, `Run`) and non-functional toolbar stubs (`Build`, `Current File`, `Run`, `Debug`, `Stop`), replacing them with real `Terminal` (`Alt+F12`) and `Zen Mode` (`Ctrl+Shift+Enter`) toggles alongside Git and search actions.
+- **English Showcase & Documentation Refresh**: Replaced browser-preview mock workspace data with an English `agent-runtime` demo repository, added automated showcase capture (`scripts/capture-showcase.mjs`), and updated `README.md` / `README.zh-CN.md` with `demo.gif`, refreshed Classic Light and Darcula screenshots, and clear SmartScreen guidance.
+
+### Fixed
+- **Terminal Focus & Fit Lifecycle**: Focused xterm automatically when activating the Terminal tab, cancelled pending `requestAnimationFrame` fit callbacks on unmount, and cleared `FitAddon` references on dispose to prevent `dimensions` errors.
+- **Mermaid Hydration & Darcula Theme**: Hydrated Mermaid diagrams in a dedicated post-render effect keyed on `[html, theme]`, matched Darcula dark styling automatically, and unified English loading/error fallback text.
+
 ## [0.3.1] - 2026-12-13
 
 ### Changed
