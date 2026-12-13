@@ -88,10 +88,21 @@ function applyMirrorUrl(rawUrl: string, mirrorPrefix?: string): string {
 async function checkGitHubReleaseFallback(
   currentVersion: string,
   mirrorPrefix?: string,
+  isMobile = false,
 ): Promise<UpdateCheckResult> {
   const res = await fetch(GITHUB_LATEST_RELEASE_API, {
     headers: { Accept: "application/vnd.github+json" },
   });
+  if (res.status === 404) {
+    return {
+      available: false,
+      currentVersion,
+      version: null,
+      date: null,
+      body: null,
+      releaseUrl: DEFAULT_RELEASES_URL,
+    };
+  }
   if (!res.ok) {
     throw new Error(`Failed to check GitHub Releases (HTTP ${res.status})`);
   }
@@ -105,16 +116,19 @@ async function checkGitHubReleaseFallback(
 
   const tagVersion = (data.tag_name ?? "").replace(/^v/i, "").trim();
   const isNewer = tagVersion !== "" && compareSemver(tagVersion, currentVersion) > 0;
-  const apkAsset = data.assets?.find(
-    (a) => typeof a.name === "string" && /android.*arm64.*\.apk$/i.test(a.name),
-  );
-  const fallbackApk = data.assets?.find(
-    (a) => typeof a.name === "string" && /\.apk$/i.test(a.name),
-  );
-  const downloadUrl = apkAsset?.browser_download_url ?? fallbackApk?.browser_download_url;
-  const releaseUrl = downloadUrl
-    ? applyMirrorUrl(downloadUrl, mirrorPrefix)
-    : (data.html_url || DEFAULT_RELEASES_URL);
+  let releaseUrl = data.html_url || DEFAULT_RELEASES_URL;
+  if (isMobile) {
+    const apkAsset = data.assets?.find(
+      (a) => typeof a.name === "string" && /android.*arm64.*\.apk$/i.test(a.name),
+    );
+    const fallbackApk = data.assets?.find(
+      (a) => typeof a.name === "string" && /\.apk$/i.test(a.name),
+    );
+    const downloadUrl = apkAsset?.browser_download_url ?? fallbackApk?.browser_download_url;
+    if (downloadUrl) {
+      releaseUrl = applyMirrorUrl(downloadUrl, mirrorPrefix);
+    }
+  }
 
   return {
     available: isNewer,
@@ -175,14 +189,14 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
       let usedFallback = !canUseNative;
       let result: UpdateCheckResult;
       if (!canUseNative) {
-        result = await checkGitHubReleaseFallback(appVersion(), mirror);
+        result = await checkGitHubReleaseFallback(appVersion(), mirror, caps.isMobile);
       } else {
         try {
           result = await backend.updaterCheck(mirror);
         } catch (err) {
           if (!backend.isTauri || !isUpdaterNotConfigured(err)) throw err;
           usedFallback = true;
-          result = await checkGitHubReleaseFallback(appVersion(), mirror);
+          result = await checkGitHubReleaseFallback(appVersion(), mirror, caps.isMobile);
         }
       }
       set({ installMode: usedFallback ? "manual" : "native" });
