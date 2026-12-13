@@ -8,6 +8,7 @@ import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
+import { getActiveShortcut } from "../../utils/keymap";
 import { joinPath } from "../../utils/pathUtils";
 import {
   IdeaGitUpdateIcon,
@@ -32,6 +33,7 @@ export function BreadcrumbToolbar() {
   const staged = useGitStore((s) => s.staged);
   const unstaged = useGitStore((s) => s.unstaged);
   const remoteOp = useGitStore((s) => s.remoteOp);
+  const busyAction = useGitStore((s) => s.busyAction);
   const selectedChange = useGitStore((s) => s.selectedChange);
   const rollbackFiles = useGitStore((s) => s.rollbackFiles);
   const setSubTab = useGitStore((s) => s.setSubTab);
@@ -48,6 +50,8 @@ export function BreadcrumbToolbar() {
   const zenMode = useUiStore((s) => s.zenMode);
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
+  const keybindings = useUiStore((s) => s.keybindings);
+  const pullShortcut = getActiveShortcut("pull", keybindings);
 
   const [crumbPopupIdx, setCrumbPopupIdx] = useState<number | null>(null);
   const [crumbSiblings, setCrumbSiblings] = useState<FileNode[]>([]);
@@ -188,9 +192,10 @@ export function BreadcrumbToolbar() {
             <span className="text-[12px] text-[#000000] mr-0.5">Git:</span>
             <button
               type="button"
+              disabled={!rootPath || busyAction !== null}
               onClick={() => rootPath && void remoteOp(rootPath, "pull")}
-              className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-              title="Update Project / Pull (Ctrl+T)"
+              className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
+              title={pullShortcut ? `Update Project / Pull (${pullShortcut})` : "Update Project / Pull"}
             >
               <IdeaGitUpdateIcon size={15} />
             </button>

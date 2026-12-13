@@ -237,6 +237,7 @@ export function TitleMenuBar() {
   const remoteOp = useGitStore((s) => s.remoteOp);
   const refreshStatus = useGitStore((s) => s.refreshStatus);
   const gitOperationState = useGitStore((s) => s.operationState);
+  const gitBusyAction = useGitStore((s) => s.busyAction);
 
   useEffect(() => {
     const syncMaximized = () => {
@@ -719,14 +720,16 @@ export function TitleMenuBar() {
       },
       {
         label: "Fetch",
-        disabled: !rootPath,
+        shortcut: sc("fetch"),
+        disabled: !rootPath || Boolean(gitBusyAction),
         onClick: () => {
           if (rootPath) void remoteOp(rootPath, "fetch");
         },
       },
       {
         label: "Pull...",
-        disabled: !rootPath,
+        shortcut: sc("pull"),
+        disabled: !rootPath || Boolean(gitBusyAction),
         onClick: () => {
           if (rootPath) void remoteOp(rootPath, "pull");
         },
