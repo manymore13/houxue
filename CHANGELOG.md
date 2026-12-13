@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-13
+
+### Added
+- **Delete Local & Remote Branches**: Added `Delete '<branch>'...` in the Git Log branch tree context menu and `Delete...` in the status bar branch dropdown, backed by `git_delete_branch` across desktop (`git branch -d/-D`, optional `git push <remote> --delete <branch>`, and direct remote branch deletion) and mobile (`git_libgit2` local branch deletion).
+
+### Fixed
+- **Branch Dropdown Darcula Contrast**: Updated the expanded branch action submenu surface in `BranchDropdown` to use Darcula-mapped palette classes (`#F2F7FC` / `#CFE0F0`) so disabled and regular items stay legible in dark mode.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added
