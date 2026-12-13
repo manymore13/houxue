@@ -622,19 +622,30 @@ html[data-theme="darcula"] .bg-\[\#D5D5D5\] {
   background-color: #4C5052 !important;
 }
 html[data-theme="darcula"] .bg-\[\#EDF5FC\],
-html[data-theme="darcula"] .bg-\[\#E3ECF7\] {
+html[data-theme="darcula"] .bg-\[\#E3ECF7\],
+html[data-theme="darcula"] .bg-\[\#F2F7FC\] {
   background-color: #2B3B4E !important;
+}
+html[data-theme="darcula"] .bg-\[\#FAFAFA\] {
+  background-color: #313335 !important;
 }
 html[data-theme="darcula"] .bg-\[\#FFFBEB\],
 html[data-theme="darcula"] .bg-\[\#FEF3C7\] {
   background-color: #3E3524 !important;
 }
 html[data-theme="darcula"] .bg-\[\#FFF5F5\],
-html[data-theme="darcula"] .bg-\[\#FFEBE9\] {
+html[data-theme="darcula"] .bg-\[\#FFEBE9\],
+html[data-theme="darcula"] .bg-\[\#FDF4F4\] {
   background-color: #3D2828 !important;
 }
 html[data-theme="darcula"] .bg-\[\#E6FFEC\] {
   background-color: #243B2B !important;
+}
+html[data-theme="darcula"] .border-\[\#CFE0F0\] {
+  border-color: #4C708C !important;
+}
+html[data-theme="darcula"] .border-\[\#E8C4C4\] {
+  border-color: #6B3A3A !important;
 }
 html[data-theme="darcula"] .border-\[\#D1D1D1\],
 html[data-theme="darcula"] .border-\[\#D9D9D9\],
@@ -660,6 +671,7 @@ html[data-theme="darcula"] .text-\[\#595959\],
 html[data-theme="darcula"] .text-\[\#616161\],
 html[data-theme="darcula"] .text-\[\#6E6E6E\],
 html[data-theme="darcula"] .text-\[\#787878\],
+html[data-theme="darcula"] .text-\[\#8A8A8A\],
 html[data-theme="darcula"] .text-\[\#999999\] {
   color: #9A9A9A !important;
 }

@@ -247,7 +247,7 @@ async fn clone_uses_saved_token_and_scrubs_origin() {
         "anonymous clone must not leave a checkout: {err}"
     );
     assert!(
-        err.contains("设置 → Git"),
+        err.contains("Settings → Git"),
         "failure should point at Git settings, got: {err}"
     );
 

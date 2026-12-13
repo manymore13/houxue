@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, KeyRound, Trash2, UserCheck, X } from "lucide-react";
+import { Check, ExternalLink, Eye, EyeOff, KeyRound, Pencil, Trash2, UserCheck, X } from "lucide-react";
 import { backend } from "../../services/backend";
 import { useUiStore } from "../../stores/uiStore";
-import type { GitCredentialSummary } from "../../types/models";
+import type { GitCredentialSummary, GitIdentity } from "../../types/models";
 
 const INPUT_CLASS =
   "w-full px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white text-[12px] focus:outline-none focus:border-[#2675BF]";
@@ -11,7 +11,9 @@ interface HostPreset {
   id: string;
   label: string;
   host: string;
+  usernamePlaceholder: string;
   usernameHint: string;
+  tokenPlaceholder: string;
   tokenUrl: string;
   scopeHint: string;
 }
@@ -19,47 +21,58 @@ interface HostPreset {
 /** The three hosts people actually push to; clicking one fills everything but the token. */
 const HOST_PRESETS: HostPreset[] = [
   {
-    id: "gitee",
-    label: "Gitee",
-    host: "gitee.com",
-    usernameHint: "个性地址（gitee.com/xxx 里的 xxx）",
-    tokenUrl: "https://gitee.com/profile/personal_access_tokens",
-    scopeHint: "勾选 projects（仓库读写），需要管理 Issue 再加 issues",
-  },
-  {
     id: "github",
     label: "GitHub",
     host: "github.com",
-    usernameHint: "GitHub 用户名",
+    usernamePlaceholder: "octocat",
+    usernameHint: "GitHub username",
+    tokenPlaceholder: "ghp_...",
     tokenUrl: "https://github.com/settings/tokens",
-    scopeHint: "勾选 repo（经典令牌），或用 fine-grained 令牌授予 Contents 读写",
+    scopeHint: "Select repo (classic) or grant Contents read/write (fine-grained).",
   },
   {
     id: "gitlab",
     label: "GitLab",
     host: "gitlab.com",
-    usernameHint: "GitLab 用户名",
+    usernamePlaceholder: "username",
+    usernameHint: "GitLab username",
+    tokenPlaceholder: "glpat-...",
     tokenUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
-    scopeHint: "勾选 write_repository",
+    scopeHint: "Select write_repository.",
+  },
+  {
+    id: "gitee",
+    label: "Gitee",
+    host: "gitee.com",
+    usernamePlaceholder: "username",
+    usernameHint: "Gitee handle (xxx in gitee.com/xxx)",
+    tokenPlaceholder: "Paste personal access token",
+    tokenUrl: "https://gitee.com/profile/personal_access_tokens",
+    scopeHint: "Select projects (and issues if needed).",
   },
 ];
 
+function isSshAddress(raw: string): boolean {
+  const trimmed = raw.trim();
+  return /^git@|^ssh:\/\//i.test(trimmed);
+}
+
 /**
  * Mirrors `normalize_host()` on the Rust side so the UI can preview exactly what
- * gets stored: accepts `gitee.com`, a full repo URL, or a URL with port.
+ * gets stored: accepts `github.com`, a full HTTPS repo URL, or a URL with port.
  */
 function previewHost(raw: string): string {
   const trimmed = raw.trim();
-  if (trimmed === "") return "";
+  if (trimmed === "" || /\s/.test(trimmed) || isSshAddress(trimmed)) return "";
   const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
     const url = new URL(candidate);
+    if (!url.hostname) return "";
     return url.port ? `${url.hostname.toLowerCase()}:${url.port}` : url.hostname.toLowerCase();
   } catch {
     return "";
   }
 }
-
 
 /** Rust stores `updatedAt` as epoch seconds. */
 function formatUpdatedAt(seconds: number): string {
@@ -78,6 +91,7 @@ export function GitCredentialsSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [savedIdentity, setSavedIdentity] = useState<GitIdentity | null>(null);
   const [authorName, setAuthorName] = useState("");
   const [authorEmail, setAuthorEmail] = useState("");
   const [savingIdentity, setSavingIdentity] = useState(false);
@@ -86,17 +100,48 @@ export function GitCredentialsSection() {
   const [host, setHost] = useState("");
   const [username, setUsername] = useState("");
   const [token, setToken] = useState("");
+  const [showToken, setShowToken] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
+  const tokenRef = useRef<HTMLInputElement>(null);
 
-  const effectiveHost = previewHost(host);
+  const trimmedHost = host.trim();
+  const sshHostDetected = isSshAddress(trimmedHost);
+  const effectiveHost = previewHost(trimmedHost);
   const activePreset = HOST_PRESETS.find((p) => p.host === effectiveHost) ?? null;
+  const existingCredential = effectiveHost
+    ? (credentials.find((c) => c.host === effectiveHost) ?? null)
+    : null;
 
   const applyPreset = (preset: HostPreset) => {
+    const existing = credentials.find((c) => c.host === preset.host);
     setHost(preset.host);
     setError(null);
-    usernameRef.current?.focus();
+    if (existing) {
+      setUsername(existing.username);
+      requestAnimationFrame(() => tokenRef.current?.focus());
+    } else {
+      requestAnimationFrame(() => usernameRef.current?.focus());
+    }
+  };
+
+  const handleEditCredential = (cred: GitCredentialSummary) => {
+    setHost(cred.host);
+    setUsername(cred.username);
+    setToken("");
+    setShowToken(false);
+    setConfirmDelete(null);
+    setError(null);
+    requestAnimationFrame(() => tokenRef.current?.focus());
+  };
+
+  const handleClearForm = () => {
+    setHost("");
+    setUsername("");
+    setToken("");
+    setShowToken(false);
+    setError(null);
   };
 
   const refresh = async () => {
@@ -107,6 +152,7 @@ export function GitCredentialsSection() {
         backend.getGitIdentity(),
       ]);
       setCredentials(list);
+      setSavedIdentity(identity ?? null);
       if (identity) {
         setAuthorName(identity.name);
         setAuthorEmail(identity.email);
@@ -123,8 +169,15 @@ export function GitCredentialsSection() {
     void refresh();
   }, []);
 
+  const isIdentityDirty =
+    authorName.trim() !== (savedIdentity?.name ?? "") ||
+    authorEmail.trim() !== (savedIdentity?.email ?? "");
+
   const canSaveIdentity =
-    authorName.trim() !== "" && authorEmail.trim() !== "" && !savingIdentity;
+    authorName.trim() !== "" &&
+    authorEmail.trim() !== "" &&
+    isIdentityDirty &&
+    !savingIdentity;
 
   const handleSaveIdentity = async () => {
     if (!canSaveIdentity) return;
@@ -132,6 +185,7 @@ export function GitCredentialsSection() {
     setIdentityError(null);
     try {
       const saved = await backend.saveGitIdentity(authorName, authorEmail);
+      setSavedIdentity(saved);
       setAuthorName(saved.name);
       setAuthorEmail(saved.email);
       pushToast("success", `Saved Git author: ${saved.name} <${saved.email}>`);
@@ -142,7 +196,12 @@ export function GitCredentialsSection() {
     }
   };
 
-  const canSave = host.trim() !== "" && username.trim() !== "" && token.trim() !== "" && !saving;
+  const hasFormContent = host !== "" || username !== "" || token !== "";
+  const canSave =
+    effectiveHost !== "" &&
+    username.trim() !== "" &&
+    token.trim() !== "" &&
+    !saving;
 
   const handleSave = async () => {
     if (!canSave) return;
@@ -153,8 +212,14 @@ export function GitCredentialsSection() {
       setHost("");
       setUsername("");
       setToken("");
+      setShowToken(false);
       await refresh();
-      pushToast("success", `Saved credentials for ${saved.host}`);
+      pushToast(
+        "success",
+        existingCredential
+          ? `Updated credentials for ${saved.host}`
+          : `Saved credentials for ${saved.host}`,
+      );
     } catch (err) {
       setError(String(err));
     } finally {
@@ -173,8 +238,28 @@ export function GitCredentialsSection() {
     }
   };
 
+  const hostStatusText =
+    trimmedHost === ""
+      ? "Accepts hostname or HTTPS repo URL (auto-extracts host)"
+      : sshHostDetected
+        ? "SSH remotes use your system SSH agent, not HTTPS tokens."
+        : !effectiveHost
+          ? "Invalid host or URL"
+          : existingCredential
+            ? `Will update existing credential for ${effectiveHost}`
+            : `Will save as ${effectiveHost}`;
+
+  const hostStatusClass =
+    trimmedHost === ""
+      ? "text-[#8A8A8A]"
+      : sshHostDetected || !effectiveHost
+        ? "text-[#C93B3B]"
+        : existingCredential
+          ? "text-[#2675BF]"
+          : "text-[#8A8A8A]";
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {/* Author identity */}
       <div className="pb-1.5 border-b border-[#E5E5E5]">
         <h3 className="text-[13px] font-semibold">Git Author Identity</h3>
@@ -185,7 +270,7 @@ export function GitCredentialsSection() {
         </p>
       </div>
 
-      <div className="border border-[#D9D9D9] rounded-[2px] p-3 space-y-2 bg-[#FAFAFA]">
+      <div className="border border-[#D9D9D9] rounded-[2px] p-2.5 space-y-2 bg-[#FAFAFA]">
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#333333]">
           <UserCheck size={12} className="text-[#6E6E6E]" />
           <span>Default commit author</span>
@@ -201,6 +286,12 @@ export function GitCredentialsSection() {
                 setAuthorName(e.target.value);
                 setIdentityError(null);
               }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canSaveIdentity) {
+                  e.preventDefault();
+                  void handleSaveIdentity();
+                }
+              }}
               placeholder="Your Name"
               className={INPUT_CLASS}
             />
@@ -215,20 +306,37 @@ export function GitCredentialsSection() {
                 setAuthorEmail(e.target.value);
                 setIdentityError(null);
               }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canSaveIdentity) {
+                  e.preventDefault();
+                  void handleSaveIdentity();
+                }
+              }}
               placeholder="you@example.com"
               className={`${INPUT_CLASS} font-mono`}
             />
           </label>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] text-[#8A8A8A]">
-            Stored locally; takes effect immediately for new commits and tags.
-          </span>
+          {savedIdentity && !isIdentityDirty ? (
+            <span className="inline-flex items-center gap-1 text-[10px] text-[#8A8A8A]">
+              <Check size={11} className="text-[#389E47]" />
+              <span>Saved locally; active for new commits and tags.</span>
+            </span>
+          ) : isIdentityDirty ? (
+            <span className="text-[10px] text-[#8A8A8A]">
+              Unsaved changes; takes effect immediately once saved.
+            </span>
+          ) : (
+            <span className="text-[10px] text-[#8A8A8A]">
+              Stored locally; takes effect immediately for new commits and tags.
+            </span>
+          )}
           <button
             type="button"
             disabled={!canSaveIdentity}
             onClick={() => void handleSaveIdentity()}
-            className="px-3 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium"
+            className="px-3 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium shrink-0"
           >
             {savingIdentity ? "Saving…" : "Save Identity"}
           </button>
@@ -249,14 +357,18 @@ export function GitCredentialsSection() {
       </div>
 
       {/* Add / overwrite */}
-      <div className="border border-[#D9D9D9] rounded-[2px] p-3 space-y-2 bg-[#FAFAFA]">
+      <div className="border border-[#D9D9D9] rounded-[2px] p-2.5 space-y-2 bg-[#FAFAFA]">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#333333]">
             <KeyRound size={12} className="text-[#6E6E6E]" />
-            <span>Add or overwrite</span>
+            <span>
+              {existingCredential
+                ? `Update credential (${existingCredential.host})`
+                : "Add credential"}
+            </span>
           </div>
           <div className="flex items-center gap-1">
-            <span className="text-[10px] text-[#8A8A8A]">快速填充</span>
+            <span className="text-[10px] text-[#8A8A8A]">Quick fill</span>
             {HOST_PRESETS.map((preset) => (
               <button
                 key={preset.id}
@@ -267,7 +379,7 @@ export function GitCredentialsSection() {
                     ? "border-[#2675BF] bg-[#EDF5FC] text-[#1E63A6] font-medium"
                     : "border-[#C4C4C4] bg-white text-[#333333] hover:border-[#2675BF] hover:text-[#1E63A6]"
                 }`}
-                title={`填充 host=${preset.host}`}
+                title={`Fill host=${preset.host}`}
               >
                 {preset.label}
               </button>
@@ -285,15 +397,17 @@ export function GitCredentialsSection() {
                 setHost(e.target.value);
                 setError(null);
               }}
-              placeholder="gitee.com 或直接粘贴仓库地址"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canSave) {
+                  e.preventDefault();
+                  void handleSave();
+                }
+              }}
+              placeholder="github.com or paste repo URL"
               className={`${INPUT_CLASS} font-mono`}
             />
-            <span className="block text-[10px] text-[#8A8A8A] truncate">
-              {host.trim() === ""
-                ? "支持 https://host/user/repo.git 形式，自动取主机"
-                : effectiveHost
-                  ? `将保存为 ${effectiveHost}`
-                  : "无法识别该地址"}
+            <span className={`block text-[10px] truncate ${hostStatusClass}`}>
+              {hostStatusText}
             </span>
           </label>
           <label className="space-y-0.5">
@@ -307,11 +421,17 @@ export function GitCredentialsSection() {
                 setUsername(e.target.value);
                 setError(null);
               }}
-              placeholder={activePreset?.usernameHint ?? "git"}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canSave) {
+                  e.preventDefault();
+                  void handleSave();
+                }
+              }}
+              placeholder={activePreset?.usernamePlaceholder ?? "git"}
               className={`${INPUT_CLASS} font-mono`}
             />
             <span className="block text-[10px] text-[#8A8A8A] truncate">
-              {activePreset?.usernameHint ?? "该主机上的账号名"}
+              {activePreset?.usernameHint ?? "Account username for this host"}
             </span>
           </label>
         </div>
@@ -324,40 +444,76 @@ export function GitCredentialsSection() {
                 onClick={() => void backend.openExternalUrl(activePreset.tokenUrl)}
                 className="inline-flex items-center gap-0.5 text-[10px] text-[#2675BF] hover:underline"
               >
-                去 {activePreset.label} 生成令牌
+                Create token on {activePreset.label}
                 <ExternalLink size={9} />
               </button>
             )}
           </span>
-          <input
-            type="password"
-            value={token}
-            onChange={(e) => {
-              setToken(e.target.value);
-              setError(null);
-            }}
-            placeholder={activePreset?.id === "gitee" ? "粘贴私人令牌" : "ghp_..."}
-            autoComplete="off"
-            className={`${INPUT_CLASS} font-mono`}
-          />
+          <div className="relative">
+            <input
+              ref={tokenRef}
+              type={showToken ? "text" : "password"}
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value);
+                setError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canSave) {
+                  e.preventDefault();
+                  void handleSave();
+                }
+              }}
+              placeholder={activePreset?.tokenPlaceholder ?? "ghp_..."}
+              autoComplete="off"
+              className={`${INPUT_CLASS} font-mono pr-7`}
+            />
+            <button
+              type="button"
+              onClick={() => setShowToken((v) => !v)}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-[#787878] hover:text-[#000000] rounded-[2px]"
+              title={showToken ? "Hide token" : "Show token"}
+              aria-label={showToken ? "Hide token" : "Show token"}
+            >
+              {showToken ? <EyeOff size={12} /> : <Eye size={12} />}
+            </button>
+          </div>
         </label>
         {activePreset && (
           <div className="text-[10px] text-[#6E6E6E] bg-[#F2F7FC] border border-[#CFE0F0] rounded-[2px] px-2 py-1">
-            权限：{activePreset.scopeHint}。令牌只显示一次，请立即复制。
+            Required scope: {activePreset.scopeHint} Copy the token immediately—most hosts show it only once.
           </div>
         )}
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] text-[#8A8A8A]">
             Saving an existing host replaces its token.
           </span>
-          <button
-            type="button"
-            disabled={!canSave}
-            onClick={() => void handleSave()}
-            className="px-3 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium"
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {hasFormContent && (
+              <button
+                type="button"
+                onClick={handleClearForm}
+                disabled={saving}
+                className="px-2.5 py-1 bg-white border border-[#C4C4C4] text-[#333333] rounded-[3px] hover:bg-[#EAEAEA] disabled:opacity-50"
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!canSave}
+              onClick={() => void handleSave()}
+              className="px-3 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium"
+            >
+              {saving
+                ? existingCredential
+                  ? "Updating…"
+                  : "Saving…"
+                : existingCredential
+                  ? "Update"
+                  : "Save"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -376,7 +532,7 @@ export function GitCredentialsSection() {
               <th className="py-1.5 px-2.5 text-left font-medium">Username</th>
               <th className="py-1.5 px-2.5 text-left font-medium">Token</th>
               <th className="py-1.5 px-2.5 text-left font-medium w-32">Updated</th>
-              <th className="py-1.5 px-1.5 w-16" />
+              <th className="py-1.5 px-1.5 w-20" />
             </tr>
           </thead>
           <tbody>
@@ -414,14 +570,26 @@ export function GitCredentialsSection() {
                       </button>
                     </span>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDelete(cred.host)}
-                      className="p-0.5 text-[#787878] hover:text-[#C93B3B] rounded-[2px] hover:bg-[#DFDFDF]"
-                      title={`Remove credentials for ${cred.host}`}
-                    >
-                      <Trash2 size={11} />
-                    </button>
+                    <span className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleEditCredential(cred)}
+                        className="p-0.5 text-[#787878] hover:text-[#2675BF] rounded-[2px] hover:bg-[#DFDFDF]"
+                        title={`Edit credentials for ${cred.host}`}
+                        aria-label={`Edit credentials for ${cred.host}`}
+                      >
+                        <Pencil size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(cred.host)}
+                        className="p-0.5 text-[#787878] hover:text-[#C93B3B] rounded-[2px] hover:bg-[#DFDFDF]"
+                        title={`Remove credentials for ${cred.host}`}
+                        aria-label={`Remove credentials for ${cred.host}`}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </span>
                   )}
                 </td>
               </tr>
@@ -438,10 +606,8 @@ export function GitCredentialsSection() {
       </div>
 
       <p className="text-[11px] text-[#787878]">
-        Token 只对该主机的 <span className="font-mono">HTTPS</span> 远端生效（
-        <span className="font-mono">git@host:</span> 形式的 SSH 地址走本机 SSH agent，
-        不使用这里的令牌）。设置后立即生效，不需要点 OK / Apply。克隆私有仓库仍需系统{" "}
-        <span className="font-mono">git</span> 的凭据，这里的令牌只覆盖 fetch / pull / push。
+        Tokens apply to <span className="font-mono">HTTPS</span> remotes for clone, fetch, pull, and push (
+        <span className="font-mono">git@host:</span> SSH remotes use your system SSH agent). Changes take effect immediately without clicking OK or Apply.
       </p>
     </div>
   );

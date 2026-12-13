@@ -1833,7 +1833,7 @@ pub async fn git_clone(
                     failure.push_str(&hint);
                 }
                 None => failure.push_str(
-                    "\n已保存的访问令牌被拒绝：请在 设置 → Git → Git Credentials 更新该主机的令牌",
+                    "\nStored access token was rejected. Update the token in Settings → Git → Git Credentials.",
                 ),
             }
         }

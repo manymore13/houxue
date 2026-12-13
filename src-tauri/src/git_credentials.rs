@@ -56,17 +56,17 @@ fn config_file_path(app: &tauri::AppHandle, filename: &str) -> Result<PathBuf, S
     let base = app
         .path()
         .app_config_dir()
-        .map_err(|e| format!("无法定位系统配置目录: {e}"))?;
+        .map_err(|e| format!("Failed to locate config directory: {e}"))?;
     Ok(base.join(filename))
 }
 
 pub fn normalize_host(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("主机地址不能为空".to_string());
+        return Err("Host cannot be empty".to_string());
     }
     if trimmed.chars().any(char::is_whitespace) {
-        return Err("主机地址不能包含空白字符".to_string());
+        return Err("Host cannot contain whitespace".to_string());
     }
 
     let candidate = if trimmed.contains("://") {
@@ -75,14 +75,14 @@ pub fn normalize_host(raw: &str) -> Result<String, String> {
         format!("https://{trimmed}")
     };
 
-    let parsed = Url::parse(&candidate).map_err(|_| format!("无效的主机地址或 URL: {trimmed}"))?;
+    let parsed = Url::parse(&candidate).map_err(|_| format!("Invalid host or URL: {trimmed}"))?;
     let host = parsed
         .host_str()
-        .ok_or_else(|| format!("无法解析主机名: {trimmed}"))?
+        .ok_or_else(|| format!("Failed to parse hostname: {trimmed}"))?
         .to_ascii_lowercase();
 
     if host.is_empty() {
-        return Err("主机名不能为空".to_string());
+        return Err("Hostname cannot be empty".to_string());
     }
 
     match parsed.port() {
@@ -114,12 +114,12 @@ fn load_records_from_path(path: &Path) -> Result<Vec<GitCredentialRecord>, Strin
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let raw = fs::read_to_string(path).map_err(|e| format!("读取凭据文件失败: {e}"))?;
+    let raw = fs::read_to_string(path).map_err(|e| format!("Failed to read credentials file: {e}"))?;
     if raw.trim().is_empty() {
         return Ok(Vec::new());
     }
     serde_json::from_str::<Vec<GitCredentialRecord>>(&raw)
-        .map_err(|e| format!("解析凭据文件失败: {e}"))
+        .map_err(|e| format!("Failed to parse credentials file: {e}"))
 }
 
 /// Tightens the credential file's permissions (best effort).
@@ -142,10 +142,10 @@ fn restrict_permissions(path: &Path) {
 
 fn save_records_to_path(path: &Path, records: &[GitCredentialRecord]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create config directory: {e}"))?;
     }
     let json =
-        serde_json::to_string_pretty(records).map_err(|e| format!("序列化凭据失败: {e}"))?;
+        serde_json::to_string_pretty(records).map_err(|e| format!("Failed to serialize credentials: {e}"))?;
     let tmp_path = path.with_extension("json.tmp");
     if fs::write(&tmp_path, &json).is_ok() {
         restrict_permissions(&tmp_path);
@@ -154,7 +154,7 @@ fn save_records_to_path(path: &Path, records: &[GitCredentialRecord]) -> Result<
         }
         let _ = fs::remove_file(&tmp_path);
     }
-    fs::write(path, json).map_err(|e| format!("写入凭据失败: {e}"))?;
+    fs::write(path, json).map_err(|e| format!("Failed to write credentials: {e}"))?;
     restrict_permissions(path);
     Ok(())
 }
@@ -173,11 +173,11 @@ pub fn save_credential_to_path(
     let norm_host = normalize_host(host)?;
     let clean_user = username.trim();
     if clean_user.is_empty() {
-        return Err("用户名不能为空".to_string());
+        return Err("Username cannot be empty".to_string());
     }
     let clean_token = token.trim();
     if clean_token.is_empty() {
-        return Err("Token / 密码不能为空".to_string());
+        return Err("Token / password cannot be empty".to_string());
     }
 
     let mut records = load_records_from_path(path).unwrap_or_default();
@@ -254,7 +254,7 @@ pub fn missing_credential_hint(url_or_host: &str) -> Option<String> {
     if resolve_credential_for_url(url_or_host).is_some() {
         return None;
     }
-    Some("该主机还没有保存访问令牌：打开 设置 → Git → Git Credentials 填入后重试".to_string())
+    Some("No access token stored for this host. Add one in Settings → Git → Git Credentials and try again.".to_string())
 }
 
 #[tauri::command]
@@ -284,12 +284,12 @@ pub fn load_identity_from_path(path: &Path) -> Result<Option<GitIdentity>, Strin
     if !path.exists() {
         return Ok(None);
     }
-    let raw = fs::read_to_string(path).map_err(|e| format!("读取 Git 作者配置失败: {e}"))?;
+    let raw = fs::read_to_string(path).map_err(|e| format!("Failed to read Git author config: {e}"))?;
     if raw.trim().is_empty() {
         return Ok(None);
     }
     let identity = serde_json::from_str::<GitIdentity>(&raw)
-        .map_err(|e| format!("解析 Git 作者配置失败: {e}"))?;
+        .map_err(|e| format!("Failed to parse Git author config: {e}"))?;
     if identity.name.trim().is_empty() || identity.email.trim().is_empty() {
         return Ok(None);
     }
@@ -303,11 +303,11 @@ pub fn save_identity_to_path(
 ) -> Result<GitIdentity, String> {
     let clean_name = name.trim();
     if clean_name.is_empty() {
-        return Err("Git 作者名称 (Name) 不能为空".to_string());
+        return Err("Git author Name cannot be empty".to_string());
     }
     let clean_email = email.trim();
     if clean_email.is_empty() {
-        return Err("Git 作者邮箱 (Email) 不能为空".to_string());
+        return Err("Git author Email cannot be empty".to_string());
     }
 
     let identity = GitIdentity {
@@ -315,10 +315,10 @@ pub fn save_identity_to_path(
         email: clean_email.to_string(),
     };
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create config directory: {e}"))?;
     }
     let json = serde_json::to_string_pretty(&identity)
-        .map_err(|e| format!("序列化 Git 作者配置失败: {e}"))?;
+        .map_err(|e| format!("Failed to serialize Git author config: {e}"))?;
     let tmp_path = path.with_extension("json.tmp");
     if fs::write(&tmp_path, &json).is_ok() {
         if fs::rename(&tmp_path, path).is_ok() {
@@ -326,7 +326,7 @@ pub fn save_identity_to_path(
         }
         let _ = fs::remove_file(&tmp_path);
     }
-    fs::write(path, json).map_err(|e| format!("写入 Git 作者配置失败: {e}"))?;
+    fs::write(path, json).map_err(|e| format!("Failed to write Git author config: {e}"))?;
     Ok(identity)
 }
 
