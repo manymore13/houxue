@@ -70,6 +70,7 @@ pub struct CommitEntry {
     pub message: String,
     pub body: Option<String>,
     pub refs: Option<String>,
+    pub parents: Vec<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -490,6 +491,15 @@ pub fn parse_git_log_records(raw: &str) -> Vec<CommitEntry> {
                 .get(8)
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
+            let parents = cols
+                .get(9)
+                .map(|s| {
+                    s.split_whitespace()
+                        .map(|p| p.trim().to_string())
+                        .filter(|p| !p.is_empty())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
             commits.push(CommitEntry {
                 hash: cols[0].trim().to_string(),
                 short_hash: cols[1].trim().to_string(),
@@ -500,6 +510,7 @@ pub fn parse_git_log_records(raw: &str) -> Vec<CommitEntry> {
                 message: cols[4].trim().to_string(),
                 body,
                 refs,
+                parents,
             });
         }
     }
@@ -881,9 +892,10 @@ pub async fn git_log(
     let limit_str = format!("--max-count={limit}");
     let mut args = vec![
         "log",
+        "--abbrev=8",
         skip_str.as_str(),
         limit_str.as_str(),
-        "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%D%x1f%ae%x1f%at%x1f%b%x1e",
+        "--pretty=format:%H%x1f%h%x1f%an%x1f%ar%x1f%s%x1f%D%x1f%ae%x1f%at%x1f%b%x1f%P%x1e",
     ];
     let branch_ref = branch
         .as_deref()
@@ -892,7 +904,17 @@ pub async fn git_log(
     if let Some(b) = branch_ref {
         args.push(b);
     } else {
-        args.push("--all");
+        // Match IntelliJ IDEA: walk local branches, remote branches, tags, and HEAD,
+        // excluding internal refs like `refs/original/*` (filter-branch backups) and `refs/stash`.
+        args.push("--branches");
+        args.push("--remotes");
+        args.push("--tags");
+        if run_git(&root, &["rev-parse", "--verify", "-q", "HEAD"])
+            .await
+            .is_ok()
+        {
+            args.push("HEAD");
+        }
     }
     let grep_arg;
     if let Some(f) = filter.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -985,7 +1007,7 @@ pub async fn git_commit_branches(root: String, hash: String) -> Result<Vec<Strin
             "-a",
             "--contains",
             clean_hash,
-            "--format=%(HEAD)%1f%(refname:short)",
+            "--format=%(HEAD)%1f%(refname)%1f%(refname:short)%1f%(symref)",
         ],
     )
     .await
@@ -995,10 +1017,17 @@ pub async fn git_commit_branches(root: String, hash: String) -> Result<Vec<Strin
     let mut has_head = false;
     for line in raw.lines() {
         let cols: Vec<&str> = line.split('\x1f').collect();
-        if cols.len() >= 2 {
+        if cols.len() >= 3 {
             let head = cols[0].trim();
-            let name = cols[1].trim();
-            if name.is_empty() || name.ends_with("/HEAD") || name.starts_with("(HEAD detached") {
+            let refname = cols[1].trim();
+            let name = cols[2].trim();
+            let symref = cols.get(3).map(|s| s.trim()).unwrap_or("");
+            if name.is_empty()
+                || refname.ends_with("/HEAD")
+                || !symref.is_empty()
+                || name.ends_with("/HEAD")
+                || name.starts_with("(HEAD detached")
+            {
                 continue;
             }
             if head == "*" {
@@ -1035,7 +1064,7 @@ pub async fn git_branches(root: String) -> Result<Vec<BranchInfo>, String> {
         &[
             "branch",
             "-a",
-            "--format=%(HEAD)%1f%(refname)%1f%(refname:short)%1f%(upstream:track,nobracket)",
+            "--format=%(HEAD)%1f%(refname)%1f%(refname:short)%1f%(upstream:track,nobracket)%1f%(symref)",
         ],
     )
     .await
@@ -1048,7 +1077,10 @@ pub async fn git_branches(root: String) -> Result<Vec<BranchInfo>, String> {
             let head = cols[0].trim();
             let refname = cols[1].trim();
             let clean = cols[2].trim();
+            let symref = cols.get(4).map(|s| s.trim()).unwrap_or("");
             if clean.is_empty()
+                || refname.ends_with("/HEAD")
+                || !symref.is_empty()
                 || clean.ends_with("/HEAD")
                 || clean.starts_with("(HEAD detached")
             {
@@ -1976,6 +2008,63 @@ mod tests {
             .await
             .unwrap();
         assert!(commit_branches.iter().any(|b| b == "HEAD"));
+        assert_eq!(filtered[0].short_hash.len(), 8);
+
+        // Simulate a remote tracking branch and its symbolic origin/HEAD ref:
+        // Git shortens `refs/remotes/origin/HEAD` to `origin`, which must never appear as a branch.
+        run_git(
+            &root,
+            &["update-ref", "refs/remotes/origin/main", &filtered[0].hash],
+        )
+        .await
+        .unwrap();
+        run_git(
+            &root,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ],
+        )
+        .await
+        .unwrap();
+        let branches_with_remote_head = git_branches(root.clone()).await.unwrap();
+        assert!(branches_with_remote_head
+            .iter()
+            .any(|b| b.remote && b.name == "origin/main"));
+        assert!(!branches_with_remote_head
+            .iter()
+            .any(|b| b.name == "origin" || b.name.ends_with("/HEAD")));
+
+        let commit_branches_with_remote_head =
+            git_commit_branches(root.clone(), filtered[0].hash.clone())
+                .await
+                .unwrap();
+        assert!(commit_branches_with_remote_head
+            .iter()
+            .any(|b| b == "origin/main"));
+        assert!(!commit_branches_with_remote_head
+            .iter()
+            .any(|b| b == "origin" || b.ends_with("/HEAD")));
+
+        // Internal refs like `refs/original/*` (created by `git filter-branch`) must not pollute git_log.
+        let tree_bytes = run_git(&root, &["rev-parse", "HEAD^{tree}"]).await.unwrap();
+        let tree_oid = String::from_utf8_lossy(&tree_bytes).trim().to_string();
+        let ghost_bytes = run_git(
+            &root,
+            &["commit-tree", &tree_oid, "-m", "ghost filter-branch backup"],
+        )
+        .await
+        .unwrap();
+        let ghost_oid = String::from_utf8_lossy(&ghost_bytes).trim().to_string();
+        run_git(
+            &root,
+            &["update-ref", "refs/original/refs/heads/main", &ghost_oid],
+        )
+        .await
+        .unwrap();
+        let all_visible = git_log(root.clone(), 0, 50, None, None).await.unwrap();
+        assert!(!all_visible.iter().any(|c| c.hash == ghost_oid));
 
         // Large file (>1MB) diff guard
         let big_path = dir.join("big.txt");

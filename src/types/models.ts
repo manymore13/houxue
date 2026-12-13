@@ -164,6 +164,7 @@ export interface CommitEntry {
   message: string;
   body?: string;
   refs?: string;
+  parents?: string[];
 }
 
 export interface CommitFileEntry {

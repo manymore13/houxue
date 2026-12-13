@@ -25,6 +25,14 @@ import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
+import { buildCommitGraph, type CommitGraphRow } from "../../utils/gitGraph";
+import {
+  compactCommitRefs,
+  formatIdeaShortHash,
+  parseCommitRefs,
+  type CommitRefItem,
+  type CommitRefKind,
+} from "../../utils/gitRefs";
 import { joinPath } from "../../utils/pathUtils";
 import { IdeaFolderIcon, IdeaRefreshIcon, IdeaSearchIcon } from "../icons/IdeaIcons";
 import { DiffViewer } from "./DiffViewer";
@@ -110,30 +118,126 @@ function formatIdeaDetailDate(timestamp?: number, fallback?: string): string {
   return `${formatYMD(d)} at ${formatTimeHM(d)}`;
 }
 
-interface ParsedRefBadge {
-  label: string;
-  kind: "head" | "local" | "remote" | "tag";
+const REF_TAG_COLORS: Record<CommitRefKind, { fill: string; stroke: string }> = {
+  head: { fill: "#E8B730", stroke: "#B88A12" },
+  local: { fill: "#59A869", stroke: "#3C804A" },
+  remote: { fill: "#9876AA", stroke: "#755586" },
+  tag: { fill: "#8C8C8C", stroke: "#666666" },
+};
+
+/** IntelliJ IDEA Classic angled tag/label icon for HEAD, local, remote, and tag refs. */
+function IdeaRefTagIcon({
+  kind,
+  size = 13,
+  className = "",
+  style,
+}: {
+  kind: CommitRefKind;
+  size?: number;
+  className?: string;
+  style?: React.CSSProperties;
+}) {
+  const { fill, stroke } = REF_TAG_COLORS[kind];
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 14 14"
+      fill="none"
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+      style={style}
+    >
+      <path
+        d="M2.2 2.2H6.4L12.1 7.9L7.9 12.1L2.2 6.4V2.2Z"
+        fill={fill}
+        stroke={stroke}
+        strokeWidth="0.9"
+        strokeLinejoin="round"
+      />
+      <circle cx="4.7" cy="4.7" r="1.15" fill="#FFFFFF" fillOpacity="0.9" />
+    </svg>
+  );
 }
 
-function parseRefBadges(refs?: string): ParsedRefBadge[] {
-  if (!refs) return [];
-  const badges: ParsedRefBadge[] = [];
-  for (const part of refs.split(",")) {
-    const item = part.trim();
-    if (!item) continue;
-    if (item.startsWith("HEAD -> ")) {
-      badges.push({ label: item.slice("HEAD -> ".length).trim(), kind: "head" });
-    } else if (item === "HEAD") {
-      badges.push({ label: "HEAD", kind: "head" });
-    } else if (item.startsWith("tag: ")) {
-      badges.push({ label: item.slice("tag: ".length).trim(), kind: "tag" });
-    } else if (item.includes("/")) {
-      badges.push({ label: item, kind: "remote" });
-    } else {
-      badges.push({ label: item, kind: "local" });
-    }
-  }
-  return badges;
+const GRAPH_ROW_HEIGHT = 22;
+const GRAPH_MID_Y = GRAPH_ROW_HEIGHT / 2;
+const GRAPH_LANE_WIDTH = 12;
+const GRAPH_PAD_X = 7;
+
+function graphColX(col: number): number {
+  return GRAPH_PAD_X + col * GRAPH_LANE_WIDTH;
+}
+
+function CommitGraphCell({
+  row,
+  width,
+}: {
+  row: CommitGraphRow;
+  width: number;
+}) {
+  return (
+    <svg
+      width={width}
+      height={GRAPH_ROW_HEIGHT}
+      viewBox={`0 0 ${width} ${GRAPH_ROW_HEIGHT}`}
+      className="shrink-0 overflow-visible"
+      aria-hidden="true"
+    >
+      {row.passThroughLanes.map((lane) => {
+        const x = graphColX(lane.col);
+        return (
+          <line
+            key={`pt:${lane.col}`}
+            x1={x}
+            y1={-0.5}
+            x2={x}
+            y2={GRAPH_ROW_HEIGHT + 0.5}
+            stroke={lane.color}
+            strokeWidth={1.6}
+          />
+        );
+      })}
+      {row.upperSegments.map((seg, i) => (
+        <line
+          key={`up:${i}:${seg.fromCol}-${seg.toCol}`}
+          x1={graphColX(seg.fromCol)}
+          y1={-0.5}
+          x2={graphColX(seg.toCol)}
+          y2={GRAPH_MID_Y}
+          stroke={seg.color}
+          strokeWidth={1.6}
+          strokeLinecap="round"
+        />
+      ))}
+      {row.lowerSegments.map((seg, i) => (
+        <line
+          key={`dn:${i}:${seg.fromCol}-${seg.toCol}`}
+          x1={graphColX(seg.fromCol)}
+          y1={GRAPH_MID_Y}
+          x2={graphColX(seg.toCol)}
+          y2={GRAPH_ROW_HEIGHT + 0.5}
+          stroke={seg.color}
+          strokeWidth={1.6}
+          strokeLinecap="round"
+        />
+      ))}
+      <circle
+        cx={graphColX(row.nodeCol)}
+        cy={GRAPH_MID_Y}
+        r={3.5}
+        fill={row.nodeColor}
+      />
+    </svg>
+  );
+}
+
+interface RefPopoverState {
+  commitHash: string;
+  refs: CommitRefItem[];
+  left: number;
+  top: number;
+  placement: "below" | "above";
 }
 
 interface ChangedFileTreeNode {
@@ -243,6 +347,7 @@ function collectDirKeys(nodes: ChangedFileTreeNode[]): string[] {
 export function LogView() {
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const commits = useGitStore((s) => s.commits);
+  const branches = useGitStore((s) => s.branches);
   const logHasMore = useGitStore((s) => s.logHasMore);
   const logFilter = useGitStore((s) => s.logFilter);
   const logBranch = useGitStore((s) => s.logBranch);
@@ -270,9 +375,53 @@ export function LogView() {
   const [groupByDir, setGroupByDir] = useState(true);
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
   const [diffModalOpen, setDiffModalOpen] = useState(false);
+  const [refPopover, setRefPopover] = useState<RefPopoverState | null>(null);
+  const refPopoverTimerRef = useRef<number | null>(null);
   const [draggingPane, setDraggingPane] = useState<"branch" | "right" | "details" | "author" | null>(
     null,
   );
+
+  const branchSets = useMemo(() => {
+    const localBranches = new Set<string>();
+    const remoteBranches = new Set<string>();
+    for (const b of branches) {
+      if (b.remote) remoteBranches.add(b.name);
+      else localBranches.add(b.name);
+    }
+    return { localBranches, remoteBranches };
+  }, [branches]);
+
+  const clearRefPopoverTimer = () => {
+    if (refPopoverTimerRef.current !== null) {
+      window.clearTimeout(refPopoverTimerRef.current);
+      refPopoverTimerRef.current = null;
+    }
+  };
+
+  const openRefPopover = (anchor: HTMLElement, commitHash: string, refs: CommitRefItem[]) => {
+    if (refs.length === 0) return;
+    clearRefPopoverTimer();
+    const rect = anchor.getBoundingClientRect();
+    const estimatedHeight = refs.length * 22 + 14;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const placement: "below" | "above" =
+      spaceBelow >= estimatedHeight + 10 || spaceBelow >= rect.top ? "below" : "above";
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - 220));
+    const top = placement === "below" ? rect.bottom + 4 : rect.top - 4;
+    setRefPopover({ commitHash, refs, left, top, placement });
+  };
+
+  const scheduleCloseRefPopover = () => {
+    clearRefPopoverTimer();
+    refPopoverTimerRef.current = window.setTimeout(() => {
+      setRefPopover(null);
+      refPopoverTimerRef.current = null;
+    }, 90);
+  };
+
+  useEffect(() => {
+    return () => clearRefPopoverTimer();
+  }, []);
 
   useEffect(() => {
     try {
@@ -301,6 +450,8 @@ export function LogView() {
   }, [diffModalOpen]);
 
   const fileTree = useMemo(() => buildChangedFileTree(commitFiles), [commitFiles]);
+  const commitGraph = useMemo(() => buildCommitGraph(commits), [commits]);
+  const graphWidth = Math.min(120, Math.max(1, commitGraph.maxCols) * GRAPH_LANE_WIDTH + 6);
 
   const startResizeCol = (pane: "branch" | "right" | "author") => (e: React.PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -402,9 +553,18 @@ export function LogView() {
 
   const copyHash = () => {
     if (!selectedCommit) return;
+    const shortHash = formatIdeaShortHash(selectedCommit.hash, selectedCommit.shortHash);
     void navigator.clipboard?.writeText(selectedCommit.hash);
-    setStatusMessage(`Copied commit hash ${selectedCommit.shortHash}`);
+    setStatusMessage(`Copied commit hash ${shortHash}`);
   };
+
+  const selectedCommitRefs = useMemo(
+    () => parseCommitRefs(selectedCommit?.refs, branchSets),
+    [selectedCommit?.refs, branchSets],
+  );
+  const selectedShortHash = selectedCommit
+    ? formatIdeaShortHash(selectedCommit.hash, selectedCommit.shortHash)
+    : "";
 
   const renderTreeNodes = (nodes: ChangedFileTreeNode[], depth: number) => {
     return nodes.map((node) => {
@@ -609,15 +769,21 @@ export function LogView() {
         </div>
 
         {/* Commit 单行表格列表 */}
-        <div className="idea-tool-surface flex-1 overflow-y-auto select-none bg-[#FFFFFF]">
+        <div
+          onScroll={() => {
+            if (refPopover) setRefPopover(null);
+          }}
+          className="idea-tool-surface flex-1 overflow-y-auto select-none bg-[#FFFFFF]"
+        >
           {commits.length === 0 ? (
             <div className="p-4 text-[12px] text-[#787878] text-center">No commits found</div>
           ) : (
             commits.map((c, idx) => {
               const active = selectedCommit?.hash === c.hash;
-              const isFirst = idx === 0;
-              const isLast = idx === commits.length - 1;
-              const badges = parseRefBadges(c.refs);
+              const graphRow = commitGraph.rows[idx];
+              const refs = parseCommitRefs(c.refs, branchSets);
+              const compactRefs = compactCommitRefs(refs);
+              const shortHash = formatIdeaShortHash(c.hash, c.shortHash);
               const dateLabel = formatIdeaLogDate(c.timestamp, c.date);
 
               return (
@@ -628,7 +794,7 @@ export function LogView() {
                     e.preventDefault();
                     e.stopPropagation();
                     if (rootPath) void selectCommit(rootPath, c);
-                    const commitTags = badges.filter((b) => b.kind === "tag").map((b) => b.label);
+                    const commitTags = refs.filter((b) => b.kind === "tag").map((b) => b.label);
                     const tagItems: ContextMenuItem[] = [
                       {
                         label: "New Tag...",
@@ -637,7 +803,7 @@ export function LogView() {
                         onClick: () => {
                           useUiStore.getState().setGitNewTagTarget({
                             hash: c.hash,
-                            shortHash: c.shortHash,
+                            shortHash,
                             message: c.message,
                           });
                         },
@@ -701,7 +867,7 @@ export function LogView() {
                         onClick: () => {
                           useUiStore.getState().setGitNewBranchTarget({
                             startPoint: c.hash,
-                            shortHash: c.shortHash,
+                            shortHash,
                             message: c.message,
                           });
                         },
@@ -713,14 +879,14 @@ export function LogView() {
                         icon: <Copy size={13} strokeWidth={1.6} />,
                         onClick: () => {
                           void navigator.clipboard?.writeText(c.hash);
-                          useUiStore.getState().setStatusMessage(`Copied commit hash: ${c.shortHash}`);
+                          useUiStore.getState().setStatusMessage(`Copied commit hash: ${shortHash}`);
                         },
                       },
                       {
-                        label: `Copy Short Hash (${c.shortHash})`,
+                        label: `Copy Short Hash (${shortHash})`,
                         onClick: () => {
-                          void navigator.clipboard?.writeText(c.shortHash);
-                          useUiStore.getState().setStatusMessage(`Copied short hash: ${c.shortHash}`);
+                          void navigator.clipboard?.writeText(shortHash);
+                          useUiStore.getState().setStatusMessage(`Copied short hash: ${shortHash}`);
                         },
                       },
                       {
@@ -756,46 +922,31 @@ export function LogView() {
                   }`}
                 >
                   {/* 列 1：提交图节点 + 提交信息 + 分支标签 */}
-                  <div className="flex-1 min-w-0 h-full pl-2 pr-1.5 flex items-center gap-1.5 overflow-hidden">
-                    <span className="relative w-3 h-full flex items-center justify-center shrink-0">
-                      {!isFirst && (
-                        <span className="absolute top-0 bottom-1/2 left-1/2 -translate-x-1/2 w-[1.5px] bg-[#6897BB]/75" />
-                      )}
-                      {!isLast && (
-                        <span className="absolute top-1/2 bottom-0 left-1/2 -translate-x-1/2 w-[1.5px] bg-[#6897BB]/75" />
-                      )}
-                      <span
-                        className={`relative z-10 w-[7px] h-[7px] rounded-full ${
-                          isFirst ? "bg-[#589DF6]" : "bg-[#6897BB]"
-                        }`}
-                      />
-                    </span>
+                  <div className="flex-1 min-w-0 h-full pl-1.5 pr-1.5 flex items-center gap-1.5 overflow-hidden">
+                    {graphRow && <CommitGraphCell row={graphRow} width={graphWidth} />}
 
                     <span className="truncate text-[var(--text-primary)]">{c.message}</span>
 
-                    {badges.length > 0 && (
-                      <span className="flex items-center gap-1 shrink-0 ml-auto pl-1 max-w-[38%] overflow-hidden">
-                        {badges.slice(0, 2).map((b) => (
-                          <span
-                            key={`${b.kind}:${b.label}`}
-                            className={`idea-ref-badge px-1.5 py-[0.5px] rounded-[2px] text-[10px] font-mono leading-[13px] truncate max-w-[110px] border ${
-                              b.kind === "head"
-                                ? "bg-[#E6F4EA] text-[#1E7E34] border-[#A8D5B5]"
-                                : b.kind === "remote"
-                                  ? "bg-[#EFE8F8] text-[#6B3FA0] border-[#D0BEEB]"
-                                  : b.kind === "tag"
-                                    ? "bg-[#FEF3C7] text-[#92400E] border-[#E7C675]"
-                                    : "bg-[#E3ECF7] text-[#0032A0] border-[#B8D0EB]"
-                            }`}
-                          >
-                            {b.label}
-                          </span>
-                        ))}
-                        {badges.length > 2 && (
-                          <span className="idea-ref-badge px-1 py-[0.5px] rounded-[2px] text-[10px] text-[#6E6E6E] border border-[#D1D1D1]">
-                            +{badges.length - 2}
-                          </span>
-                        )}
+                    {refs.length > 0 && (
+                      <span
+                        onMouseEnter={(e) => openRefPopover(e.currentTarget, c.hash, refs)}
+                        onMouseLeave={scheduleCloseRefPopover}
+                        className="idea-ref-cluster h-full inline-flex items-center gap-1 shrink-0 ml-auto pl-1.5 pr-1 max-w-[46%] overflow-hidden"
+                      >
+                        <span className="inline-flex items-center shrink-0">
+                          {compactRefs.icons.slice(0, 4).map((refItem, i) => (
+                            <IdeaRefTagIcon
+                              key={`${refItem.kind}:${refItem.label}`}
+                              kind={refItem.kind}
+                              size={13}
+                              className={i > 0 ? "-ml-[6px]" : ""}
+                              style={{ zIndex: 4 - i }}
+                            />
+                          ))}
+                        </span>
+                        <span className="idea-ref-label text-[11.5px] leading-[15px] text-[#595959] truncate">
+                          {compactRefs.label}
+                        </span>
                       </span>
                     )}
                   </div>
@@ -1052,12 +1203,26 @@ export function LogView() {
                     className="font-mono text-[#595959] hover:text-[#2675BF] hover:underline mr-1"
                     title="Click to copy full commit hash"
                   >
-                    {selectedCommit.shortHash}
+                    {selectedShortHash}
                   </button>
                   <span>{selectedCommit.author}</span>
                   {selectedCommit.email && <span> {`<${selectedCommit.email}>`}</span>}
                   <span> on {formatIdeaDetailDate(selectedCommit.timestamp, selectedCommit.date)}</span>
                 </div>
+
+                {selectedCommitRefs.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-[#595959]">
+                    {selectedCommitRefs.map((refItem) => (
+                      <span
+                        key={`${refItem.kind}:${refItem.label}`}
+                        className="inline-flex items-center gap-1"
+                      >
+                        <IdeaRefTagIcon kind={refItem.kind} size={13} />
+                        <span>{refItem.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {commitBranches.length > 0 && (
                   <div className="mt-1.5 text-[11.5px] text-[#787878] leading-[1.5] break-words">
@@ -1091,7 +1256,7 @@ export function LogView() {
                   {selectedCommitFile.path}
                 </span>
                 <span className="font-mono text-[11px] text-[#787878] shrink-0">
-                  {selectedCommit.shortHash}
+                  {selectedShortHash}
                 </span>
               </div>
               <button
@@ -1106,10 +1271,36 @@ export function LogView() {
             <div className="flex-1 min-h-0 overflow-hidden">
               <DiffViewer
                 diff={selectedDiff}
-                oldLabel={`${selectedCommit.shortHash}^ (Parent)`}
-                newLabel={`${selectedCommit.shortHash} (${selectedCommit.author})`}
+                oldLabel={`${selectedShortHash}^ (Parent)`}
+                newLabel={`${selectedShortHash} (${selectedCommit.author})`}
               />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 悬停 Commit 分支/标签区时弹出的 IntelliJ 风格 Ref 列表浮层 */}
+      {refPopover && (
+        <div
+          onMouseEnter={clearRefPopoverTimer}
+          onMouseLeave={scheduleCloseRefPopover}
+          style={{
+            left: `${refPopover.left}px`,
+            top: `${refPopover.top}px`,
+            transform: refPopover.placement === "above" ? "translateY(-100%)" : undefined,
+          }}
+          className="idea-ref-popover fixed z-50 min-w-[130px] max-w-[300px] py-1.5 px-2.5 rounded-[4px] bg-[#FFFFFF] border border-[#C4C4C4] shadow-lg text-[11.5px] text-[#1D1D1D] select-none"
+        >
+          <div className="flex flex-col gap-1">
+            {refPopover.refs.map((refItem) => (
+              <div
+                key={`${refItem.kind}:${refItem.label}`}
+                className="flex items-center gap-1.5 leading-[17px]"
+              >
+                <IdeaRefTagIcon kind={refItem.kind} size={13} />
+                <span className="truncate">{refItem.label}</span>
+              </div>
+            ))}
           </div>
         </div>
       )}

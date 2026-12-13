@@ -33,7 +33,7 @@
     "check:versions": "node scripts/check-versions.mjs",
     "tauri": "tauri",
     "clean:dist": "node scripts/clean-dist.mjs",
-    "test:unit": "node --test src/utils/pathUtils.test.ts src/utils/fsSync.test.ts src/utils/openProjectPolicy.test.ts"
+    "test:unit": "node --test src/utils/pathUtils.test.ts src/utils/fsSync.test.ts src/utils/openProjectPolicy.test.ts src/utils/gitRefs.test.ts src/utils/gitGraph.test.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.18.6",

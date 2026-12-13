@@ -293,6 +293,8 @@ fn commit_entry(repo: &Repository, commit: &Commit, now: i64) -> CommitEntry {
     let seconds = commit.time().seconds();
     let (message, body) = split_subject_body(commit.message().unwrap_or(""));
 
+    let parents = commit.parent_ids().map(|id| id.to_string()).collect();
+
     CommitEntry {
         hash,
         short_hash,
@@ -303,6 +305,7 @@ fn commit_entry(repo: &Repository, commit: &Commit, now: i64) -> CommitEntry {
         message,
         body,
         refs: describe_refs(repo, commit.id()),
+        parents,
     }
 }
 
@@ -340,8 +343,13 @@ pub fn log(
                 .map_err(|e| format!("无法从 {name} 开始遍历: {e}"))?;
         }
         None => {
-            walk.push_glob("refs/*")
-                .map_err(|e| format!("无法遍历全部引用: {e}"))?;
+            walk.push_glob("refs/heads/*")
+                .map_err(|e| format!("无法遍历本地分支: {e}"))?;
+            walk.push_glob("refs/remotes/*")
+                .map_err(|e| format!("无法遍历远端分支: {e}"))?;
+            walk.push_glob("refs/tags/*")
+                .map_err(|e| format!("无法遍历标签: {e}"))?;
+            let _ = walk.push_head();
         }
     }
 

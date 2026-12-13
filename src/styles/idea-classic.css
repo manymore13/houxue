@@ -109,6 +109,9 @@
   border-color: rgba(255, 255, 255, 0.55) !important;
   color: #FFFFFF !important;
 }
+.idea-tree:focus-within .idea-tree-row.selected .idea-ref-label {
+  color: #FFFFFF !important;
+}
 .idea-tree:focus-within .idea-tree-row.selected .idea-row-action {
   color: #FFFFFF !important;
 }
@@ -578,6 +581,15 @@ html[data-theme="darcula"] .idea-ref-badge {
   background-color: #3B4D61 !important;
   border-color: #55687C !important;
   color: #D0D7DE !important;
+}
+html[data-theme="darcula"] .idea-ref-label {
+  color: #BBBBBB !important;
+}
+html[data-theme="darcula"] .idea-ref-popover {
+  background-color: #3C3F41 !important;
+  border-color: #555555 !important;
+  color: #BBBBBB !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
 }
 html[data-theme="darcula"] svg [stroke="#6E6E6E"] {
   stroke: #AFB1B3;
