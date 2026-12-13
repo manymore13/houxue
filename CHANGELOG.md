@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-13
+
+### Changed
+- **Git Settings UX & English Copy**: Unified all labels, quick-fill presets (`GitHub`, `GitLab`, `Gitee`), validation hints, and backend credential error messages in **Settings → Git** to English, added inline credential editing, token visibility toggle, SSH URL warnings, dirty-state tracking for Git Author Identity, and updated the HTTPS token note to reflect `clone` support.
+
+### Fixed
+- **Git Settings Darcula Theme**: Added Darcula dark-theme overrides for Git Settings cards, info callouts, and error banners so surfaces remain dark and readable.
+
 ## [0.3.2] - 2026-12-13
 
 ### Changed
