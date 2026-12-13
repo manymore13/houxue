@@ -10,6 +10,8 @@
 
 <p align="center">
   <a href="./README.zh-CN.md">简体中文</a> ·
+  <a href="https://manymore13.github.io/houxue/">Website</a> ·
+  <a href="https://manymore13.github.io/houxue/demo/">Live Demo</a> ·
   <a href="https://github.com/manymore13/houxue/releases">Download</a> ·
   <a href="https://github.com/manymore13/houxue/issues">Report Bug</a> ·
   <a href="https://github.com/manymore13/houxue/issues">Request Feature</a>

@@ -23,6 +23,7 @@ import { applyUiFontToDocument } from "./utils/uiFont";
 import { isSamePath } from "./utils/pathUtils";
 
 import { TitleMenuBar } from "./components/chrome/TitleMenuBar";
+import { WebDemoBanner } from "./components/chrome/WebDemoBanner";
 import { BreadcrumbToolbar } from "./components/chrome/BreadcrumbToolbar";
 import { BottomToolBar } from "./components/chrome/BottomToolBar";
 import { StatusBar } from "./components/chrome/StatusBar";
@@ -390,6 +391,9 @@ export default function App() {
           : undefined
       }
     >
+      {/* Web Demo 沙盒提示条（仅 VITE_WEB_DEMO=true 构建时渲染） */}
+      {import.meta.env.VITE_WEB_DEMO === "true" && <WebDemoBanner />}
+
       {/* 区域 1：自定义标题栏 + 经典菜单栏 (28px) */}
       <TitleMenuBar />
 

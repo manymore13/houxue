@@ -10,6 +10,8 @@
 
 <p align="center">
   <a href="./README.md">English</a> ·
+  <a href="https://manymore13.github.io/houxue/?lang=zh">官网</a> ·
+  <a href="https://manymore13.github.io/houxue/demo/">在线试玩</a> ·
   <a href="https://github.com/manymore13/houxue/releases">下载安装包</a> ·
   <a href="https://github.com/manymore13/houxue/issues">反馈 Bug</a> ·
   <a href="https://github.com/manymore13/houxue/issues">功能建议</a>
