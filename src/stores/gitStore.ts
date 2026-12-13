@@ -57,7 +57,7 @@ interface GitState {
   unstageFiles: (root: string, paths: string[]) => Promise<void>;
   rollbackFiles: (root: string, tracked: string[], untracked: string[]) => Promise<void>;
   commit: (root: string, message: string, amend: boolean, pushAfter?: boolean) => Promise<boolean>;
-  loadLog: (root: string, reset?: boolean) => Promise<void>;
+  loadLog: (root: string, reset?: boolean, opts?: { preserveSelection?: boolean }) => Promise<void>;
   selectCommit: (root: string, commit: CommitEntry) => Promise<void>;
   selectCommitFile: (root: string, file: CommitFileEntry) => Promise<void>;
   checkoutBranch: (root: string, branch: string) => Promise<void>;
@@ -344,23 +344,78 @@ export const useGitStore = create<GitState>((set, get) => ({
     }
   },
 
-  loadLog: async (root, reset = false) => {
+  loadLog: async (root, reset = false, opts) => {
     const seq = workspaceSyncSeq;
-    const skip = reset ? 0 : get().commits.length;
+    const prevCommits = get().commits;
+    const prevSelected = get().selectedCommit;
+    const skip = reset ? 0 : prevCommits.length;
     const filter = get().logFilter.trim() || undefined;
     const branch = get().logBranch?.trim() || undefined;
     try {
       const list = await backend.gitLog(root, skip, LOG_PAGE_SIZE, filter, branch);
       if (seq !== workspaceSyncSeq) return;
-      const commits = reset ? list : [...get().commits, ...list];
+
+      const preserveSelection = Boolean(reset && opts?.preserveSelection);
+      if (preserveSelection) {
+        const topSlice =
+          prevCommits.length >= list.length ? prevCommits.slice(0, list.length) : prevCommits;
+        const topUnchanged =
+          topSlice.length === list.length &&
+          list.every(
+            (c, i) =>
+              c.hash === topSlice[i].hash &&
+              (c.refs ?? "") === (topSlice[i].refs ?? "") &&
+              c.message === topSlice[i].message,
+          );
+        if (topUnchanged && (prevCommits.length === list.length || list.length === LOG_PAGE_SIZE)) {
+          return;
+        }
+      }
+
+      const commits = reset ? list : [...prevCommits, ...list];
       set({
         commits,
         logHasMore: list.length === LOG_PAGE_SIZE,
       });
+
+      if (reset && list.length === 0) {
+        set({
+          selectedCommit: null,
+          commitFiles: [],
+          commitBranches: [],
+          selectedCommitFile: null,
+          selectedDiff: null,
+        });
+        return;
+      }
+
       if (reset && list.length > 0 && get().subTab === "log") {
+        if (preserveSelection && prevSelected) {
+          const wasOnTop = prevSelected.hash === prevCommits[0]?.hash;
+          if (!wasOnTop) {
+            const matched = list.find((c) => c.hash === prevSelected.hash);
+            if (matched) {
+              set({ selectedCommit: matched });
+              const commitBranches = await backend
+                .gitCommitBranches(root, matched.hash)
+                .catch(() => get().commitBranches);
+              if (seq === workspaceSyncSeq && get().selectedCommit?.hash === matched.hash) {
+                set({ commitBranches });
+              }
+              return;
+            }
+          } else if (prevSelected.hash === list[0].hash) {
+            set({ selectedCommit: list[0] });
+            const commitBranches = await backend
+              .gitCommitBranches(root, list[0].hash)
+              .catch(() => get().commitBranches);
+            if (seq === workspaceSyncSeq && get().selectedCommit?.hash === list[0].hash) {
+              set({ commitBranches });
+            }
+            return;
+          }
+        }
         await get().selectCommit(root, list[0]);
-      } else if (reset && list.length === 0) {
-        set({ selectedCommit: null, commitFiles: [], commitBranches: [], selectedCommitFile: null, selectedDiff: null });
       }
     } catch (err) {
       if (seq !== workspaceSyncSeq) return;

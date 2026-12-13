@@ -45,9 +45,22 @@ export function useFsSync() {
       }
     };
 
+    const refreshGitWorkspace = () => {
+      const root = useWorkspaceStore.getState().rootPath;
+      if (!root) return;
+      const git = useGitStore.getState();
+      void git.refreshStatus(root);
+      void git.refreshBranches(root);
+      void git.refreshTags(root);
+      if (git.isRepo && (git.subTab === "log" || git.commits.length > 0)) {
+        void git.loadLog(root, true, { preserveSelection: true });
+      }
+    };
+
     const rescan = () => {
       void useWorkspaceStore.getState().refreshExpandedDirs();
       reloadOpenTabs();
+      refreshGitWorkspace();
       useUiStore.getState().bumpHtmlPreviewVersion();
       scheduleIndexRefresh();
       lastSignatures = null;
@@ -80,11 +93,7 @@ export function useFsSync() {
     void backend
       .onGitDirty(() => {
         if (useUiStore.getState().powerSaveMode) return;
-        const root = useWorkspaceStore.getState().rootPath;
-        if (!root) return;
-        void useGitStore.getState().refreshStatus(root);
-        void useGitStore.getState().refreshBranches(root);
-        void useGitStore.getState().refreshTags(root);
+        refreshGitWorkspace();
       })
       .then((fn) => {
         unlistenGit = fn;
