@@ -47,6 +47,19 @@ function savePushTagsPref(pref: PushTagsPref) {
   }
 }
 
+function extractCommitTags(refs?: string): string[] {
+  if (!refs) return [];
+  const result: string[] = [];
+  for (const part of refs.split(",")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith("tag: ")) {
+      const name = trimmed.slice(5).trim();
+      if (name) result.push(name);
+    }
+  }
+  return result;
+}
+
 export function GitPushModal() {
   const open = useUiStore((s) => s.gitPushModalOpen);
   const setOpen = useUiStore((s) => s.setGitPushModalOpen);
@@ -64,6 +77,28 @@ export function GitPushModal() {
   const [pushing, setPushing] = useState(false);
   const [splitMenuOpen, setSplitMenuOpen] = useState(false);
   const splitMenuRef = useRef<HTMLDivElement>(null);
+
+  const [remoteTagsStatus, setRemoteTagsStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [remoteTagsSet, setRemoteTagsSet] = useState<Set<string>>(() => new Set());
+  const remoteTagsSeqRef = useRef(0);
+
+  const loadRemoteTags = useCallback(
+    async (remoteName: string) => {
+      if (!rootPath || !remoteName) return;
+      const seq = ++remoteTagsSeqRef.current;
+      setRemoteTagsStatus("loading");
+      try {
+        const list = await backend.gitRemoteTags(rootPath, remoteName);
+        if (seq !== remoteTagsSeqRef.current) return;
+        setRemoteTagsSet(new Set(list));
+        setRemoteTagsStatus("ready");
+      } catch {
+        if (seq !== remoteTagsSeqRef.current) return;
+        setRemoteTagsStatus("error");
+      }
+    },
+    [rootPath],
+  );
 
   const loadCommitFiles = useCallback(
     async (commit: CommitEntry | null) => {
@@ -88,6 +123,9 @@ export function GitPushModal() {
     if (!rootPath) return;
     setLoading(true);
     setLoadError(null);
+    remoteTagsSeqRef.current += 1;
+    setRemoteTagsStatus("idle");
+    setRemoteTagsSet(new Set());
     try {
       const data = await backend.gitPushPreview(rootPath);
       setPreview(data);
@@ -116,6 +154,15 @@ export function GitPushModal() {
   }, [open, rootPath, refreshPreview]);
 
   useEffect(() => {
+    if (!open || !rootPath || !preview?.hasRemote || !tagPref.enabled) return;
+    const hasLocalCandidates = preview.allTags.length > 0 || preview.currentBranchTags.length > 0;
+    if (!hasLocalCandidates) return;
+    if (remoteTagsStatus === "idle") {
+      void loadRemoteTags(preview.remote);
+    }
+  }, [open, rootPath, preview, tagPref.enabled, remoteTagsStatus, loadRemoteTags]);
+
+  useEffect(() => {
     if (!splitMenuOpen) return;
     const onDown = (e: MouseEvent) => {
       if (splitMenuRef.current && !splitMenuRef.current.contains(e.target as Node)) {
@@ -133,16 +180,27 @@ export function GitPushModal() {
     savePushTagsPref(next);
   };
 
-  const previewTags = preview
+  const localCandidateTags = preview
     ? tagPref.scope === "all"
       ? preview.allTags
       : preview.currentBranchTags
     : [];
 
+  const unpushedTags =
+    remoteTagsStatus === "ready"
+      ? localCandidateTags.filter((t) => !remoteTagsSet.has(t))
+      : [];
+
+  const hasPushableTags =
+    tagPref.enabled &&
+    (remoteTagsStatus === "ready"
+      ? unpushedTags.length > 0
+      : remoteTagsStatus === "error" && localCandidateTags.length > 0);
+
   const outgoingCount = preview?.commits.length ?? 0;
   const hasAnythingToPush =
     Boolean(preview?.hasRemote) &&
-    (outgoingCount > 0 || !preview?.hasUpstream || (tagPref.enabled && previewTags.length > 0));
+    (outgoingCount > 0 || !preview?.hasUpstream || hasPushableTags);
 
   const handlePush = async (force: boolean) => {
     if (!preview?.hasRemote || pushing) return;
@@ -240,14 +298,17 @@ export function GitPushModal() {
                 <div className="h-full flex flex-col items-center justify-center px-4 text-center text-[#787878]">
                   <p className="text-[12px]">No outgoing commits to push</p>
                   <p className="text-[11px] mt-1">
-                    {tagPref.enabled && previewTags.length > 0
-                      ? `Will push ${previewTags.length} tag(s) to ${preview.remote || "remote"}.`
-                      : "Branch is up to date with remote. Check \"Push tags\" below if you want to push tags."}
+                    {tagPref.enabled && remoteTagsStatus === "loading"
+                      ? `Checking remote tags on ${preview.remote || "remote"}...`
+                      : tagPref.enabled && unpushedTags.length > 0
+                        ? `Will push ${unpushedTags.length} new tag(s) to ${preview.remote || "remote"}.`
+                        : "Branch is up to date with remote. Check \"Push tags\" below if you want to push new tags."}
                   </p>
                 </div>
               ) : (
                 preview?.commits.map((c) => {
                   const active = selectedCommit?.hash === c.hash;
+                  const commitTags = extractCommitTags(c.refs);
                   return (
                     <div
                       key={c.hash}
@@ -263,6 +324,20 @@ export function GitPushModal() {
                         {c.shortHash}
                       </span>
                       <span className="truncate flex-1">{c.message}</span>
+                      {commitTags.length > 0 && (
+                        <span className="flex items-center gap-1 shrink-0">
+                          {commitTags.map((tagName) => (
+                            <span
+                              key={tagName}
+                              className="inline-flex items-center gap-0.5 px-1 py-[0.5px] rounded-[2px] bg-[#FEF3C7] text-[#92400E] border border-[#E7C675] font-mono text-[10px]"
+                              title={`Tag: ${tagName}`}
+                            >
+                              <Tag size={9} />
+                              {tagName}
+                            </span>
+                          ))}
+                        </span>
+                      )}
                       <span className="text-[11px] text-[#787878] shrink-0 max-w-[90px] truncate">
                         {c.author}
                       </span>
@@ -272,23 +347,37 @@ export function GitPushModal() {
               )}
             </div>
 
-            {/* 待推送 Tags 预览区（仅在勾选 Push tags 时展示） */}
+            {/* 待推送 Tags 预览区（仅在勾选 Push tags 时展示未推送到远端的新 Tag） */}
             {tagPref.enabled && preview && (
               <div className="border-t border-[#E0E0E0] bg-[#FAFAFA] px-2.5 py-2 shrink-0 max-h-[108px] overflow-y-auto">
                 <div className="flex items-center gap-1.5 text-[11px] text-[#595959] mb-1.5">
                   <Tag size={11} className="text-[#92400E]" />
                   <span>
-                    Tags to push ({tagPref.scope === "all" ? "All" : "Current Branch"} ·{" "}
-                    {previewTags.length}):
+                    Tags to push ({tagPref.scope === "all" ? "All" : "Current Branch"}
+                    {remoteTagsStatus === "ready" ? ` · ${unpushedTags.length}` : ""}):
                   </span>
                 </div>
-                {previewTags.length === 0 ? (
+                {localCandidateTags.length === 0 ? (
                   <div className="text-[11px] text-[#787878]">
                     No local tags {tagPref.scope === "current" ? "on current branch" : "found"}
                   </div>
+                ) : !preview.hasRemote ? (
+                  <div className="text-[11px] text-[#787878]">No remote configured</div>
+                ) : remoteTagsStatus === "loading" || remoteTagsStatus === "idle" ? (
+                  <div className="text-[11px] text-[#787878]">
+                    Checking remote tags on {preview.remote}...
+                  </div>
+                ) : remoteTagsStatus === "error" ? (
+                  <div className="text-[11px] text-[#787878]">
+                    Could not reach {preview.remote} to check tags — Git will skip existing tags on push
+                  </div>
+                ) : unpushedTags.length === 0 ? (
+                  <div className="text-[11px] text-[#787878]">
+                    All tags are already on {preview.remote}
+                  </div>
                 ) : (
                   <div className="flex flex-wrap gap-1">
-                    {previewTags.map((t) => (
+                    {unpushedTags.map((t) => (
                       <span
                         key={t}
                         className="px-1.5 py-[0.5px] rounded-[2px] bg-[#FEF3C7] text-[#92400E] border border-[#E7C675] font-mono text-[10.5px]"

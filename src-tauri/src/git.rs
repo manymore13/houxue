@@ -1593,6 +1593,58 @@ pub async fn git_push_preview(root: String) -> Result<GitPushPreview, String> {
     })
 }
 
+fn parse_ls_remote_tags(stdout: &str) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Some(ref_part) = trimmed.split('\t').nth(1).or_else(|| trimmed.split_whitespace().nth(1)) else {
+            continue;
+        };
+        let Some(tag_name) = ref_part.strip_prefix("refs/tags/") else {
+            continue;
+        };
+        if tag_name.is_empty() || tag_name.ends_with("^{}") {
+            continue;
+        }
+        if seen.insert(tag_name.to_string()) {
+            tags.push(tag_name.to_string());
+        }
+    }
+    tags
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_remote_tags(root: String, remote: Option<String>) -> Result<Vec<String>, String> {
+    let remote_name = match remote.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(r) => r.to_string(),
+        None => {
+            let (_, resolved_remote, _, _, has_remote) = resolve_push_target(&root).await;
+            if !has_remote {
+                return Ok(vec![]);
+            }
+            resolved_remote
+        }
+    };
+
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(8),
+        run_git_net(
+            &root,
+            Some(remote_name.as_str()),
+            &["ls-remote", "--tags", "--refs", remote_name.as_str()],
+        ),
+    )
+    .await
+    .map_err(|_| "查询远端 Tag 超时".to_string())??;
+
+    Ok(parse_ls_remote_tags(&String::from_utf8_lossy(&res)))
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_push(root: String, push_tags: String, force: bool) -> Result<String, String> {
@@ -2236,5 +2288,16 @@ mod tests {
         assert!(!env.iter().any(|(key, _)| key == "-c"));
         assert!(env.iter().all(|(key, _)| key.starts_with("GIT_CONFIG_")));
         assert!(config_env_pairs(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn parse_ls_remote_tags_extracts_unique_tag_names() {
+        let sample = "\
+1111111111111111111111111111111111111111\trefs/tags/v0.1.0\n\
+2222222222222222222222222222222222222222\trefs/tags/v0.2.0\n\
+3333333333333333333333333333333333333333\trefs/tags/v0.2.0^{}\n\
+4444444444444444444444444444444444444444\trefs/heads/main\n\
+5555555555555555555555555555555555555555\trefs/tags/v0.2.0\n";
+        assert_eq!(parse_ls_remote_tags(sample), vec!["v0.1.0", "v0.2.0"]);
     }
 }

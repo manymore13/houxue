@@ -88,6 +88,14 @@ export const tauriBackend: BackendAdapter = {
     return invoke<string>("rename_entry", { oldPath, newName });
   },
 
+  async moveEntry(srcPath, destDir) {
+    return invoke<string>("move_entry", { srcPath, destDir });
+  },
+
+  async copyEntry(srcPath, destDir) {
+    return invoke<string>("copy_entry", { srcPath, destDir });
+  },
+
   async trashEntry(path) {
     await invoke("trash_entry", { path });
   },
@@ -321,6 +329,10 @@ export const tauriBackend: BackendAdapter = {
 
   async gitPushPreview(root) {
     return invoke<GitPushPreview>("git_push_preview", { root });
+  },
+
+  async gitRemoteTags(root, remote) {
+    return invoke<string[]>("git_remote_tags", { root, remote: remote ?? null });
   },
 
   async gitPush(root, pushTags, force) {

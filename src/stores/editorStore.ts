@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type { OutlineHeading, TabItem } from "../types/models";
 import { backend } from "../services/backend";
-import { basename, normalizePath, pathKey, relativeTo } from "../utils/pathUtils";
+import { basename, isPathInside, joinPath, normalizePath, pathKey, relativeTo } from "../utils/pathUtils";
 import { useLocalHistoryStore } from "./localHistoryStore";
 import { useUiStore } from "./uiStore";
 
@@ -509,16 +509,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   renameTabPath: (oldPath, newPath) => {
     const normOld = pathKey(oldPath);
     const normNew = normalizePath(newPath);
+    const remapPath = (p: string): string | null => {
+      if (pathKey(p) === normOld) return normNew;
+      if (isPathInside(oldPath, p)) {
+        const rel = relativeTo(oldPath, p);
+        if (rel) return normalizePath(joinPath(normNew, rel));
+      }
+      return null;
+    };
     set((s) => ({
-      tabs: s.tabs.map((t) =>
-        pathKey(t.path) === normOld
-          ? { ...t, path: normNew, name: getBaseName(normNew) }
-          : t,
-      ),
-      activeTabPath:
-        s.activeTabPath && pathKey(s.activeTabPath) === normOld
-          ? normNew
-          : s.activeTabPath,
+      tabs: s.tabs.map((t) => {
+        const mapped = remapPath(t.path);
+        return mapped ? { ...t, path: mapped, name: getBaseName(mapped) } : t;
+      }),
+      activeTabPath: s.activeTabPath ? (remapPath(s.activeTabPath) ?? s.activeTabPath) : null,
+      lruOrder: s.lruOrder.map((p) => remapPath(p) ?? p),
+      recentFiles: s.recentFiles.map((p) => remapPath(p) ?? p),
     }));
   },
 

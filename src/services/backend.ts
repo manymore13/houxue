@@ -43,6 +43,8 @@ export interface BackendAdapter {
   savePastedImage: (docPath: string, base64Png: string) => Promise<string>;
   createEntry: (parentDir: string, name: string, isDir: boolean) => Promise<string>;
   renameEntry: (oldPath: string, newName: string) => Promise<string>;
+  moveEntry: (srcPath: string, destDir: string) => Promise<string>;
+  copyEntry: (srcPath: string, destDir: string) => Promise<string>;
   trashEntry: (path: string) => Promise<void>;
   pathKind: (path: string) => Promise<"file" | "dir" | "missing">;
   revealInExplorer: (path: string) => Promise<void>;
@@ -153,6 +155,7 @@ export interface BackendAdapter {
   ) => Promise<void>;
   gitPushTag: (root: string, name: string, remote?: string) => Promise<string>;
   gitPushPreview: (root: string) => Promise<GitPushPreview>;
+  gitRemoteTags: (root: string, remote?: string) => Promise<string[]>;
   gitPush: (root: string, pushTags: GitPushTagMode, force: boolean) => Promise<string>;
   gitClone: (url: string, targetDir: string, branch?: string) => Promise<string>;
 

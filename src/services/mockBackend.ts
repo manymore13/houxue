@@ -535,6 +535,156 @@ export const mockBackend: BackendAdapter = {
     return next;
   },
 
+  async moveEntry(srcPath, destDir) {
+    const normSrc = srcPath.replace(/\//g, "\\").replace(/\\+$/, "");
+    const normDest = destDir.replace(/\//g, "\\").replace(/\\+$/, "");
+    const name = normSrc.split("\\").pop() || "";
+    const parent = normSrc.replace(/\\[^\\]+$/, "");
+    if (parent.toLowerCase() === normDest.toLowerCase()) {
+      return normSrc;
+    }
+
+    const srcKey = normSrc.toLowerCase();
+    const isDir = Array.from(dirs).some((d) => d.toLowerCase() === srcKey);
+    const isFile =
+      Array.from(files.keys()).some((k) => k.toLowerCase() === srcKey) ||
+      Array.from(binaryImages.keys()).some((k) => k.toLowerCase() === srcKey);
+    if (!isDir && !isFile) {
+      throw new Error(`源文件或目录不存在: ${srcPath}`);
+    }
+    if (
+      isDir &&
+      (normDest.toLowerCase() === srcKey || normDest.toLowerCase().startsWith(srcKey + "\\"))
+    ) {
+      throw new Error("不能将目录移动到其自身或子目录内");
+    }
+
+    const target = `${normDest}\\${name}`;
+    const targetKey = target.toLowerCase();
+    const exists =
+      Array.from(dirs).some((d) => d.toLowerCase() === targetKey) ||
+      Array.from(files.keys()).some((k) => k.toLowerCase() === targetKey) ||
+      Array.from(binaryImages.keys()).some((k) => k.toLowerCase() === targetKey);
+    if (exists) {
+      throw new Error(`目标目录已存在同名项: ${name}`);
+    }
+
+    if (isDir) {
+      const prefix = `${srcKey}\\`;
+      const movingDirs = Array.from(dirs).filter(
+        (d) => d.toLowerCase() === srcKey || d.toLowerCase().startsWith(prefix),
+      );
+      for (const d of movingDirs) {
+        dirs.delete(d);
+        dirs.add(`${target}${d.slice(normSrc.length)}`);
+      }
+      for (const [k, v] of Array.from(files.entries())) {
+        if (k.toLowerCase().startsWith(prefix)) {
+          files.delete(k);
+          files.set(`${target}${k.slice(normSrc.length)}`, v);
+        }
+      }
+      for (const [k, v] of Array.from(binaryImages.entries())) {
+        if (k.toLowerCase().startsWith(prefix)) {
+          binaryImages.delete(k);
+          binaryImages.set(`${target}${k.slice(normSrc.length)}`, v);
+        }
+      }
+    } else {
+      for (const [k, v] of Array.from(files.entries())) {
+        if (k.toLowerCase() === srcKey) {
+          files.delete(k);
+          files.set(target, v);
+          break;
+        }
+      }
+      for (const [k, v] of Array.from(binaryImages.entries())) {
+        if (k.toLowerCase() === srcKey) {
+          binaryImages.delete(k);
+          binaryImages.set(target, v);
+          break;
+        }
+      }
+    }
+    return target;
+  },
+
+  async copyEntry(srcPath, destDir) {
+    const normSrc = srcPath.replace(/\//g, "\\").replace(/\\+$/, "");
+    const normDest = destDir.replace(/\//g, "\\").replace(/\\+$/, "");
+    const name = normSrc.split("\\").pop() || "";
+    const srcKey = normSrc.toLowerCase();
+    const isDir = Array.from(dirs).some((d) => d.toLowerCase() === srcKey);
+    const isFile =
+      Array.from(files.keys()).some((k) => k.toLowerCase() === srcKey) ||
+      Array.from(binaryImages.keys()).some((k) => k.toLowerCase() === srcKey);
+    if (!isDir && !isFile) {
+      throw new Error(`源文件或目录不存在: ${srcPath}`);
+    }
+    if (
+      isDir &&
+      (normDest.toLowerCase() === srcKey || normDest.toLowerCase().startsWith(srcKey + "\\"))
+    ) {
+      throw new Error("不能将目录复制到其自身或子目录内");
+    }
+
+    const existsPath = (candidate: string) => {
+      const key = candidate.toLowerCase();
+      return (
+        Array.from(dirs).some((d) => d.toLowerCase() === key) ||
+        Array.from(files.keys()).some((k) => k.toLowerCase() === key) ||
+        Array.from(binaryImages.keys()).some((k) => k.toLowerCase() === key)
+      );
+    };
+
+    let target = `${normDest}\\${name}`;
+    if (existsPath(target)) {
+      const dot = isDir ? -1 : name.lastIndexOf(".");
+      const stem = dot > 0 && dot < name.length - 1 ? name.slice(0, dot) : name;
+      const ext = dot > 0 && dot < name.length - 1 ? name.slice(dot) : "";
+      target = `${normDest}\\${stem} copy${ext}`;
+      let idx = 2;
+      while (existsPath(target)) {
+        target = `${normDest}\\${stem} copy ${idx}${ext}`;
+        idx += 1;
+      }
+    }
+
+    if (isDir) {
+      const prefix = `${srcKey}\\`;
+      dirs.add(target);
+      for (const d of Array.from(dirs)) {
+        if (d.toLowerCase().startsWith(prefix)) {
+          dirs.add(`${target}${d.slice(normSrc.length)}`);
+        }
+      }
+      for (const [k, v] of Array.from(files.entries())) {
+        if (k.toLowerCase().startsWith(prefix)) {
+          files.set(`${target}${k.slice(normSrc.length)}`, v);
+        }
+      }
+      for (const [k, v] of Array.from(binaryImages.entries())) {
+        if (k.toLowerCase().startsWith(prefix)) {
+          binaryImages.set(`${target}${k.slice(normSrc.length)}`, v);
+        }
+      }
+    } else {
+      for (const [k, v] of Array.from(files.entries())) {
+        if (k.toLowerCase() === srcKey) {
+          files.set(target, v);
+          break;
+        }
+      }
+      for (const [k, v] of Array.from(binaryImages.entries())) {
+        if (k.toLowerCase() === srcKey) {
+          binaryImages.set(target, v);
+          break;
+        }
+      }
+    }
+    return target;
+  },
+
   async trashEntry(targetPath) {
     const norm = targetPath.replace(/\//g, "\\");
     files.delete(norm);
@@ -1052,6 +1202,11 @@ export const mockBackend: BackendAdapter = {
       allTags: [...tags],
       currentBranchTags: [...tags],
     };
+  },
+
+  async gitRemoteTags() {
+    // Browser preview: assume existing tags except the newest one are already on remote
+    return tags.slice(1);
   },
 
   async gitPush(_root, pushTags, force) {
