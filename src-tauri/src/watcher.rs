@@ -4,18 +4,19 @@ use notify_debouncer_mini::{new_debouncer, DebouncedEventKind, Debouncer};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
+#[derive(Clone)]
 pub struct WatcherState {
-    debouncer: Mutex<Option<Debouncer<notify::RecommendedWatcher>>>,
+    debouncer: Arc<Mutex<Option<Debouncer<notify::RecommendedWatcher>>>>,
 }
 
 impl Default for WatcherState {
     fn default() -> Self {
         Self {
-            debouncer: Mutex::new(None),
+            debouncer: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -155,36 +156,47 @@ pub(crate) fn classify_git_internal_path(path: &Path) -> Option<bool> {
 }
 
 #[tauri::command]
-pub fn watch_workspace(
+pub async fn watch_workspace(
     root: String,
     app: AppHandle,
     state: tauri::State<'_, WatcherState>,
     guard: tauri::State<'_, SelfWriteGuard>,
 ) -> Result<(), String> {
-    let app_handle = app.clone();
-    state.watch_with_callback(
-        &root,
-        guard.inner().clone(),
-        move |changed_paths, git_dirty, rescan| {
-            if !changed_paths.is_empty() || rescan {
-                let _ = app_handle.emit(
-                    "fs:changed",
-                    FsChangedPayload {
-                        paths: changed_paths,
-                        rescan,
-                    },
-                );
-            }
-            if git_dirty {
-                let _ = app_handle.emit("git:dirty", ());
-            }
-        },
-    )
+    let state_clone = state.inner().clone();
+    let guard_clone = guard.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let app_handle = app.clone();
+        state_clone.watch_with_callback(
+            &root,
+            guard_clone,
+            move |changed_paths, git_dirty, rescan| {
+                if !changed_paths.is_empty() || rescan {
+                    let _ = app_handle.emit(
+                        "fs:changed",
+                        FsChangedPayload {
+                            paths: changed_paths,
+                            rescan,
+                        },
+                    );
+                }
+                if git_dirty {
+                    let _ = app_handle.emit("git:dirty", ());
+                }
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("文件监听任务异常: {e}"))?
 }
 
 #[tauri::command]
-pub fn unwatch_workspace(state: tauri::State<'_, WatcherState>) {
-    state.stop();
+pub async fn unwatch_workspace(state: tauri::State<'_, WatcherState>) -> Result<(), String> {
+    let state_clone = state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        state_clone.stop();
+    })
+    .await
+    .map_err(|e| format!("停止文件监听任务异常: {e}"))
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -101,6 +101,16 @@ export function LogBranchTree({ width }: { width: number }) {
   const [remoteOpen, setRemoteOpen] = useState(true);
   const [tagsOpen, setTagsOpen] = useState(true);
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
+  const clickTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (clickTimerRef.current !== null) {
+        window.clearTimeout(clickTimerRef.current);
+        clickTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const normQuery = query.trim().toLowerCase();
 
@@ -130,6 +140,16 @@ export function LogBranchTree({ width }: { width: number }) {
     // Clicking an already selected ref toggles back to All branches
     const next = logBranch === refName ? null : refName;
     void setLogBranch(rootPath, next);
+  };
+
+  const scheduleSelectRef = (refName: string) => {
+    if (clickTimerRef.current !== null) {
+      window.clearTimeout(clickTimerRef.current);
+    }
+    clickTimerRef.current = window.setTimeout(() => {
+      clickTimerRef.current = null;
+      handleSelectRef(refName);
+    }, 220);
   };
 
   const renderBranchNodes = (nodes: BranchTreeNode[], scope: "local" | "remote", depth: number) => {
@@ -163,11 +183,21 @@ export function LogBranchTree({ width }: { width: number }) {
       return (
         <div
           key={`${scope}:${b.name}`}
-          onClick={() => handleSelectRef(b.name)}
+          onClick={() => scheduleSelectRef(b.name)}
           onDoubleClick={() => {
-            if (rootPath && !b.current) {
-              void checkoutBranch(rootPath, b.name);
+            if (clickTimerRef.current !== null) {
+              window.clearTimeout(clickTimerRef.current);
+              clickTimerRef.current = null;
             }
+            if (
+              !rootPath ||
+              b.current ||
+              operationState !== "none" ||
+              useGitStore.getState().busyAction
+            ) {
+              return;
+            }
+            void checkoutBranch(rootPath, b.name);
           }}
           onContextMenu={(e) => {
             e.preventDefault();
