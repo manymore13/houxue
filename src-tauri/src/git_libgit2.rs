@@ -3152,7 +3152,7 @@ mod tests {
         assert_eq!(cp.status, "ok");
         assert!(work.dir.join("b.txt").exists());
 
-        let cp_head = log(&root, 0, 5, None, None).unwrap()[0].hash.clone();
+        let cp_head = log(&root, 0, 5, None, Some("HEAD")).unwrap()[0].hash.clone();
         let rv = revert_commit(&root, &cp_head).unwrap();
         assert_eq!(rv.status, "ok");
         assert!(!work.dir.join("b.txt").exists());
