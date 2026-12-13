@@ -1401,7 +1401,7 @@ pub async fn git_remote_op(root: String, op: String) -> Result<String, String> {
     let remote = remote.as_deref();
     let out = match op.as_str() {
         "fetch" => run_git_net(&root, remote, &["fetch", "--all", "--prune"]).await?,
-        "pull" => run_git_net(&root, remote, &["pull"]).await?,
+        "pull" => run_git_net(&root, remote, &["pull", "--prune"]).await?,
         "push" => run_git_net(&root, remote, &["push"]).await?,
         _ => return Err(format!("不支持的远程操作: {op}")),
     };

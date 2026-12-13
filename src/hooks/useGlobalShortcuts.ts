@@ -113,6 +113,26 @@ export function useGlobalShortcuts() {
         return;
       }
 
+      if (hit("fetch")) {
+        const root = useWorkspaceStore.getState().rootPath;
+        const { isRepo, busyAction, remoteOp } = useGitStore.getState();
+        if (root && isRepo && !busyAction) {
+          e.preventDefault();
+          void remoteOp(root, "fetch");
+          return;
+        }
+      }
+
+      if (hit("pull")) {
+        const root = useWorkspaceStore.getState().rootPath;
+        const { isRepo, busyAction, remoteOp } = useGitStore.getState();
+        if (root && isRepo && !busyAction) {
+          e.preventDefault();
+          void remoteOp(root, "pull");
+          return;
+        }
+      }
+
       if (hit("push")) {
         if (useWorkspaceStore.getState().rootPath && useGitStore.getState().isRepo) {
           e.preventDefault();

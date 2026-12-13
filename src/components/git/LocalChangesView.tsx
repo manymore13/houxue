@@ -24,9 +24,11 @@ import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
+import { getActiveShortcut } from "../../utils/keymap";
 import { joinPath } from "../../utils/pathUtils";
 import { usePlatform } from "../../hooks/usePlatform";
 import {
+  IdeaGitFetchIcon,
   IdeaRefreshIcon,
   IdeaGitCommitIcon,
   IdeaRollbackIcon,
@@ -90,8 +92,11 @@ export function LocalChangesView() {
   const mergeAction = useGitStore((s) => s.mergeAction);
   const rebaseAction = useGitStore((s) => s.rebaseAction);
   const resolveConflict = useGitStore((s) => s.resolveConflict);
+  const remoteOp = useGitStore((s) => s.remoteOp);
 
   const commitFocusTrigger = useUiStore((s) => s.commitFocusTrigger);
+  const keybindings = useUiStore((s) => s.keybindings);
+  const fetchShortcut = getActiveShortcut("fetch", keybindings);
 
   const [conflictsOpen, setConflictsOpen] = useState(true);
   const [stagedOpen, setStagedOpen] = useState(true);
@@ -1075,6 +1080,7 @@ export function LocalChangesView() {
         <div className="w-[14px] h-[1px] bg-[#D1D1D1] my-0.5" />
         <button
           type="button"
+          disabled={!rootPath || unstaged.length === 0 || busyAction !== null}
           onClick={() => {
             if (rootPath && unstaged.length > 0) {
               void stageFiles(
@@ -1083,13 +1089,14 @@ export function LocalChangesView() {
               );
             }
           }}
-          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000] flex items-center justify-center"
+          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000] disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[#595959] flex items-center justify-center"
           title="Stage All"
         >
           <Plus size={13} strokeWidth={1.7} />
         </button>
         <button
           type="button"
+          disabled={!rootPath || staged.length === 0 || busyAction !== null}
           onClick={() => {
             if (rootPath && staged.length > 0) {
               void unstageFiles(
@@ -1098,10 +1105,23 @@ export function LocalChangesView() {
               );
             }
           }}
-          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000] flex items-center justify-center"
+          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000] disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[#595959] flex items-center justify-center"
           title="Unstage All"
         >
           <Minus size={13} strokeWidth={1.7} />
+        </button>
+        <div className="w-[14px] h-[1px] bg-[#D1D1D1] my-0.5" />
+        <button
+          type="button"
+          disabled={!rootPath || busyAction !== null}
+          onClick={() => rootPath && void remoteOp(rootPath, "fetch")}
+          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
+          title={fetchShortcut ? `Fetch All & Prune (${fetchShortcut})` : "Fetch All & Prune"}
+        >
+          <IdeaGitFetchIcon
+            size={14}
+            className={busyAction === "Running Git Fetch..." ? "animate-pulse" : ""}
+          />
         </button>
       </div>
 

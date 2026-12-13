@@ -2,9 +2,10 @@ import { Minus, Plus, ChevronDown } from "lucide-react";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { getActiveShortcut } from "../../utils/keymap";
 import { LocalChangesView } from "./LocalChangesView";
 import { LogView } from "./LogView";
-import { IdeaRefreshIcon, IdeaToolGitIcon } from "../icons/IdeaIcons";
+import { IdeaGitFetchIcon, IdeaRefreshIcon, IdeaToolGitIcon } from "../icons/IdeaIcons";
 
 export function GitPanel() {
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -18,7 +19,11 @@ export function GitPanel() {
   const refreshBranches = useGitStore((s) => s.refreshBranches);
   const refreshTags = useGitStore((s) => s.refreshTags);
   const loadLog = useGitStore((s) => s.loadLog);
+  const remoteOp = useGitStore((s) => s.remoteOp);
+  const busyAction = useGitStore((s) => s.busyAction);
   const setBottomOpen = useUiStore((s) => s.setBottomOpen);
+  const keybindings = useUiStore((s) => s.keybindings);
+  const fetchShortcut = getActiveShortcut("fetch", keybindings);
 
   const logTabLabel = logBranch
     ? `Log: ${logBranch === "HEAD" ? currentBranch || "HEAD" : logBranch}`
@@ -92,6 +97,20 @@ export function GitPanel() {
         </div>
 
         <div className="flex items-center gap-0.5 text-[#6E6E6E]">
+          {isRepo && (
+            <button
+              type="button"
+              disabled={!rootPath || busyAction !== null}
+              onClick={() => rootPath && void remoteOp(rootPath, "fetch")}
+              className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
+              title={fetchShortcut ? `Fetch All & Prune (${fetchShortcut})` : "Fetch All & Prune"}
+            >
+              <IdeaGitFetchIcon
+                size={13}
+                className={busyAction === "Running Git Fetch..." ? "animate-pulse" : ""}
+              />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

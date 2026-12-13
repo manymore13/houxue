@@ -233,6 +233,17 @@ export function IdeaGitUpdateIcon({ size = 16, ...props }: IconProps) {
   );
 }
 
+/** Classic Git Fetch (blue vertical download arrow onto tray #389FD6) */
+export function IdeaGitFetchIcon({ size = 16, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" {...props}>
+      <path d="M8 2.4V10.4" stroke="#389FD6" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M4.8 7.5L8 10.7L11.2 7.5" stroke="#389FD6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3 13.2H13" stroke="#389FD6" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /** Classic Git Commit (green checkmark #59A869) */
 export function IdeaGitCommitIcon({ size = 16, ...props }: IconProps) {
   return (
