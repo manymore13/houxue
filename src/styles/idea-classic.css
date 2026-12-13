@@ -68,30 +68,6 @@
   color: #000000;
 }
 
-/* 右侧 22px 竖排 Tool Window 标签（文字自上而下，与 IntelliJ IDEA Classic 一致） */
-.tool-rail-tab-right {
-  writing-mode: vertical-rl;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  width: calc(22px * var(--ui-row-scale, 1));
-  padding: 9px 0;
-  font-size: calc(11px * var(--ui-font-scale, 1));
-  line-height: 1;
-  color: #1D1D1D;
-  cursor: pointer;
-  border-radius: 0;
-  transition: background-color 80ms ease;
-}
-.tool-rail-tab-right:hover {
-  background-color: #E2E2E2;
-}
-.tool-rail-tab-right.active {
-  background-color: #CFCFCF;
-  color: #000000;
-}
-
 /* IntelliJ Classic 焦点感知树形选中态：聚焦时 #2675BF 白字，失焦时跟随主题变量 */
 .idea-tree-row.selected {
   background-color: var(--bg-selected-unfocused);
@@ -735,16 +711,13 @@ html[data-theme="darcula"] .idea-btn-primary:hover {
 html[data-theme="darcula"] .idea-btn-primary:active {
   background: #2D4A6B;
 }
-html[data-theme="darcula"] .tool-rail-tab,
-html[data-theme="darcula"] .tool-rail-tab-right {
+html[data-theme="darcula"] .tool-rail-tab {
   color: #BBBBBB;
 }
-html[data-theme="darcula"] .tool-rail-tab:hover,
-html[data-theme="darcula"] .tool-rail-tab-right:hover {
+html[data-theme="darcula"] .tool-rail-tab:hover {
   background-color: #4C5052;
 }
-html[data-theme="darcula"] .tool-rail-tab.active,
-html[data-theme="darcula"] .tool-rail-tab-right.active {
+html[data-theme="darcula"] .tool-rail-tab.active {
   background-color: #2D2F30;
   color: #FFFFFF;
 }
