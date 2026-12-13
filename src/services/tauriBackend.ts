@@ -16,6 +16,7 @@ import type {
   GitIdentity,
   GitOpOutcome,
   GitPushPreview,
+  GitStashEntry,
   GitStatusPayload,
   LargeFileInfo,
   LargeFileLinesPayload,
@@ -302,6 +303,46 @@ export const tauriBackend: BackendAdapter = {
 
   async gitResolveConflict(root, path, strategy) {
     await invoke("git_resolve_conflict", { root, path, strategy });
+  },
+
+  async gitReset(root, target, mode) {
+    await invoke("git_reset", { root, target, mode });
+  },
+
+  async gitCherryPick(root, hash) {
+    return invoke<GitOpOutcome>("git_cherry_pick", { root, hash });
+  },
+
+  async gitCherryPickAction(root, action) {
+    return invoke<GitOpOutcome>("git_cherry_pick_action", { root, action });
+  },
+
+  async gitRevert(root, hash) {
+    return invoke<GitOpOutcome>("git_revert", { root, hash });
+  },
+
+  async gitRevertAction(root, action) {
+    return invoke<GitOpOutcome>("git_revert_action", { root, action });
+  },
+
+  async gitStashList(root) {
+    return invoke<GitStashEntry[]>("git_stash_list", { root });
+  },
+
+  async gitStashPush(root, message, includeUntracked = true) {
+    return invoke<string>("git_stash_push", {
+      root,
+      message: message ?? null,
+      includeUntracked,
+    });
+  },
+
+  async gitStashApply(root, index, pop) {
+    return invoke<GitOpOutcome>("git_stash_apply", { root, index, pop });
+  },
+
+  async gitStashDrop(root, index) {
+    await invoke("git_stash_drop", { root, index });
   },
 
   async gitRemoteOp(root, op) {

@@ -42,16 +42,19 @@ function computeDiffStats(
 
 export function DiffViewer({
   diff,
+  loading,
   oldLabel = "HEAD",
   newLabel = "Current version",
 }: {
   diff: GitDiffPayload | null;
+  loading?: boolean;
   oldLabel?: string;
   newLabel?: string;
 }) {
   const diffMode = useGitStore((s) => s.diffMode);
   const setDiffMode = useGitStore((s) => s.setDiffMode);
-  const diffLoading = useGitStore((s) => s.diffLoading);
+  const storeDiffLoading = useGitStore((s) => s.diffLoading);
+  const effectiveLoading = loading ?? storeDiffLoading;
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
   const theme = useUiStore((s) => s.theme);
 
@@ -77,7 +80,7 @@ export function DiffViewer({
     mergeViewRef.current = null;
     host.innerHTML = "";
 
-    if (diffLoading || !diff || diff.isImage || diff.isLarge) return;
+    if (effectiveLoading || !diff || diff.isImage || diff.isLarge) return;
 
     const themeExtensions =
       theme === "darcula"
@@ -142,7 +145,7 @@ export function DiffViewer({
       mergeViewRef.current?.destroy();
       mergeViewRef.current = null;
     };
-  }, [diff, diffMode, diffLoading, collapseUnchanged, theme]);
+  }, [diff, diffMode, effectiveLoading, collapseUnchanged, theme]);
 
   const jumpChunk = (dir: "prev" | "next") => {
     const view = unifiedViewRef.current ?? mergeViewRef.current?.b;
@@ -151,7 +154,7 @@ export function DiffViewer({
     else goToPreviousChunk(view);
   };
 
-  if (diffLoading) {
+  if (effectiveLoading) {
     return (
       <div className="h-full flex items-center justify-center text-[12px] text-[#787878] bg-[#FFFFFF]">
         Loading diff...

@@ -7,13 +7,17 @@ import type {
   GitDiffPayload,
   GitFileEntry,
   GitMergeOptions,
+  GitOpOutcome,
   GitOperationState,
   GitPushTagMode,
+  GitResetMode,
+  GitStashEntry,
   GitSubTab,
 } from "../types/models";
 import { backend } from "../services/backend";
 import { useEditorStore } from "./editorStore";
 import { useUiStore } from "./uiStore";
+import { useWorkspaceStore } from "./workspaceStore";
 
 interface GitState {
   isRepo: boolean;
@@ -40,6 +44,11 @@ interface GitState {
   commitFiles: CommitFileEntry[];
   commitBranches: string[];
   selectedCommitFile: CommitFileEntry | null;
+  commitDiff: GitDiffPayload | null;
+  commitDiffLoading: boolean;
+
+  stashes: GitStashEntry[];
+  stashesLoading: boolean;
 
   busyAction: string | null;
 
@@ -87,6 +96,15 @@ interface GitState {
     path: string,
     strategy: "ours" | "theirs",
   ) => Promise<boolean>;
+  resetBranch: (root: string, target: string, mode: GitResetMode) => Promise<boolean>;
+  cherryPickCommit: (root: string, hash: string) => Promise<"ok" | "conflict" | "error">;
+  cherryPickAction: (root: string, action: "continue" | "abort") => Promise<"ok" | "conflict" | "error">;
+  revertCommit: (root: string, hash: string) => Promise<"ok" | "conflict" | "error">;
+  revertAction: (root: string, action: "continue" | "abort") => Promise<"ok" | "conflict" | "error">;
+  refreshStashes: (root: string | null) => Promise<void>;
+  stashPush: (root: string, message?: string, includeUntracked?: boolean) => Promise<boolean>;
+  stashApply: (root: string, index: number, pop: boolean) => Promise<"ok" | "conflict" | "error">;
+  stashDrop: (root: string, index: number) => Promise<boolean>;
   remoteOp: (root: string, op: "fetch" | "pull" | "push") => Promise<void>;
   createTag: (
     root: string,
@@ -133,6 +151,10 @@ export const useGitStore = create<GitState>((set, get) => ({
   commitFiles: [],
   commitBranches: [],
   selectedCommitFile: null,
+  commitDiff: null,
+  commitDiffLoading: false,
+  stashes: [],
+  stashesLoading: false,
   busyAction: null,
 
   setSubTab: (tab) => set({ subTab: tab }),
@@ -169,6 +191,10 @@ export const useGitStore = create<GitState>((set, get) => ({
       commitFiles: [],
       commitBranches: [],
       selectedCommitFile: null,
+      commitDiff: null,
+      commitDiffLoading: false,
+      stashes: [],
+      stashesLoading: false,
       busyAction: null,
     });
     if (!root) return;
@@ -387,7 +413,8 @@ export const useGitStore = create<GitState>((set, get) => ({
           commitFiles: [],
           commitBranches: [],
           selectedCommitFile: null,
-          selectedDiff: null,
+          commitDiff: null,
+          commitDiffLoading: false,
         });
         return;
       }
@@ -446,7 +473,14 @@ export const useGitStore = create<GitState>((set, get) => ({
   selectCommit: async (root, commit) => {
     const seq = workspaceSyncSeq;
     const mySelSeq = ++commitSelectSeq;
-    set({ selectedCommit: commit, commitFiles: [], commitBranches: [], selectedCommitFile: null });
+    set({
+      selectedCommit: commit,
+      commitFiles: [],
+      commitBranches: [],
+      selectedCommitFile: null,
+      commitDiff: null,
+      commitDiffLoading: false,
+    });
     try {
       const [files, commitBranches] = await Promise.all([
         backend.gitCommitFiles(root, commit.hash),
@@ -455,14 +489,14 @@ export const useGitStore = create<GitState>((set, get) => ({
       if (seq !== workspaceSyncSeq || mySelSeq !== commitSelectSeq) return;
       const first = files[0] ?? null;
       set({ commitFiles: files, commitBranches, selectedCommitFile: first });
-      if (first) {
-        await get().selectCommitFile(root, first);
-      } else {
-        set({ selectedDiff: null });
-      }
     } catch {
       if (seq !== workspaceSyncSeq || mySelSeq !== commitSelectSeq) return;
-      set({ commitFiles: [], commitBranches: [], selectedDiff: null });
+      set({
+        commitFiles: [],
+        commitBranches: [],
+        commitDiff: null,
+        commitDiffLoading: false,
+      });
     }
   },
 
@@ -470,14 +504,29 @@ export const useGitStore = create<GitState>((set, get) => ({
     const seq = workspaceSyncSeq;
     const commit = get().selectedCommit;
     if (!commit) return;
-    set({ selectedCommitFile: file, diffLoading: true });
+    const mySelSeq = commitSelectSeq;
+    set({ selectedCommitFile: file, commitDiffLoading: true });
     try {
       const diff = await backend.gitDiffContent(root, file.path, false, commit.hash);
-      if (seq !== workspaceSyncSeq) return;
-      set({ selectedDiff: diff, diffLoading: false });
+      if (
+        seq !== workspaceSyncSeq ||
+        mySelSeq !== commitSelectSeq ||
+        get().selectedCommit?.hash !== commit.hash ||
+        get().selectedCommitFile?.path !== file.path
+      ) {
+        return;
+      }
+      set({ commitDiff: diff, commitDiffLoading: false });
     } catch {
-      if (seq !== workspaceSyncSeq) return;
-      set({ selectedDiff: null, diffLoading: false });
+      if (
+        seq !== workspaceSyncSeq ||
+        mySelSeq !== commitSelectSeq ||
+        get().selectedCommit?.hash !== commit.hash ||
+        get().selectedCommitFile?.path !== file.path
+      ) {
+        return;
+      }
+      set({ commitDiff: null, commitDiffLoading: false });
     }
   },
 
@@ -676,6 +725,262 @@ export const useGitStore = create<GitState>((set, get) => ({
     } catch (err) {
       useUiStore.getState().pushToast("error", `Rebase ${action} failed: ${String(err)}`);
       return "error";
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  resetBranch: async (root, target, mode) => {
+    const clean = target.trim();
+    if (!clean) return false;
+    set({ busyAction: `Resetting branch (${mode})...` });
+    try {
+      await backend.gitReset(root, clean, mode);
+      await Promise.all([
+        get().refreshStatus(root),
+        get().refreshBranches(root),
+        get().refreshTags(root),
+      ]);
+      await get().loadLog(root, true);
+      void useEditorStore.getState().reloadAllFromDisk();
+      void useWorkspaceStore.getState().refreshExpandedDirs();
+      useUiStore
+        .getState()
+        .pushToast("success", `Reset branch to '${clean}' (${mode})`);
+      return true;
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Reset failed: ${String(err)}`);
+      return false;
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  cherryPickCommit: async (root, hash) => {
+    const clean = hash.trim();
+    if (!clean) return "error";
+    set({ busyAction: `Cherry-picking ${clean.slice(0, 7)}...` });
+    try {
+      const outcome = await backend.gitCherryPick(root, clean);
+      await Promise.all([
+        get().refreshStatus(root),
+        get().refreshBranches(root),
+      ]);
+      await get().loadLog(root, true);
+      void useEditorStore.getState().reloadAllFromDisk();
+      void useWorkspaceStore.getState().refreshExpandedDirs();
+      if (outcome.status === "conflict") {
+        set({ subTab: "changes" });
+        useUiStore.getState().setBottomOpen(true);
+        useUiStore
+          .getState()
+          .pushToast(
+            "warning",
+            `Cherry-Pick conflict (${outcome.conflicts.length} file${outcome.conflicts.length === 1 ? "" : "s"}). Resolve conflicts in Local Changes and click Continue.`,
+          );
+        return "conflict";
+      }
+      useUiStore
+        .getState()
+        .pushToast("success", `Cherry-picked commit ${clean.slice(0, 8)}`);
+      return "ok";
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Cherry-Pick failed: ${String(err)}`);
+      return "error";
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  cherryPickAction: async (root, action) => {
+    set({
+      busyAction: action === "abort" ? "Aborting cherry-pick..." : "Continuing cherry-pick...",
+    });
+    try {
+      const outcome: GitOpOutcome = await backend.gitCherryPickAction(root, action);
+      await Promise.all([
+        get().refreshStatus(root),
+        get().refreshBranches(root),
+      ]);
+      await get().loadLog(root, true);
+      void useEditorStore.getState().reloadAllFromDisk();
+      void useWorkspaceStore.getState().refreshExpandedDirs();
+      if (outcome.status === "conflict") {
+        useUiStore
+          .getState()
+          .pushToast(
+            "warning",
+            `Unresolved conflicts remain (${outcome.conflicts.length}). Resolve all conflicts before continuing.`,
+          );
+        return "conflict";
+      }
+      useUiStore
+        .getState()
+        .pushToast("success", action === "abort" ? "Cherry-Pick aborted" : "Cherry-Pick completed");
+      return "ok";
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Cherry-Pick ${action} failed: ${String(err)}`);
+      return "error";
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  revertCommit: async (root, hash) => {
+    const clean = hash.trim();
+    if (!clean) return "error";
+    set({ busyAction: `Reverting ${clean.slice(0, 7)}...` });
+    try {
+      const outcome = await backend.gitRevert(root, clean);
+      await Promise.all([
+        get().refreshStatus(root),
+        get().refreshBranches(root),
+      ]);
+      await get().loadLog(root, true);
+      void useEditorStore.getState().reloadAllFromDisk();
+      void useWorkspaceStore.getState().refreshExpandedDirs();
+      if (outcome.status === "conflict") {
+        set({ subTab: "changes" });
+        useUiStore.getState().setBottomOpen(true);
+        useUiStore
+          .getState()
+          .pushToast(
+            "warning",
+            `Revert conflict (${outcome.conflicts.length} file${outcome.conflicts.length === 1 ? "" : "s"}). Resolve conflicts in Local Changes and click Continue.`,
+          );
+        return "conflict";
+      }
+      useUiStore
+        .getState()
+        .pushToast("success", `Reverted commit ${clean.slice(0, 8)}`);
+      return "ok";
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Revert failed: ${String(err)}`);
+      return "error";
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  revertAction: async (root, action) => {
+    set({
+      busyAction: action === "abort" ? "Aborting revert..." : "Continuing revert...",
+    });
+    try {
+      const outcome: GitOpOutcome = await backend.gitRevertAction(root, action);
+      await Promise.all([
+        get().refreshStatus(root),
+        get().refreshBranches(root),
+      ]);
+      await get().loadLog(root, true);
+      void useEditorStore.getState().reloadAllFromDisk();
+      void useWorkspaceStore.getState().refreshExpandedDirs();
+      if (outcome.status === "conflict") {
+        useUiStore
+          .getState()
+          .pushToast(
+            "warning",
+            `Unresolved conflicts remain (${outcome.conflicts.length}). Resolve all conflicts before continuing.`,
+          );
+        return "conflict";
+      }
+      useUiStore
+        .getState()
+        .pushToast("success", action === "abort" ? "Revert aborted" : "Revert completed");
+      return "ok";
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Revert ${action} failed: ${String(err)}`);
+      return "error";
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  refreshStashes: async (root) => {
+    if (!root) {
+      set({ stashes: [], stashesLoading: false });
+      return;
+    }
+    const seq = workspaceSyncSeq;
+    set({ stashesLoading: true });
+    try {
+      const list = await backend.gitStashList(root);
+      if (seq !== workspaceSyncSeq) return;
+      set({ stashes: list, stashesLoading: false });
+    } catch {
+      if (seq !== workspaceSyncSeq) return;
+      set({ stashes: [], stashesLoading: false });
+    }
+  },
+
+  stashPush: async (root, message, includeUntracked = true) => {
+    set({ busyAction: "Stashing changes..." });
+    try {
+      await backend.gitStashPush(root, message, includeUntracked);
+      await Promise.all([
+        get().refreshStatus(root),
+        get().refreshStashes(root),
+      ]);
+      void useEditorStore.getState().reloadAllFromDisk();
+      void useWorkspaceStore.getState().refreshExpandedDirs();
+      useUiStore.getState().pushToast("success", "Saved changes to Stash");
+      return true;
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Stash failed: ${String(err)}`);
+      return false;
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  stashApply: async (root, index, pop) => {
+    set({ busyAction: pop ? "Popping stash..." : "Applying stash..." });
+    try {
+      const outcome = await backend.gitStashApply(root, index, pop);
+      await Promise.all([
+        get().refreshStatus(root),
+        get().refreshStashes(root),
+      ]);
+      void useEditorStore.getState().reloadAllFromDisk();
+      void useWorkspaceStore.getState().refreshExpandedDirs();
+      if (outcome.status === "conflict") {
+        set({ subTab: "changes" });
+        useUiStore.getState().setBottomOpen(true);
+        useUiStore
+          .getState()
+          .pushToast(
+            "warning",
+            `Stash ${pop ? "pop" : "apply"} produced conflicts (${outcome.conflicts.length}). Resolve conflicts in Local Changes.`,
+          );
+        return "conflict";
+      }
+      useUiStore
+        .getState()
+        .pushToast(
+          "success",
+          `${pop ? "Popped" : "Applied"} stash@{${index}}`,
+        );
+      return "ok";
+    } catch (err) {
+      useUiStore
+        .getState()
+        .pushToast("error", `Stash ${pop ? "pop" : "apply"} failed: ${String(err)}`);
+      return "error";
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  stashDrop: async (root, index) => {
+    set({ busyAction: "Dropping stash..." });
+    try {
+      await backend.gitStashDrop(root, index);
+      await get().refreshStashes(root);
+      useUiStore.getState().pushToast("success", `Dropped stash@{${index}}`);
+      return true;
+    } catch (err) {
+      useUiStore.getState().pushToast("error", `Drop stash failed: ${String(err)}`);
+      return false;
     } finally {
       set({ busyAction: null });
     }

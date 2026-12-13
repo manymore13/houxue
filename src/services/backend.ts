@@ -13,6 +13,8 @@ import type {
   GitOpOutcome,
   GitPushPreview,
   GitPushTagMode,
+  GitResetMode,
+  GitStashEntry,
   GitStatusPayload,
   LargeFileInfo,
   LargeFileLinesPayload,
@@ -141,6 +143,19 @@ export interface BackendAdapter {
     path: string,
     strategy: "ours" | "theirs",
   ) => Promise<void>;
+  gitReset: (root: string, target: string, mode: GitResetMode) => Promise<void>;
+  gitCherryPick: (root: string, hash: string) => Promise<GitOpOutcome>;
+  gitCherryPickAction: (root: string, action: "continue" | "abort") => Promise<GitOpOutcome>;
+  gitRevert: (root: string, hash: string) => Promise<GitOpOutcome>;
+  gitRevertAction: (root: string, action: "continue" | "abort") => Promise<GitOpOutcome>;
+  gitStashList: (root: string) => Promise<GitStashEntry[]>;
+  gitStashPush: (
+    root: string,
+    message?: string,
+    includeUntracked?: boolean,
+  ) => Promise<string>;
+  gitStashApply: (root: string, index: number, pop: boolean) => Promise<GitOpOutcome>;
+  gitStashDrop: (root: string, index: number) => Promise<void>;
   gitRemoteOp: (root: string, op: "fetch" | "pull" | "push") => Promise<string>;
   gitCreateTag: (
     root: string,

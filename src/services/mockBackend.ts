@@ -11,6 +11,7 @@ import type {
   GitFileEntry,
   GitOpOutcome,
   GitOperationState,
+  GitStashEntry,
   GitStatusPayload,
   LargeFileInfo,
   LargeFileLinesPayload,
@@ -395,6 +396,14 @@ function resolveDocRelative(docPath: string, rel: string): string {
 }
 
 let mockOperationState: GitOperationState = "none";
+
+interface MockStashRecord {
+  branch: string;
+  message: string;
+  date: string;
+  entries: GitFileEntry[];
+}
+const mockStashes: MockStashRecord[] = [];
 
 export const mockBackend: BackendAdapter = {
   isTauri: false,
@@ -1183,6 +1192,131 @@ export const mockBackend: BackendAdapter = {
     gitEntries = gitEntries.map((e) =>
       e.path.replace(/\\/g, "/") === norm ? { ...e, status: "M", staged: true } : e,
     );
+  },
+
+  async gitReset(_root, _target, mode) {
+    if (mode === "mixed") {
+      gitEntries = gitEntries.map((e) => ({ ...e, staged: false }));
+    } else if (mode === "hard") {
+      gitEntries = [];
+    }
+    mockOperationState = "none";
+  },
+
+  async gitCherryPick(_root, hash): Promise<GitOpOutcome> {
+    const found = commitLog.find((c) => c.hash === hash || c.shortHash === hash);
+    const short = `cp${hash.slice(0, 6)}`;
+    commitLog = [
+      {
+        hash: `${short}0000000000`,
+        shortHash: short,
+        author: "Alex Chen",
+        email: "alex@agent-runtime.dev",
+        date: "just now",
+        timestamp: Math.floor(Date.now() / 1000),
+        message: found ? found.message : `Cherry-pick ${hash}`,
+        parents: commitLog[0] ? [commitLog[0].hash] : [],
+      },
+      ...commitLog,
+    ];
+    return {
+      status: "ok",
+      message: `Cherry-picked ${found?.shortHash ?? hash} (mock)`,
+      conflicts: [],
+    };
+  },
+
+  async gitCherryPickAction(_root, action): Promise<GitOpOutcome> {
+    mockOperationState = "none";
+    gitEntries = gitEntries.filter((e) => e.status !== "C");
+    return { status: "ok", message: `Cherry-pick ${action} completed (mock)`, conflicts: [] };
+  },
+
+  async gitRevert(_root, hash): Promise<GitOpOutcome> {
+    const found = commitLog.find((c) => c.hash === hash || c.shortHash === hash);
+    const short = `rv${hash.slice(0, 6)}`;
+    commitLog = [
+      {
+        hash: `${short}0000000000`,
+        shortHash: short,
+        author: "Alex Chen",
+        email: "alex@agent-runtime.dev",
+        date: "just now",
+        timestamp: Math.floor(Date.now() / 1000),
+        message: `Revert "${found ? found.message : hash}"`,
+        parents: commitLog[0] ? [commitLog[0].hash] : [],
+      },
+      ...commitLog,
+    ];
+    return {
+      status: "ok",
+      message: `Reverted ${found?.shortHash ?? hash} (mock)`,
+      conflicts: [],
+    };
+  },
+
+  async gitRevertAction(_root, action): Promise<GitOpOutcome> {
+    mockOperationState = "none";
+    gitEntries = gitEntries.filter((e) => e.status !== "C");
+    return { status: "ok", message: `Revert ${action} completed (mock)`, conflicts: [] };
+  },
+
+  async gitStashList(): Promise<GitStashEntry[]> {
+    return mockStashes.map((s, index) => ({
+      index,
+      reference: `stash@{${index}}`,
+      branch: s.branch,
+      message: s.message,
+      date: s.date,
+    }));
+  },
+
+  async gitStashPush(_root, message, includeUntracked = true) {
+    const toSave = gitEntries.filter((e) =>
+      includeUntracked ? true : !e.untracked && e.status !== "U",
+    );
+    if (toSave.length === 0) {
+      throw new Error("No local changes to stash");
+    }
+    const savedPaths = new Set(toSave.map((e) => e.path));
+    const cleanMsg = message?.trim() || `WIP on ${currentBranch}: ${commitLog[0]?.shortHash ?? "HEAD"}`;
+    mockStashes.unshift({
+      branch: currentBranch,
+      message: cleanMsg,
+      date: "just now",
+      entries: toSave.map((e) => ({ ...e })),
+    });
+    gitEntries = gitEntries.filter((e) => !savedPaths.has(e.path));
+    return `Saved working directory and index state ${cleanMsg}`;
+  },
+
+  async gitStashApply(_root, index, pop): Promise<GitOpOutcome> {
+    const target = mockStashes[index];
+    if (!target) {
+      throw new Error(`stash@{${index}} does not exist`);
+    }
+    const existing = new Set(gitEntries.map((e) => e.path));
+    for (const entry of target.entries) {
+      if (!existing.has(entry.path)) {
+        gitEntries.push({ ...entry });
+        existing.add(entry.path);
+      }
+    }
+    if (pop) {
+      mockStashes.splice(index, 1);
+    }
+    return {
+      status: "ok",
+      message: `${pop ? "Popped" : "Applied"} stash@{${index}} (mock)`,
+      conflicts: [],
+    };
+  },
+
+  async gitStashDrop(_root, index) {
+    if (index < 0 || index >= mockStashes.length) {
+      throw new Error(`stash@{${index}} does not exist`);
+    }
+    mockStashes.splice(index, 1);
   },
 
   async gitRemoteOp(_root, op) {

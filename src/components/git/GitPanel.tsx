@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Minus, Plus, ChevronDown } from "lucide-react";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -24,6 +25,29 @@ export function GitPanel() {
   const setBottomOpen = useUiStore((s) => s.setBottomOpen);
   const keybindings = useUiStore((s) => s.keybindings);
   const fetchShortcut = getActiveShortcut("fetch", keybindings);
+  const [logMounted, setLogMounted] = useState(subTab === "log");
+
+  useEffect(() => {
+    setLogMounted(useGitStore.getState().subTab === "log");
+  }, [rootPath]);
+
+  useEffect(() => {
+    if (subTab === "log") {
+      setLogMounted(true);
+    }
+  }, [subTab]);
+
+  const openLogTab = () => {
+    setLogMounted(true);
+    setSubTab("log");
+    if (!rootPath) return;
+    const { commits, selectedCommit, loadLog: doLoadLog, selectCommit } = useGitStore.getState();
+    if (commits.length === 0) {
+      void doLoadLog(rootPath, true);
+    } else if (!selectedCommit) {
+      void selectCommit(rootPath, commits[0]);
+    }
+  };
 
   const logTabLabel = logBranch
     ? `Log: ${logBranch === "HEAD" ? currentBranch || "HEAD" : logBranch}`
@@ -51,14 +75,7 @@ export function GitPanel() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setSubTab("log");
-              if (rootPath) {
-                void refreshBranches(rootPath);
-                void refreshTags(rootPath);
-                void loadLog(rootPath, true);
-              }
-            }}
+            onClick={openLogTab}
             className={`relative h-full px-2.5 flex items-center transition-colors ${
               subTab === "log"
                 ? "bg-[#E2E2E2] text-[#000000] font-medium"
@@ -74,6 +91,7 @@ export function GitPanel() {
           <button
             type="button"
             onClick={() => {
+              setLogMounted(true);
               setSubTab("log");
               if (rootPath) void loadLog(rootPath, true);
             }}
@@ -85,9 +103,11 @@ export function GitPanel() {
           <button
             type="button"
             onClick={() => {
-              const next = subTab === "changes" ? "log" : "changes";
-              setSubTab(next);
-              if (next === "log" && rootPath) void loadLog(rootPath, true);
+              if (subTab === "changes") {
+                openLogTab();
+              } else {
+                setSubTab("changes");
+              }
             }}
             className="w-[18px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] flex items-center justify-center"
             title="Switch Git View"
@@ -156,10 +176,17 @@ export function GitPanel() {
               </button>
             )}
           </div>
-        ) : subTab === "changes" ? (
-          <LocalChangesView key={rootPath ?? "none"} />
         ) : (
-          <LogView key={rootPath ?? "none"} />
+          <>
+            <div className={subTab === "changes" ? "h-full" : "hidden"}>
+              <LocalChangesView key={rootPath ?? "none"} />
+            </div>
+            {logMounted && (
+              <div className={subTab === "log" ? "h-full" : "hidden"}>
+                <LogView key={rootPath ?? "none"} />
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

@@ -113,7 +113,22 @@ export interface GitFileEntry {
   untracked?: boolean;
 }
 
-export type GitOperationState = "none" | "merging" | "rebasing";
+export type GitOperationState =
+  | "none"
+  | "merging"
+  | "rebasing"
+  | "cherry-picking"
+  | "reverting";
+
+export type GitResetMode = "soft" | "mixed" | "hard";
+
+export interface GitStashEntry {
+  index: number;
+  reference: string;
+  branch: string;
+  message: string;
+  date: string;
+}
 
 export interface GitMergeOptions {
   noFf?: boolean;

@@ -809,7 +809,51 @@ export function TitleMenuBar() {
                 },
               },
             ]
-          : []),
+          : gitOperationState === "cherry-picking"
+            ? [
+                { label: "", divider: true },
+                {
+                  label: "Continue Cherry-Pick",
+                  disabled: !rootPath,
+                  onClick: () => {
+                    if (rootPath) void useGitStore.getState().cherryPickAction(rootPath, "continue");
+                  },
+                },
+                {
+                  label: "Abort Cherry-Pick",
+                  disabled: !rootPath,
+                  onClick: () => {
+                    if (rootPath) void useGitStore.getState().cherryPickAction(rootPath, "abort");
+                  },
+                },
+              ]
+            : gitOperationState === "reverting"
+              ? [
+                  { label: "", divider: true },
+                  {
+                    label: "Continue Revert",
+                    disabled: !rootPath,
+                    onClick: () => {
+                      if (rootPath) void useGitStore.getState().revertAction(rootPath, "continue");
+                    },
+                  },
+                  {
+                    label: "Abort Revert",
+                    disabled: !rootPath,
+                    onClick: () => {
+                      if (rootPath) void useGitStore.getState().revertAction(rootPath, "abort");
+                    },
+                  },
+                ]
+              : []),
+      { label: "", divider: true },
+      {
+        label: "Stash / Unstash Changes...",
+        disabled: !rootPath,
+        onClick: () => {
+          if (rootPath) useUiStore.getState().setGitStashModalOpen(true);
+        },
+      },
       { label: "", divider: true },
       {
         label: "New Tag...",

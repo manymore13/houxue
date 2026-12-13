@@ -105,6 +105,16 @@ pub struct GitPushPreview {
     pub current_branch_tags: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStashEntry {
+    pub index: usize,
+    pub reference: String,
+    pub branch: String,
+    pub message: String,
+    pub date: String,
+}
+
 async fn run_git(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new("git");
     cmd.env("GIT_OPTIONAL_LOCKS", "0")
@@ -572,6 +582,10 @@ async fn detect_operation_state(root: &str) -> String {
         "rebasing".to_string()
     } else if git_dir.join("MERGE_HEAD").exists() {
         "merging".to_string()
+    } else if git_dir.join("CHERRY_PICK_HEAD").exists() {
+        "cherry-picking".to_string()
+    } else if git_dir.join("REVERT_HEAD").exists() {
+        "reverting".to_string()
     } else {
         "none".to_string()
     }
@@ -1391,6 +1405,236 @@ pub async fn git_resolve_conflict(
     };
     run_git(&root, &["checkout", flag, "--", &norm]).await?;
     run_git(&root, &["add", "--", &norm]).await?;
+    Ok(())
+}
+
+async fn is_merge_commit(root: &str, hash: &str) -> bool {
+    let Ok(bytes) = run_git(root, &["rev-list", "--parents", "-n", "1", hash]).await else {
+        return false;
+    };
+    let line = String::from_utf8_lossy(&bytes);
+    line.split_whitespace().count() > 2
+}
+
+async fn run_sequencer_op(
+    root: &str,
+    args: &[&str],
+    conflict_state: &str,
+) -> Result<GitOpOutcome, String> {
+    match run_git_non_interactive(root, args).await {
+        Ok(out) => Ok(GitOpOutcome {
+            status: "ok".to_string(),
+            message: String::from_utf8_lossy(&out).trim().to_string(),
+            conflicts: Vec::new(),
+        }),
+        Err(err) => {
+            let state = detect_operation_state(root).await;
+            let conflicts = list_unmerged_files(root).await;
+            if state == conflict_state || !conflicts.is_empty() {
+                Ok(GitOpOutcome {
+                    status: "conflict".to_string(),
+                    message: err,
+                    conflicts,
+                })
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
+pub(crate) fn parse_stash_subject(subject: &str) -> (String, String) {
+    let trimmed = subject.trim();
+    for prefix in ["WIP on ", "On "] {
+        if let Some(rest) = trimmed.strip_prefix(prefix) {
+            if let Some((branch, msg)) = rest.split_once(": ") {
+                return (branch.trim().to_string(), msg.trim().to_string());
+            }
+        }
+    }
+    (String::new(), trimmed.to_string())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_reset(root: String, target: String, mode: String) -> Result<(), String> {
+    let clean_target = target.trim();
+    if clean_target.is_empty() || clean_target.starts_with('-') || clean_target.chars().any(char::is_whitespace) {
+        return Err("无效的 Reset 目标".to_string());
+    }
+    let flag = match mode.as_str() {
+        "soft" => "--soft",
+        "mixed" => "--mixed",
+        "hard" => "--hard",
+        other => return Err(format!("不支持的 Reset 模式: {other}")),
+    };
+    run_git(&root, &["reset", flag, clean_target]).await?;
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_cherry_pick(root: String, hash: String) -> Result<GitOpOutcome, String> {
+    let clean_hash = hash.trim();
+    if clean_hash.is_empty() || clean_hash.starts_with('-') || clean_hash.chars().any(char::is_whitespace) {
+        return Err("无效的提交哈希".to_string());
+    }
+    let is_merge = is_merge_commit(&root, clean_hash).await;
+    if is_merge {
+        run_sequencer_op(&root, &["cherry-pick", "-m", "1", clean_hash], "cherry-picking").await
+    } else {
+        run_sequencer_op(&root, &["cherry-pick", clean_hash], "cherry-picking").await
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_cherry_pick_action(root: String, action: String) -> Result<GitOpOutcome, String> {
+    match action.as_str() {
+        "continue" => run_sequencer_op(&root, &["cherry-pick", "--continue"], "cherry-picking").await,
+        "abort" => {
+            let out = run_git_non_interactive(&root, &["cherry-pick", "--abort"]).await?;
+            Ok(GitOpOutcome {
+                status: "ok".to_string(),
+                message: String::from_utf8_lossy(&out).trim().to_string(),
+                conflicts: Vec::new(),
+            })
+        }
+        other => Err(format!("不支持的 Cherry-Pick 操作: {other}")),
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_revert(root: String, hash: String) -> Result<GitOpOutcome, String> {
+    let clean_hash = hash.trim();
+    if clean_hash.is_empty() || clean_hash.starts_with('-') || clean_hash.chars().any(char::is_whitespace) {
+        return Err("无效的提交哈希".to_string());
+    }
+    let is_merge = is_merge_commit(&root, clean_hash).await;
+    if is_merge {
+        run_sequencer_op(
+            &root,
+            &["revert", "--no-edit", "-m", "1", clean_hash],
+            "reverting",
+        )
+        .await
+    } else {
+        run_sequencer_op(&root, &["revert", "--no-edit", clean_hash], "reverting").await
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_revert_action(root: String, action: String) -> Result<GitOpOutcome, String> {
+    match action.as_str() {
+        "continue" => run_sequencer_op(&root, &["revert", "--continue"], "reverting").await,
+        "abort" => {
+            let out = run_git_non_interactive(&root, &["revert", "--abort"]).await?;
+            Ok(GitOpOutcome {
+                status: "ok".to_string(),
+                message: String::from_utf8_lossy(&out).trim().to_string(),
+                conflicts: Vec::new(),
+            })
+        }
+        other => Err(format!("不支持的 Revert 操作: {other}")),
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_stash_list(root: String) -> Result<Vec<GitStashEntry>, String> {
+    let bytes = run_git(&root, &["stash", "list", "--format=%gd%x1f%gs%x1f%ar"]).await?;
+    let raw = String::from_utf8_lossy(&bytes);
+    let mut entries = Vec::new();
+    for (fallback_idx, line) in raw.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let mut parts = line.splitn(3, '\x1f');
+        let reference = parts.next().unwrap_or("").trim().to_string();
+        let subject = parts.next().unwrap_or("").trim();
+        let date = parts.next().unwrap_or("").trim().to_string();
+        let index = reference
+            .strip_prefix("stash@{")
+            .and_then(|s| s.strip_suffix('}'))
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(fallback_idx);
+        let (branch, message) = parse_stash_subject(subject);
+        entries.push(GitStashEntry {
+            index,
+            reference: if reference.is_empty() {
+                format!("stash@{{{index}}}")
+            } else {
+                reference
+            },
+            branch,
+            message,
+            date,
+        });
+    }
+    Ok(entries)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_stash_push(
+    root: String,
+    message: Option<String>,
+    include_untracked: Option<bool>,
+) -> Result<String, String> {
+    let mut args: Vec<&str> = vec!["stash", "push"];
+    if include_untracked.unwrap_or(true) {
+        args.push("-u");
+    }
+    let clean_msg = message.as_deref().map(str::trim).unwrap_or("");
+    if !clean_msg.is_empty() {
+        args.push("-m");
+        args.push(clean_msg);
+    }
+    let out = run_git(&root, &args).await?;
+    let text = String::from_utf8_lossy(&out).trim().to_string();
+    if text.contains("No local changes to save") {
+        return Err("没有可暂存的本地修改".to_string());
+    }
+    Ok(text)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_stash_apply(
+    root: String,
+    index: usize,
+    pop: bool,
+) -> Result<GitOpOutcome, String> {
+    let reference = format!("stash@{{{index}}}");
+    let sub = if pop { "pop" } else { "apply" };
+    match run_git_non_interactive(&root, &["stash", sub, &reference]).await {
+        Ok(out) => Ok(GitOpOutcome {
+            status: "ok".to_string(),
+            message: String::from_utf8_lossy(&out).trim().to_string(),
+            conflicts: Vec::new(),
+        }),
+        Err(err) => {
+            let conflicts = list_unmerged_files(&root).await;
+            if !conflicts.is_empty() {
+                Ok(GitOpOutcome {
+                    status: "conflict".to_string(),
+                    message: err,
+                    conflicts,
+                })
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_stash_drop(root: String, index: usize) -> Result<(), String> {
+    let reference = format!("stash@{{{index}}}");
+    run_git(&root, &["stash", "drop", &reference]).await?;
     Ok(())
 }
 
@@ -2388,5 +2632,121 @@ mod tests {
 4444444444444444444444444444444444444444\trefs/heads/main\n\
 5555555555555555555555555555555555555555\trefs/tags/v0.2.0\n";
         assert_eq!(parse_ls_remote_tags(sample), vec!["v0.1.0", "v0.2.0"]);
+    }
+
+    #[tokio::test]
+    async fn reset_cherry_pick_revert_and_stash_round_trip() {
+        let dir = make_temp_dir("adv-git");
+        let root = dir.to_string_lossy().to_string();
+        git_init(root.clone()).await.unwrap();
+        run_git(&root, &["config", "user.email", "houxue@example.com"])
+            .await
+            .unwrap();
+        run_git(&root, &["config", "user.name", "Houxue Test"])
+            .await
+            .unwrap();
+
+        // Commit 1 on default branch
+        fs::write(dir.join("a.txt"), "base\n").unwrap();
+        git_stage(root.clone(), vec!["a.txt".to_string()]).await.unwrap();
+        git_commit(root.clone(), "c1: base".to_string(), false).await.unwrap();
+        let default_branch = git_status(root.clone()).await.unwrap().branch;
+        let c1_hash = git_log(root.clone(), 0, 5, None, None).await.unwrap()[0].hash.clone();
+
+        // Commit 2 on default branch
+        fs::write(dir.join("a.txt"), "main line\n").unwrap();
+        git_stage(root.clone(), vec!["a.txt".to_string()]).await.unwrap();
+        git_commit(root.clone(), "c2: main edit".to_string(), false).await.unwrap();
+
+        // Side branch from c1 with clean commit (b.txt) and conflicting commit (a.txt)
+        git_create_branch(root.clone(), "side".to_string(), Some(c1_hash.clone()), Some(true))
+            .await
+            .unwrap();
+        fs::write(dir.join("b.txt"), "feature b\n").unwrap();
+        git_stage(root.clone(), vec!["b.txt".to_string()]).await.unwrap();
+        git_commit(root.clone(), "side: add b".to_string(), false).await.unwrap();
+        let side_b_hash = git_log(root.clone(), 0, 5, None, None).await.unwrap()[0].hash.clone();
+
+        fs::write(dir.join("a.txt"), "side conflict\n").unwrap();
+        git_stage(root.clone(), vec!["a.txt".to_string()]).await.unwrap();
+        git_commit(root.clone(), "side: conflict a".to_string(), false).await.unwrap();
+        let side_conflict_hash = git_log(root.clone(), 0, 5, None, None).await.unwrap()[0].hash.clone();
+
+        // Switch back to default branch
+        git_checkout(root.clone(), default_branch.clone()).await.unwrap();
+
+        // 1. Clean Cherry-Pick + Revert
+        let cp_ok = git_cherry_pick(root.clone(), side_b_hash).await.unwrap();
+        assert_eq!(cp_ok.status, "ok");
+        assert!(dir.join("b.txt").exists());
+
+        let cp_hash = git_log(root.clone(), 0, 5, None, None).await.unwrap()[0].hash.clone();
+        let rv_ok = git_revert(root.clone(), cp_hash).await.unwrap();
+        assert_eq!(rv_ok.status, "ok");
+        assert!(!dir.join("b.txt").exists());
+
+        // 2. Conflicting Cherry-Pick -> cherry-picking state -> Abort
+        let cp_conflict = git_cherry_pick(root.clone(), side_conflict_hash).await.unwrap();
+        assert_eq!(cp_conflict.status, "conflict");
+        assert_eq!(
+            git_status(root.clone()).await.unwrap().operation_state,
+            "cherry-picking"
+        );
+        let cp_abort = git_cherry_pick_action(root.clone(), "abort".to_string())
+            .await
+            .unwrap();
+        assert_eq!(cp_abort.status, "ok");
+        assert_eq!(git_status(root.clone()).await.unwrap().operation_state, "none");
+
+        // 3. Reset soft / mixed / hard back to c1
+        git_reset(root.clone(), "HEAD~1".to_string(), "soft".to_string())
+            .await
+            .unwrap();
+        // Reset back to c1 hard
+        git_reset(root.clone(), c1_hash.clone(), "hard".to_string())
+            .await
+            .unwrap();
+        assert_eq!(
+            git_log(root.clone(), 0, 5, None, Some("HEAD".to_string()))
+                .await
+                .unwrap()[0]
+                .hash,
+            c1_hash
+        );
+
+        // Make tracked + untracked edits, test mixed reset & stash round-trip
+        fs::write(dir.join("a.txt"), "edited\n").unwrap();
+        git_stage(root.clone(), vec!["a.txt".to_string()]).await.unwrap();
+        git_reset(root.clone(), c1_hash.clone(), "mixed".to_string())
+            .await
+            .unwrap();
+        let st_after_mixed = git_status(root.clone()).await.unwrap();
+        assert!(st_after_mixed.staged.is_empty());
+        assert_eq!(st_after_mixed.unstaged.len(), 1);
+
+        // Stash push (including untracked), list, apply, drop, pop
+        fs::write(dir.join("untracked.txt"), "hello\n").unwrap();
+        git_stash_push(root.clone(), Some("wip save".to_string()), Some(true))
+            .await
+            .unwrap();
+        assert!(!dir.join("untracked.txt").exists());
+        let stashes = git_stash_list(root.clone()).await.unwrap();
+        assert_eq!(stashes.len(), 1);
+        assert_eq!(stashes[0].message, "wip save");
+
+        let pop_res = git_stash_apply(root.clone(), 0, true).await.unwrap();
+        assert_eq!(pop_res.status, "ok");
+        assert!(dir.join("untracked.txt").exists());
+        assert!(git_stash_list(root.clone()).await.unwrap().is_empty());
+
+        // Stash again and drop
+        git_stash_push(root.clone(), Some("to drop".to_string()), Some(true))
+            .await
+            .unwrap();
+        assert_eq!(git_stash_list(root.clone()).await.unwrap().len(), 1);
+        git_stash_drop(root.clone(), 0).await.unwrap();
+        assert!(git_stash_list(root.clone()).await.unwrap().is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

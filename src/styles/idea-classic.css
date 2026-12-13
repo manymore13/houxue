@@ -678,6 +678,12 @@ html[data-theme="darcula"] .text-\[\#999999\] {
 html[data-theme="darcula"] .text-\[\#92400E\] {
   color: #E5B567 !important;
 }
+html[data-theme="darcula"] .text-\[\#C7222D\],
+html[data-theme="darcula"] .text-\[\#B91C1C\],
+html[data-theme="darcula"] .text-\[\#991B1B\],
+html[data-theme="darcula"] .text-\[\#7F1D1D\] {
+  color: #F28B82 !important;
+}
 html[data-theme="darcula"] .hover\:bg-\[\#DFDFDF\]:hover,
 html[data-theme="darcula"] .hover\:bg-\[\#E2E2E2\]:hover,
 html[data-theme="darcula"] .hover\:bg-\[\#E5E5E5\]:hover,

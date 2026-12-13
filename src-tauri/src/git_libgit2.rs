@@ -7,16 +7,14 @@
 
 use crate::git::{
     has_binary_null, is_image_rel, is_safe_relative_subpath, join_rel_path, mime_for_rel,
-    split_name_dir, BranchInfo, CommitEntry, CommitFileEntry, GitDiffPayload, GitFileEntry,
-    GitStatusPayload, MAX_DIFF_TEXT_BYTES,
+    parse_stash_subject, split_name_dir, BranchInfo, CommitEntry, CommitFileEntry, GitDiffPayload,
+    GitFileEntry, GitOpOutcome, GitPushPreview, GitStashEntry, GitStatusPayload,
+    MAX_DIFF_TEXT_BYTES,
 };
-#[cfg(any(target_os = "android", target_os = "ios"))]
-use crate::git::GitOpOutcome;
-use crate::git::GitPushPreview;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use git2::{
     build::CheckoutBuilder, BranchType, Commit, Delta, DiffOptions, ObjectType, Oid, Repository,
-    Sort, Status, StatusOptions,
+    ResetType, Sort, Status, StatusOptions,
 };
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -172,6 +170,10 @@ pub fn status(root: &str) -> Result<GitStatusPayload, String> {
         git2::RepositoryState::Rebase
         | git2::RepositoryState::RebaseInteractive
         | git2::RepositoryState::RebaseMerge => "rebasing",
+        git2::RepositoryState::CherryPick | git2::RepositoryState::CherryPickSequence => {
+            "cherry-picking"
+        }
+        git2::RepositoryState::Revert | git2::RepositoryState::RevertSequence => "reverting",
         _ => "none",
     }
     .to_string();
@@ -1870,6 +1872,340 @@ pub async fn git_resolve_conflict(
     Err("移动端暂不支持冲突快捷解决，请在桌面端使用".to_string())
 }
 
+fn collect_index_conflicts(index: &git2::Index) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(conflicts) = index.conflicts() else {
+        return out;
+    };
+    for conflict in conflicts.flatten() {
+        let entry = conflict.our.or(conflict.their).or(conflict.ancestor);
+        if let Some(item) = entry {
+            let path = String::from_utf8_lossy(&item.path).replace('\\', "/");
+            if !path.is_empty() && !out.contains(&path) {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+fn finish_sequencer_commit(repo: &Repository, default_msg: &str) -> Result<GitOpOutcome, String> {
+    let mut index = repo
+        .index()
+        .map_err(|e| format!("读取 Git 索引失败: {e}"))?;
+    if index.has_conflicts() {
+        return Ok(GitOpOutcome {
+            status: "conflict".to_string(),
+            message: "存在未解决的冲突，请解决后继续".to_string(),
+            conflicts: collect_index_conflicts(&index),
+        });
+    }
+    let tree_id = index
+        .write_tree()
+        .map_err(|e| format!("写入树对象失败: {e}"))?;
+    let tree = repo
+        .find_tree(tree_id)
+        .map_err(|e| format!("查找树对象失败: {e}"))?;
+    let sig = resolve_signature(repo)?;
+    let head = repo
+        .head()
+        .and_then(|r| r.peel_to_commit())
+        .map_err(|e| format!("读取 HEAD 提交失败: {e}"))?;
+    let merge_msg_path = repo.path().join("MERGE_MSG");
+    let msg = std::fs::read_to_string(&merge_msg_path)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| default_msg.to_string());
+    let oid = repo
+        .commit(Some("HEAD"), &sig, &sig, &msg, &tree, &[&head])
+        .map_err(|e| format!("创建提交失败: {e}"))?;
+    let _ = repo.cleanup_state();
+    Ok(GitOpOutcome {
+        status: "ok".to_string(),
+        message: format!("[{oid}] {msg}"),
+        conflicts: Vec::new(),
+    })
+}
+
+fn abort_sequencer_op(repo: &Repository, label: &str) -> Result<GitOpOutcome, String> {
+    let mut cb = CheckoutBuilder::new();
+    cb.force();
+    repo.checkout_head(Some(&mut cb))
+        .map_err(|e| format!("恢复工作区失败: {e}"))?;
+    repo.cleanup_state()
+        .map_err(|e| format!("清理 {label} 状态失败: {e}"))?;
+    Ok(GitOpOutcome {
+        status: "ok".to_string(),
+        message: format!("已中止 {label}"),
+        conflicts: Vec::new(),
+    })
+}
+
+pub fn reset_branch(root: &str, target: &str, mode: &str) -> Result<(), String> {
+    let clean_target = target.trim();
+    if clean_target.is_empty()
+        || clean_target.starts_with('-')
+        || clean_target.chars().any(char::is_whitespace)
+    {
+        return Err("无效的 Reset 目标".to_string());
+    }
+    let reset_type = match mode {
+        "soft" => ResetType::Soft,
+        "mixed" => ResetType::Mixed,
+        "hard" => ResetType::Hard,
+        other => return Err(format!("不支持的 Reset 模式: {other}")),
+    };
+    let repo = open_repo(root)?;
+    let obj = repo
+        .revparse_single(clean_target)
+        .map_err(|e| format!("无法解析目标 '{clean_target}': {e}"))?;
+    let mut cb = CheckoutBuilder::new();
+    repo.reset(
+        &obj,
+        reset_type,
+        if matches!(reset_type, ResetType::Hard) {
+            Some(&mut cb)
+        } else {
+            None
+        },
+    )
+    .map_err(|e| format!("Reset 失败: {e}"))?;
+    Ok(())
+}
+
+pub fn cherry_pick(root: &str, hash: &str) -> Result<GitOpOutcome, String> {
+    let clean_hash = hash.trim();
+    if clean_hash.is_empty()
+        || clean_hash.starts_with('-')
+        || clean_hash.chars().any(char::is_whitespace)
+    {
+        return Err("无效的提交哈希".to_string());
+    }
+    let repo = open_repo(root)?;
+    let commit = repo
+        .revparse_single(clean_hash)
+        .and_then(|o| o.peel_to_commit())
+        .map_err(|e| format!("无法查找提交 '{clean_hash}': {e}"))?;
+    let mut opts = git2::CherrypickOptions::new();
+    if commit.parent_count() > 1 {
+        opts.mainline(1);
+    }
+    repo.cherrypick(&commit, Some(&mut opts))
+        .map_err(|e| format!("Cherry-Pick 失败: {e}"))?;
+    let fallback = commit.message().unwrap_or("Cherry-pick").trim().to_string();
+    finish_sequencer_commit(&repo, &fallback)
+}
+
+pub fn cherry_pick_action(root: &str, action: &str) -> Result<GitOpOutcome, String> {
+    let repo = open_repo(root)?;
+    match action {
+        "continue" => finish_sequencer_commit(&repo, "Cherry-pick"),
+        "abort" => abort_sequencer_op(&repo, "Cherry-Pick"),
+        other => Err(format!("不支持的 Cherry-Pick 操作: {other}")),
+    }
+}
+
+pub fn revert_commit(root: &str, hash: &str) -> Result<GitOpOutcome, String> {
+    let clean_hash = hash.trim();
+    if clean_hash.is_empty()
+        || clean_hash.starts_with('-')
+        || clean_hash.chars().any(char::is_whitespace)
+    {
+        return Err("无效的提交哈希".to_string());
+    }
+    let repo = open_repo(root)?;
+    let commit = repo
+        .revparse_single(clean_hash)
+        .and_then(|o| o.peel_to_commit())
+        .map_err(|e| format!("无法查找提交 '{clean_hash}': {e}"))?;
+    let mut opts = git2::RevertOptions::new();
+    if commit.parent_count() > 1 {
+        opts.mainline(1);
+    }
+    repo.revert(&commit, Some(&mut opts))
+        .map_err(|e| format!("Revert 失败: {e}"))?;
+    let summary = commit.summary().unwrap_or(clean_hash);
+    let fallback = format!("Revert \"{summary}\"\n\nThis reverts commit {}.", commit.id());
+    finish_sequencer_commit(&repo, &fallback)
+}
+
+pub fn revert_action(root: &str, action: &str) -> Result<GitOpOutcome, String> {
+    let repo = open_repo(root)?;
+    match action {
+        "continue" => finish_sequencer_commit(&repo, "Revert commit"),
+        "abort" => abort_sequencer_op(&repo, "Revert"),
+        other => Err(format!("不支持的 Revert 操作: {other}")),
+    }
+}
+
+pub fn stash_list(root: &str) -> Result<Vec<GitStashEntry>, String> {
+    let mut repo = open_repo(root)?;
+    let mut raw_entries: Vec<(usize, String, Oid)> = Vec::new();
+    repo.stash_foreach(|index, name, oid| {
+        raw_entries.push((index, name.to_string(), *oid));
+        true
+    })
+    .map_err(|e| format!("读取 Stash 列表失败: {e}"))?;
+
+    let now = now_secs();
+    let mut out = Vec::with_capacity(raw_entries.len());
+    for (index, subject, oid) in raw_entries {
+        let (branch, message) = parse_stash_subject(&subject);
+        let date = repo
+            .find_commit(oid)
+            .map(|c| relative_time(c.time().seconds(), now))
+            .unwrap_or_default();
+        out.push(GitStashEntry {
+            index,
+            reference: format!("stash@{{{index}}}"),
+            branch,
+            message,
+            date,
+        });
+    }
+    Ok(out)
+}
+
+pub fn stash_push(
+    root: &str,
+    message: Option<&str>,
+    include_untracked: bool,
+) -> Result<String, String> {
+    let mut repo = open_repo(root)?;
+    let sig = resolve_signature(&repo)?;
+    let mut flags = git2::StashFlags::DEFAULT;
+    if include_untracked {
+        flags |= git2::StashFlags::INCLUDE_UNTRACKED;
+    }
+    let clean_msg = message.map(str::trim).filter(|s| !s.is_empty());
+    let oid = repo.stash_save2(&sig, clean_msg, Some(flags)).map_err(|e| {
+        if e.code() == git2::ErrorCode::NotFound {
+            "没有可暂存的本地修改".to_string()
+        } else {
+            format!("Stash 失败: {e}")
+        }
+    })?;
+    Ok(format!("Saved stash {oid}"))
+}
+
+pub fn stash_apply(root: &str, index: usize, pop: bool) -> Result<GitOpOutcome, String> {
+    let mut repo = open_repo(root)?;
+    let mut opts = git2::StashApplyOptions::new();
+    let res = if pop {
+        repo.stash_pop(index, Some(&mut opts))
+    } else {
+        repo.stash_apply(index, Some(&mut opts))
+    };
+    match res {
+        Ok(()) => Ok(GitOpOutcome {
+            status: "ok".to_string(),
+            message: format!("{} stash@{{{index}}}", if pop { "Popped" } else { "Applied" }),
+            conflicts: Vec::new(),
+        }),
+        Err(err) => {
+            if let Ok(index_ref) = repo.index() {
+                if index_ref.has_conflicts() {
+                    return Ok(GitOpOutcome {
+                        status: "conflict".to_string(),
+                        message: format!("恢复 Stash 存在冲突: {err}"),
+                        conflicts: collect_index_conflicts(&index_ref),
+                    });
+                }
+            }
+            Err(format!("恢复 Stash 失败: {err}"))
+        }
+    }
+}
+
+pub fn stash_drop(root: &str, index: usize) -> Result<(), String> {
+    let mut repo = open_repo(root)?;
+    repo.stash_drop(index)
+        .map_err(|e| format!("删除 Stash 失败: {e}"))
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_reset(root: String, target: String, mode: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || reset_branch(&root, &target, &mode))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_cherry_pick(root: String, hash: String) -> Result<GitOpOutcome, String> {
+    tokio::task::spawn_blocking(move || cherry_pick(&root, &hash))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_cherry_pick_action(root: String, action: String) -> Result<GitOpOutcome, String> {
+    tokio::task::spawn_blocking(move || cherry_pick_action(&root, &action))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_revert(root: String, hash: String) -> Result<GitOpOutcome, String> {
+    tokio::task::spawn_blocking(move || revert_commit(&root, &hash))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_revert_action(root: String, action: String) -> Result<GitOpOutcome, String> {
+    tokio::task::spawn_blocking(move || revert_action(&root, &action))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_stash_list(root: String) -> Result<Vec<GitStashEntry>, String> {
+    tokio::task::spawn_blocking(move || stash_list(&root))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_stash_push(
+    root: String,
+    message: Option<String>,
+    include_untracked: Option<bool>,
+) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        stash_push(&root, message.as_deref(), include_untracked.unwrap_or(true))
+    })
+    .await
+    .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_stash_apply(
+    root: String,
+    index: usize,
+    pop: bool,
+) -> Result<GitOpOutcome, String> {
+    tokio::task::spawn_blocking(move || stash_apply(&root, index, pop))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_stash_drop(root: String, index: usize) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || stash_drop(&root, index))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn git_create_tag(
@@ -2788,5 +3124,72 @@ mod tests {
         assert_eq!(sig.email(), Some("pad@houxue.app"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn libgit2_reset_cherry_pick_revert_and_stash_round_trip() {
+        let work = TempRepo::new("adv-libgit2");
+        work.write("a.txt", "base\n");
+        let c1 = work.commit("c1");
+        let c1_hex = c1.to_string();
+        let root = work.root();
+        let default_branch = status(&root).unwrap().branch;
+
+        work.write("a.txt", "main line\n");
+        work.commit("c2");
+
+        create_branch(&root, "side", Some(&c1_hex), true).unwrap();
+        work.write("b.txt", "feature b\n");
+        let side_b = work.commit("side b").to_string();
+
+        work.write("a.txt", "side conflict\n");
+        let side_conflict = work.commit("side conflict").to_string();
+
+        checkout(&root, &default_branch).unwrap();
+
+        // Clean cherry-pick & revert
+        let cp = cherry_pick(&root, &side_b).unwrap();
+        assert_eq!(cp.status, "ok");
+        assert!(work.dir.join("b.txt").exists());
+
+        let cp_head = log(&root, 0, 5, None, None).unwrap()[0].hash.clone();
+        let rv = revert_commit(&root, &cp_head).unwrap();
+        assert_eq!(rv.status, "ok");
+        assert!(!work.dir.join("b.txt").exists());
+
+        // Conflicting cherry-pick & abort
+        let cp_conf = cherry_pick(&root, &side_conflict).unwrap();
+        assert_eq!(cp_conf.status, "conflict");
+        assert_eq!(status(&root).unwrap().operation_state, "cherry-picking");
+        let aborted = cherry_pick_action(&root, "abort").unwrap();
+        assert_eq!(aborted.status, "ok");
+        assert_eq!(status(&root).unwrap().operation_state, "none");
+
+        // Reset mixed / hard
+        work.write("a.txt", "edited\n");
+        stage(&root, &["a.txt".to_string()]).unwrap();
+        reset_branch(&root, &c1_hex, "mixed").unwrap();
+        let st = status(&root).unwrap();
+        assert!(st.staged.is_empty());
+        assert_eq!(st.unstaged.len(), 1);
+
+        // Stash push with untracked, list, pop
+        work.write("untracked.txt", "hello\n");
+        stash_push(&root, Some("wip libgit2"), true).unwrap();
+        assert!(!work.dir.join("untracked.txt").exists());
+        let stashes = stash_list(&root).unwrap();
+        assert_eq!(stashes.len(), 1);
+        assert_eq!(stashes[0].message, "wip libgit2");
+
+        let popped = stash_apply(&root, 0, true).unwrap();
+        assert_eq!(popped.status, "ok");
+        assert!(work.dir.join("untracked.txt").exists());
+        assert!(stash_list(&root).unwrap().is_empty());
+
+        reset_branch(&root, &c1_hex, "hard").unwrap();
+        assert_eq!(
+            log(&root, 0, 5, None, Some("HEAD")).unwrap()[0].hash,
+            c1_hex
+        );
     }
 }
