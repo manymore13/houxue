@@ -506,6 +506,227 @@ pub fn rename_entry(old_path: String, new_name: String) -> Result<String, String
     Ok(target.to_string_lossy().to_string())
 }
 
+const MAX_COPY_ENTRIES: usize = 5_000;
+const MAX_COPY_BYTES: u64 = 500 * 1024 * 1024;
+
+fn canonical_or_raw(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn path_components_eq(a: &std::path::Component<'_>, b: &std::path::Component<'_>) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        a.as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&b.as_os_str().to_string_lossy())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        a == b
+    }
+}
+
+fn is_same_path(a: &Path, b: &Path) -> bool {
+    let ca = canonical_or_raw(a);
+    let cb = canonical_or_raw(b);
+    let a_comps: Vec<_> = ca.components().collect();
+    let b_comps: Vec<_> = cb.components().collect();
+    a_comps.len() == b_comps.len()
+        && a_comps
+            .iter()
+            .zip(b_comps.iter())
+            .all(|(x, y)| path_components_eq(x, y))
+}
+
+fn is_same_or_descendant(dir: &Path, candidate: &Path) -> bool {
+    let c_dir = canonical_or_raw(dir);
+    let c_cand = canonical_or_raw(candidate);
+    let dir_comps: Vec<_> = c_dir.components().collect();
+    let cand_comps: Vec<_> = c_cand.components().collect();
+    cand_comps.len() >= dir_comps.len()
+        && dir_comps
+            .iter()
+            .zip(cand_comps.iter())
+            .all(|(x, y)| path_components_eq(x, y))
+}
+
+fn split_copy_name(file_name: &str, is_dir: bool) -> (&str, &str) {
+    if is_dir {
+        return (file_name, "");
+    }
+    if let Some(dot) = file_name.rfind('.') {
+        if dot > 0 && dot < file_name.len() - 1 {
+            return (&file_name[..dot], &file_name[dot..]);
+        }
+    }
+    (file_name, "")
+}
+
+fn next_available_copy_path(dest_dir: &Path, file_name: &str, is_dir: bool) -> PathBuf {
+    let direct = dest_dir.join(file_name);
+    if !direct.exists() {
+        return direct;
+    }
+    let (stem, ext) = split_copy_name(file_name, is_dir);
+    let first_copy = dest_dir.join(format!("{stem} copy{ext}"));
+    if !first_copy.exists() {
+        return first_copy;
+    }
+    let mut index = 2usize;
+    loop {
+        let candidate = dest_dir.join(format!("{stem} copy {index}{ext}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        index += 1;
+    }
+}
+
+fn scan_copy_budget(src: &Path, entries: &mut usize, bytes: &mut u64) -> Result<(), String> {
+    let meta = fs::symlink_metadata(src).map_err(|e| format!("无法读取源文件信息: {e}"))?;
+    if meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    *entries += 1;
+    if *entries > MAX_COPY_ENTRIES {
+        return Err(format!(
+            "待复制内容超过 {MAX_COPY_ENTRIES} 个条目，请使用系统文件管理器操作"
+        ));
+    }
+    if meta.is_file() {
+        *bytes = bytes.saturating_add(meta.len());
+        if *bytes > MAX_COPY_BYTES {
+            return Err("待复制内容超过 500 MB 上限，请使用系统文件管理器操作".to_string());
+        }
+        return Ok(());
+    }
+    if meta.is_dir() {
+        let rd = fs::read_dir(src).map_err(|e| format!("无法读取目录 {}: {e}", src.display()))?;
+        for item in rd {
+            let entry = item.map_err(|e| format!("读取目录项失败: {e}"))?;
+            scan_copy_budget(&entry.path(), entries, bytes)?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| format!("创建目标目录失败: {e}"))?;
+    let rd = fs::read_dir(src).map_err(|e| format!("无法读取源目录: {e}"))?;
+    for item in rd {
+        let entry = item.map_err(|e| format!("读取目录项失败: {e}"))?;
+        let child_src = entry.path();
+        let meta = fs::symlink_metadata(&child_src)
+            .map_err(|e| format!("读取文件属性失败: {e}"))?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let child_dst = dst.join(entry.file_name());
+        if meta.is_dir() {
+            copy_dir_recursive(&child_src, &child_dst)?;
+        } else if meta.is_file() {
+            fs::copy(&child_src, &child_dst).map_err(|e| format!("复制文件失败: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn move_entry_inner(src_path: &str, dest_dir: &str) -> Result<String, String> {
+    let src = PathBuf::from(src_path);
+    let dst_dir = PathBuf::from(dest_dir);
+
+    let src_meta = fs::symlink_metadata(&src).map_err(|_| format!("源文件或目录不存在: {src_path}"))?;
+    if !dst_dir.is_dir() {
+        return Err(format!("目标目录不存在: {dest_dir}"));
+    }
+
+    let file_name = src
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("无效的源路径")?;
+
+    if let Some(parent) = src.parent() {
+        if is_same_path(parent, &dst_dir) {
+            return Ok(src.to_string_lossy().to_string());
+        }
+    }
+
+    if src_meta.is_dir() && is_same_or_descendant(&src, &dst_dir) {
+        return Err("不能将目录移动到其自身或子目录内".to_string());
+    }
+
+    let target = dst_dir.join(file_name);
+    if target.exists() {
+        return Err(format!("目标目录已存在同名项: {file_name}"));
+    }
+
+    match fs::rename(&src, &target) {
+        Ok(()) => Ok(target.to_string_lossy().to_string()),
+        Err(rename_err) => {
+            // Cross-device fallback: copy then remove
+            let mut entries = 0usize;
+            let mut bytes = 0u64;
+            scan_copy_budget(&src, &mut entries, &mut bytes)
+                .map_err(|_| format!("移动失败: {rename_err}"))?;
+            if src_meta.is_dir() {
+                copy_dir_recursive(&src, &target)
+                    .map_err(|e| format!("移动失败: {rename_err} ({e})"))?;
+                fs::remove_dir_all(&src).map_err(|e| format!("移动后清理源目录失败: {e}"))?;
+            } else {
+                fs::copy(&src, &target)
+                    .map_err(|e| format!("移动失败: {rename_err} ({e})"))?;
+                fs::remove_file(&src).map_err(|e| format!("移动后清理源文件失败: {e}"))?;
+            }
+            Ok(target.to_string_lossy().to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn move_entry(src_path: String, dest_dir: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || move_entry_inner(&src_path, &dest_dir))
+        .await
+        .map_err(|e| format!("移动任务异常: {e}"))?
+}
+
+pub fn copy_entry_inner(src_path: &str, dest_dir: &str) -> Result<String, String> {
+    let src = PathBuf::from(src_path);
+    let dst_dir = PathBuf::from(dest_dir);
+
+    let src_meta = fs::symlink_metadata(&src).map_err(|_| format!("源文件或目录不存在: {src_path}"))?;
+    if !dst_dir.is_dir() {
+        return Err(format!("目标目录不存在: {dest_dir}"));
+    }
+
+    let file_name = src
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("无效的源路径")?;
+
+    if src_meta.is_dir() && is_same_or_descendant(&src, &dst_dir) {
+        return Err("不能将目录复制到其自身或子目录内".to_string());
+    }
+
+    let mut entries = 0usize;
+    let mut bytes = 0u64;
+    scan_copy_budget(&src, &mut entries, &mut bytes)?;
+
+    let target = next_available_copy_path(&dst_dir, file_name, src_meta.is_dir());
+    if src_meta.is_dir() {
+        copy_dir_recursive(&src, &target)?;
+    } else {
+        fs::copy(&src, &target).map_err(|e| format!("复制文件失败: {e}"))?;
+    }
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn copy_entry(src_path: String, dest_dir: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || copy_entry_inner(&src_path, &dest_dir))
+        .await
+        .map_err(|e| format!("复制任务异常: {e}"))?
+}
+
 #[tauri::command]
 pub fn trash_entry(path: String) -> Result<(), String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -727,5 +948,84 @@ mod tests {
         let gone = dir_signature_of(&dir_str);
         assert!(!gone.exists);
         assert_eq!(gone.modified_ms, 0);
+    }
+
+    #[test]
+    fn move_entry_moves_files_and_dirs_and_rejects_conflicts_and_cycles() {
+        let dir = make_temp_dir("move-entry");
+        let src_dir = dir.join("src");
+        let sibling_prefix_dir = dir.join("src-tauri");
+        let nested_dir = src_dir.join("nested");
+        fs::create_dir_all(&nested_dir).unwrap();
+        fs::create_dir_all(&sibling_prefix_dir).unwrap();
+
+        let file_a = src_dir.join("a.md");
+        fs::write(&file_a, "hello").unwrap();
+        let existing_a = sibling_prefix_dir.join("a.md");
+        fs::write(&existing_a, "keep-me").unwrap();
+
+        // Name collision must be rejected without overwriting
+        let conflict = move_entry_inner(
+            &file_a.to_string_lossy(),
+            &sibling_prefix_dir.to_string_lossy(),
+        );
+        assert!(conflict.is_err());
+        assert_eq!(fs::read_to_string(&existing_a).unwrap(), "keep-me");
+        assert!(file_a.exists());
+
+        // Moving directory into itself or descendant must fail
+        assert!(move_entry_inner(&src_dir.to_string_lossy(), &src_dir.to_string_lossy()).is_err());
+        assert!(move_entry_inner(&src_dir.to_string_lossy(), &nested_dir.to_string_lossy()).is_err());
+
+        // Moving `src` into `src-tauri` (shared string prefix, different path segment) must succeed
+        let moved_dir = move_entry_inner(
+            &src_dir.to_string_lossy(),
+            &sibling_prefix_dir.to_string_lossy(),
+        )
+        .unwrap();
+        assert!(!src_dir.exists());
+        assert!(Path::new(&moved_dir).join("a.md").exists());
+        assert!(Path::new(&moved_dir).join("nested").is_dir());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copy_entry_duplicates_with_unique_names_and_rejects_cycles() {
+        let dir = make_temp_dir("copy-entry");
+        let note = dir.join("note.md");
+        fs::write(&note, "body").unwrap();
+        let dotfile = dir.join(".env");
+        fs::write(&dotfile, "K=V").unwrap();
+
+        // Same-directory duplicates get incremental "copy" suffixes
+        let copy1 = copy_entry_inner(&note.to_string_lossy(), &dir.to_string_lossy()).unwrap();
+        let copy2 = copy_entry_inner(&note.to_string_lossy(), &dir.to_string_lossy()).unwrap();
+        assert!(copy1.ends_with("note copy.md"));
+        assert!(copy2.ends_with("note copy 2.md"));
+        assert_eq!(fs::read_to_string(&copy1).unwrap(), "body");
+        assert_eq!(fs::read_to_string(&copy2).unwrap(), "body");
+
+        let dot_copy =
+            copy_entry_inner(&dotfile.to_string_lossy(), &dir.to_string_lossy()).unwrap();
+        assert!(dot_copy.ends_with(".env copy"));
+
+        // Recursive directory copy and cycle guard
+        let sub = dir.join("docs");
+        let sub_child = sub.join("inner");
+        fs::create_dir_all(&sub_child).unwrap();
+        fs::write(sub_child.join("x.md"), "deep").unwrap();
+
+        assert!(copy_entry_inner(&sub.to_string_lossy(), &sub.to_string_lossy()).is_err());
+        assert!(copy_entry_inner(&sub.to_string_lossy(), &sub_child.to_string_lossy()).is_err());
+
+        let sub_copy = copy_entry_inner(&sub.to_string_lossy(), &dir.to_string_lossy()).unwrap();
+        assert!(sub_copy.ends_with("docs copy"));
+        assert_eq!(
+            fs::read_to_string(Path::new(&sub_copy).join("inner").join("x.md")).unwrap(),
+            "deep"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

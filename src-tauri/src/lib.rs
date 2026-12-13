@@ -87,6 +87,8 @@ pub fn run() {
             fs::save_pasted_image,
             fs::create_entry,
             fs::rename_entry,
+            fs::move_entry,
+            fs::copy_entry,
             fs::trash_entry,
             fs::path_kind,
             fs::reveal_in_explorer,
