@@ -10,6 +10,8 @@ import {
   Trash2,
   Pencil,
   Copy,
+  Scissors,
+  ClipboardPaste,
   FolderOpen,
   RefreshCw,
   Search,
@@ -23,6 +25,7 @@ import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { usePlatform } from "../../hooks/usePlatform";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { dirname, isPathInside, isSamePath } from "../../utils/pathUtils";
 import {
   FileTypeIcon,
   gitStatusTextClass,
@@ -40,6 +43,29 @@ interface InlineEditState {
   targetPath?: string;
   value: string;
 }
+
+interface TreeClipboard {
+  mode: "copy" | "cut";
+  path: string;
+  name: string;
+  isDir: boolean;
+}
+
+interface DragState {
+  srcPath: string;
+  srcName: string;
+  srcIsDir: boolean;
+  srcParent: string;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  active: boolean;
+  dropTargetDir: string | null;
+}
+
+const DRAG_THRESHOLD_PX = 5;
+const HOVER_EXPAND_MS = 600;
 
 type FlatTreeRow =
   | {
@@ -106,6 +132,7 @@ export function ProjectTree() {
 
   const setLeftOpen = useUiStore((s) => s.setLeftOpen);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
+  const pushToast = useUiStore((s) => s.pushToast);
   const { isMobile } = usePlatform();
 
   const staged = useGitStore((s) => s.staged);
@@ -116,14 +143,31 @@ export function ProjectTree() {
   const [speedSearch, setSpeedSearch] = useState("");
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(500);
+  const [clipboard, setClipboard] = useState<TreeClipboard | null>(null);
+  const [dragState, setDragState] = useState<DragState | null>(null);
 
   const treeScrollRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const suppressNextClickRef = useRef(false);
+  const hoverExpandTimerRef = useRef<number | null>(null);
+  const hoverExpandDirRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setClipboard(null);
+    dragRef.current = null;
+    setDragState(null);
+  }, [rootPath]);
 
   useEffect(() => {
     const onEscape = () => {
       setInlineEdit(null);
       setDeleteConfirm(null);
       setSpeedSearch("");
+      setClipboard((prev) => (prev?.mode === "cut" ? null : prev));
+      if (dragRef.current) {
+        dragRef.current = null;
+        setDragState(null);
+      }
     };
     window.addEventListener("houxue:escape", onEscape);
     return () => window.removeEventListener("houxue:escape", onEscape);
@@ -240,6 +284,206 @@ export function ProjectTree() {
     if (idx >= 0) scrollToRowIndex(idx);
   }, [selectedPath, flatRows]);
 
+  const performMove = async (srcPath: string, srcName: string, destDir: string): Promise<boolean> => {
+    if (!rootPath) return false;
+    if (isSamePath(srcPath, rootPath)) return false;
+    const srcParent = dirname(srcPath);
+    if (isSamePath(srcParent, destDir)) return false;
+    if (isSamePath(srcPath, destDir) || isPathInside(srcPath, destDir)) {
+      pushToast("warning", "Cannot move a folder into itself or a subfolder");
+      return false;
+    }
+    try {
+      const nextPath = await backend.moveEntry(srcPath, destDir);
+      renameTabPath(srcPath, nextPath);
+      await expandDir(destDir);
+      await refreshDir(destDir);
+      if (!isSamePath(srcParent, destDir)) {
+        await refreshDir(srcParent);
+      }
+      setSelectedPath(nextPath);
+      await useGitStore.getState().refreshStatus(rootPath);
+      setStatusMessage(`Moved: ${srcName}`);
+      return true;
+    } catch (err) {
+      const msg = String(err);
+      pushToast("error", `Move failed: ${msg}`);
+      setStatusMessage(`Move failed: ${msg}`);
+      return false;
+    }
+  };
+
+  const pasteIntoDir = async (destDir: string) => {
+    if (!clipboard || !rootPath) return;
+    const item = clipboard;
+    if (item.isDir && (isSamePath(item.path, destDir) || isPathInside(item.path, destDir))) {
+      pushToast(
+        "warning",
+        `Cannot ${item.mode === "cut" ? "move" : "copy"} a folder into itself or a subfolder`,
+      );
+      return;
+    }
+
+    if (item.mode === "cut") {
+      if (isSamePath(dirname(item.path), destDir)) {
+        setClipboard(null);
+        return;
+      }
+      const ok = await performMove(item.path, item.name, destDir);
+      if (ok) {
+        setClipboard(null);
+      } else {
+        const kind = await backend.pathKind(item.path).catch(() => "missing" as const);
+        if (kind === "missing") setClipboard(null);
+      }
+      return;
+    }
+
+    try {
+      const nextPath = await backend.copyEntry(item.path, destDir);
+      await expandDir(destDir);
+      await refreshDir(destDir);
+      setSelectedPath(nextPath);
+      await useGitStore.getState().refreshStatus(rootPath);
+      setStatusMessage(`Copied: ${item.name}`);
+    } catch (err) {
+      const msg = String(err);
+      pushToast("error", `Copy failed: ${msg}`);
+      setStatusMessage(`Copy failed: ${msg}`);
+      const kind = await backend.pathKind(item.path).catch(() => "missing" as const);
+      if (kind === "missing") setClipboard(null);
+    }
+  };
+
+  const performMoveRef = useRef(performMove);
+  performMoveRef.current = performMove;
+  const flatRowsRef = useRef(flatRows);
+  flatRowsRef.current = flatRows;
+
+  // Pointer-based drag-and-drop move (avoids Tauri WebView2 HTML5 dragDropEnabled conflicts)
+  useEffect(() => {
+    const clearHoverExpand = () => {
+      if (hoverExpandTimerRef.current !== null) {
+        window.clearTimeout(hoverExpandTimerRef.current);
+        hoverExpandTimerRef.current = null;
+      }
+      hoverExpandDirRef.current = null;
+    };
+
+    const resolveDropTarget = (clientX: number, clientY: number, cur: DragState): string | null => {
+      const el = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>("[data-tree-path]");
+      if (!el) return null;
+      const hitPath = el.dataset.treePath;
+      if (!hitPath) return null;
+
+      const hitRow = flatRowsRef.current.find(
+        (r) => r.kind !== "inline-new" && isSamePath(r.path, hitPath),
+      );
+      if (!hitRow || hitRow.kind === "inline-new") return null;
+
+      const candidateDir = hitRow.isDir ? hitRow.path : hitRow.parentDir;
+      if (!candidateDir) return null;
+      if (isSamePath(candidateDir, cur.srcParent)) return null;
+      if (
+        cur.srcIsDir &&
+        (isSamePath(cur.srcPath, candidateDir) || isPathInside(cur.srcPath, candidateDir))
+      ) {
+        return null;
+      }
+      return candidateDir;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const cur = dragRef.current;
+      if (!cur) return;
+
+      const dx = e.clientX - cur.startX;
+      const dy = e.clientY - cur.startY;
+      let active = cur.active;
+      if (!active && Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
+        active = true;
+        suppressNextClickRef.current = true;
+      }
+      if (!active) return;
+
+      // Auto-scroll tree viewport when dragging near top/bottom edge
+      const scrollEl = treeScrollRef.current;
+      if (scrollEl) {
+        const rect = scrollEl.getBoundingClientRect();
+        if (e.clientY < rect.top + 26 && scrollEl.scrollTop > 0) {
+          scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop - 10);
+          setScrollTop(scrollEl.scrollTop);
+        } else if (e.clientY > rect.bottom - 26) {
+          scrollEl.scrollTop += 10;
+          setScrollTop(scrollEl.scrollTop);
+        }
+      }
+
+      const dropTargetDir = resolveDropTarget(e.clientX, e.clientY, cur);
+      const next: DragState = {
+        ...cur,
+        active,
+        x: e.clientX,
+        y: e.clientY,
+        dropTargetDir,
+      };
+      dragRef.current = next;
+      setDragState(next);
+
+      // Hover-to-expand collapsed directory after 600ms
+      const expanded = useWorkspaceStore.getState().expandedDirs;
+      if (dropTargetDir && !expanded[dropTargetDir]) {
+        if (!hoverExpandDirRef.current || !isSamePath(hoverExpandDirRef.current, dropTargetDir)) {
+          clearHoverExpand();
+          hoverExpandDirRef.current = dropTargetDir;
+          hoverExpandTimerRef.current = window.setTimeout(() => {
+            void useWorkspaceStore.getState().expandDir(dropTargetDir);
+            hoverExpandTimerRef.current = null;
+          }, HOVER_EXPAND_MS);
+        }
+      } else {
+        clearHoverExpand();
+      }
+    };
+
+    const finishDrag = (commit: boolean) => {
+      const cur = dragRef.current;
+      clearHoverExpand();
+      if (!cur) return;
+      dragRef.current = null;
+      setDragState(null);
+      if (cur.active) {
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 0);
+        if (commit && cur.dropTargetDir) {
+          void performMoveRef.current(cur.srcPath, cur.srcName, cur.dropTargetDir);
+        }
+      }
+    };
+
+    const onPointerUp = () => finishDrag(true);
+    const onPointerCancel = () => finishDrag(false);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && dragRef.current) {
+        e.preventDefault();
+        finishDrag(false);
+      }
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      clearHoverExpand();
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
   const showTreeContextMenu = (x: number, y: number, node: FileNode | null) => {
     if (!rootPath) return;
     const targetDir = node
@@ -289,6 +533,32 @@ export function ProjectTree() {
       items.push(
         { divider: true },
         {
+          label: "Cut",
+          shortcut: "Ctrl+X",
+          icon: <Scissors size={13} strokeWidth={1.6} />,
+          onClick: () => {
+            setClipboard({ mode: "cut", path: node.path, name: node.name, isDir: node.isDir });
+            setStatusMessage(`Cut: ${node.name}`);
+          },
+        },
+        {
+          label: "Copy",
+          shortcut: "Ctrl+C",
+          icon: <Copy size={13} strokeWidth={1.6} />,
+          onClick: () => {
+            setClipboard({ mode: "copy", path: node.path, name: node.name, isDir: node.isDir });
+            setStatusMessage(`Copied: ${node.name}`);
+          },
+        },
+        {
+          label: "Paste",
+          shortcut: "Ctrl+V",
+          disabled: !clipboard,
+          icon: <ClipboardPaste size={13} strokeWidth={1.6} />,
+          onClick: () => void pasteIntoDir(targetDir),
+        },
+        { divider: true },
+        {
           label: "Rename...",
           shortcut: "F2",
           icon: <Pencil size={13} strokeWidth={1.6} />,
@@ -307,6 +577,17 @@ export function ProjectTree() {
           danger: true,
           icon: <Trash2 size={13} strokeWidth={1.6} />,
           onClick: () => setDeleteConfirm(node),
+        },
+      );
+    } else {
+      items.push(
+        { divider: true },
+        {
+          label: "Paste",
+          shortcut: "Ctrl+V",
+          disabled: !clipboard,
+          icon: <ClipboardPaste size={13} strokeWidth={1.6} />,
+          onClick: () => void pasteIntoDir(rootPath),
         },
       );
     }
@@ -438,6 +719,61 @@ export function ProjectTree() {
       return;
     }
     if (!rootPath || inlineEdit) return;
+    const targetEl = e.target as HTMLElement | null;
+    if (
+      targetEl &&
+      (targetEl.tagName === "INPUT" ||
+        targetEl.tagName === "TEXTAREA" ||
+        targetEl.isContentEditable)
+    ) {
+      return;
+    }
+
+    // Clear cut clipboard on Escape when speed search is inactive
+    if (!speedSearch && clipboard?.mode === "cut" && e.key === "Escape") {
+      e.preventDefault();
+      setClipboard(null);
+      setStatusMessage("Cut cancelled");
+      return;
+    }
+
+    // In-tree Copy / Cut / Paste (scoped to ProjectTree focus)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+      const lowerKey = e.key.toLowerCase();
+      if (lowerKey === "c" || lowerKey === "x" || lowerKey === "v") {
+        const navRows = flatRows.filter(
+          (r): r is Exclude<FlatTreeRow, { kind: "inline-new" }> => r.kind !== "inline-new",
+        );
+        const curIdx = selectedPath
+          ? navRows.findIndex((it) => isSamePath(it.path, selectedPath))
+          : -1;
+        const curRow = curIdx >= 0 ? navRows[curIdx] : navRows[0];
+        if (!curRow) return;
+
+        if (lowerKey === "c" || lowerKey === "x") {
+          if (curRow.kind === "node") {
+            e.preventDefault();
+            e.stopPropagation();
+            const mode = lowerKey === "x" ? "cut" : "copy";
+            setClipboard({
+              mode,
+              path: curRow.node.path,
+              name: curRow.node.name,
+              isDir: curRow.node.isDir,
+            });
+            setStatusMessage(`${mode === "cut" ? "Cut" : "Copied"}: ${curRow.node.name}`);
+          }
+          return;
+        }
+        if (lowerKey === "v" && clipboard) {
+          e.preventDefault();
+          e.stopPropagation();
+          const destDir = curRow.isDir ? curRow.path : (curRow.parentDir ?? rootPath);
+          void pasteIntoDir(destDir);
+          return;
+        }
+      }
+    }
 
     // Speed Search typing (IntelliJ style: focus tree and type to locate)
     if (speedSearch && e.key === "Escape") {
@@ -733,6 +1069,9 @@ export function ProjectTree() {
 
                 if (row.kind === "root") {
                   const isSelected = selectedPath === rootPath;
+                  const isDropTarget =
+                    Boolean(dragState?.active && dragState.dropTargetDir) &&
+                    isSamePath(dragState!.dropTargetDir!, rootPath);
                   return (
                     <div
                       key={row.path}
@@ -740,6 +1079,7 @@ export function ProjectTree() {
                       data-longpress
                       style={{ height: `${ROW_HEIGHT}px` }}
                       onClick={() => {
+                        if (suppressNextClickRef.current) return;
                         setSelectedPath(rootPath);
                         void toggleDir(rootPath);
                       }}
@@ -750,7 +1090,11 @@ export function ProjectTree() {
                         showTreeContextMenu(e.clientX, e.clientY, null);
                       }}
                       className={`idea-tree-row px-1.5 flex items-center gap-1 cursor-pointer text-[12px] ${
-                        isSelected ? "selected" : "hover:bg-[#EDF5FC]"
+                        isDropTarget
+                          ? "bg-[#D4E7FB] ring-1 ring-inset ring-[#3574F0]"
+                          : isSelected
+                            ? "selected"
+                            : "hover:bg-[#EDF5FC]"
                       }`}
                     >
                       <span className="w-3.5 h-3.5 flex items-center justify-center text-[#6E6E6E]">
@@ -783,6 +1127,14 @@ export function ProjectTree() {
                   inlineEdit.targetPath?.toLowerCase() === node.path.toLowerCase();
                 const gitInfo = statusByRel.get(node.relativePath.replace(/\\/g, "/"));
                 const isIgnored = node.isDir && isIgnoredDirName(node.name);
+                const isCut =
+                  clipboard?.mode === "cut" && isSamePath(clipboard.path, node.path);
+                const isDraggingSelf =
+                  Boolean(dragState?.active) && isSamePath(dragState!.srcPath, node.path);
+                const isDropTarget =
+                  node.isDir &&
+                  Boolean(dragState?.active && dragState.dropTargetDir) &&
+                  isSamePath(dragState!.dropTargetDir!, node.path);
 
                 return (
                   <div
@@ -793,7 +1145,23 @@ export function ProjectTree() {
                       height: `${ROW_HEIGHT}px`,
                       paddingLeft: `${depth * 14 + 6}px`,
                     }}
+                    onPointerDown={(e) => {
+                      if (isMobile || e.button !== 0 || inlineEdit) return;
+                      dragRef.current = {
+                        srcPath: node.path,
+                        srcName: node.name,
+                        srcIsDir: node.isDir,
+                        srcParent: row.parentDir,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        x: e.clientX,
+                        y: e.clientY,
+                        active: false,
+                        dropTargetDir: null,
+                      };
+                    }}
                     onClick={() => {
+                      if (suppressNextClickRef.current) return;
                       setSelectedPath(node.path);
                       if (node.isDir) {
                         void toggleDir(node.path);
@@ -808,8 +1176,12 @@ export function ProjectTree() {
                       showTreeContextMenu(e.clientX, e.clientY, node);
                     }}
                     className={`idea-tree-row flex items-center gap-1 pr-2 cursor-pointer text-[12px] ${
-                      isSelected ? "selected" : "hover:bg-[#EDF5FC]"
-                    }`}
+                      isDropTarget
+                        ? "bg-[#D4E7FB] ring-1 ring-inset ring-[#3574F0]"
+                        : isSelected
+                          ? "selected"
+                          : "hover:bg-[#EDF5FC]"
+                    } ${isCut || isDraggingSelf ? "opacity-50" : ""}`}
                   >
                     <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-[#6E6E6E]">
                       {node.isDir ? (
@@ -853,6 +1225,25 @@ export function ProjectTree() {
           </div>
         )}
       </div>
+
+      {/* 拖拽移动跟随浮层 */}
+      {dragState?.active && (
+        <div
+          style={{
+            left: `${dragState.x + 12}px`,
+            top: `${dragState.y + 10}px`,
+          }}
+          className="fixed z-[120] pointer-events-none px-2 py-0.5 rounded-[2px] bg-[#FFFFFF] border border-[#3574F0] shadow-md flex items-center gap-1.5 text-[11.5px] text-[#000000]"
+        >
+          <FileTypeIcon name={dragState.srcName} isDir={dragState.srcIsDir} size={13} />
+          <span className="font-medium max-w-[180px] truncate">{dragState.srcName}</span>
+          {dragState.dropTargetDir && (
+            <span className="text-[10.5px] text-[#3574F0] max-w-[140px] truncate">
+              → {dragState.dropTargetDir.split(/[\\/]/).pop() || dragState.dropTargetDir}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* 删除二次确认弹窗 */}
       {deleteConfirm && (
