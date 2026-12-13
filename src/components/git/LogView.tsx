@@ -11,9 +11,12 @@ import {
   FolderOpen,
   FolderTree,
   GitBranch,
+  GitCommitHorizontal,
   RefreshCw,
+  RotateCcw,
   Tag,
   Trash2,
+  Undo2,
   Upload,
   X,
 } from "lucide-react";
@@ -352,11 +355,14 @@ export function LogView() {
   const logFilter = useGitStore((s) => s.logFilter);
   const logBranch = useGitStore((s) => s.logBranch);
   const currentBranch = useGitStore((s) => s.branch);
+  const operationState = useGitStore((s) => s.operationState);
+  const busyAction = useGitStore((s) => s.busyAction);
   const selectedCommit = useGitStore((s) => s.selectedCommit);
   const commitFiles = useGitStore((s) => s.commitFiles);
   const commitBranches = useGitStore((s) => s.commitBranches);
   const selectedCommitFile = useGitStore((s) => s.selectedCommitFile);
-  const selectedDiff = useGitStore((s) => s.selectedDiff);
+  const commitDiff = useGitStore((s) => s.commitDiff);
+  const commitDiffLoading = useGitStore((s) => s.commitDiffLoading);
 
   const setLogFilter = useGitStore((s) => s.setLogFilter);
   const setLogBranch = useGitStore((s) => s.setLogBranch);
@@ -365,6 +371,8 @@ export function LogView() {
   const refreshTags = useGitStore((s) => s.refreshTags);
   const selectCommit = useGitStore((s) => s.selectCommit);
   const selectCommitFile = useGitStore((s) => s.selectCommitFile);
+  const cherryPickCommit = useGitStore((s) => s.cherryPickCommit);
+  const revertCommit = useGitStore((s) => s.revertCommit);
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -859,7 +867,42 @@ export function LogView() {
                       );
                     }
 
+                    const isDetached =
+                      !currentBranch || currentBranch === "HEAD" || currentBranch === "(detached)";
+                    const commitOpDisabled =
+                      !rootPath || operationState !== "none" || isDetached || busyAction !== null;
+
                     openContextMenu(e.clientX, e.clientY, [
+                      {
+                        label: "Cherry-Pick",
+                        icon: <GitCommitHorizontal size={13} strokeWidth={1.6} />,
+                        disabled: commitOpDisabled,
+                        onClick: () => {
+                          if (rootPath) void cherryPickCommit(rootPath, c.hash);
+                        },
+                      },
+                      {
+                        label: "Revert Commit",
+                        icon: <Undo2 size={13} strokeWidth={1.6} />,
+                        disabled: commitOpDisabled,
+                        onClick: () => {
+                          if (rootPath) void revertCommit(rootPath, c.hash);
+                        },
+                      },
+                      {
+                        label: "Reset Current Branch to Here...",
+                        icon: <RotateCcw size={13} strokeWidth={1.6} />,
+                        disabled: !rootPath || operationState !== "none" || busyAction !== null,
+                        onClick: () => {
+                          useUiStore.getState().setGitResetTarget({
+                            target: c.hash,
+                            label: shortHash,
+                            shortHash,
+                            message: c.message,
+                          });
+                        },
+                      },
+                      { divider: true },
                       {
                         label: "New Branch...",
                         icon: <GitBranch size={13} strokeWidth={1.6} />,
@@ -1020,7 +1063,7 @@ export function LogView() {
               <button
                 type="button"
                 disabled={!selectedCommitFile}
-                onClick={() => selectedCommitFile && setDiffModalOpen(true)}
+                onClick={() => selectedCommitFile && openFileDiff(selectedCommitFile)}
                 className={`w-[20px] h-[20px] rounded-[3px] flex items-center justify-center ${
                   selectedCommitFile
                     ? "text-[#333333] hover:bg-[#DFDFDF]"
@@ -1270,7 +1313,8 @@ export function LogView() {
             </div>
             <div className="flex-1 min-h-0 overflow-hidden">
               <DiffViewer
-                diff={selectedDiff}
+                diff={commitDiff}
+                loading={commitDiffLoading}
                 oldLabel={`${selectedShortHash}^ (Parent)`}
                 newLabel={`${selectedShortHash} (${selectedCommit.author})`}
               />

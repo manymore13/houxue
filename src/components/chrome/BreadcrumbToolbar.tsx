@@ -222,7 +222,14 @@ export function BreadcrumbToolbar() {
                 useUiStore.getState().toggleBottomTab("git");
                 useUiStore.getState().setBottomOpen(true);
                 setSubTab("log");
-                if (rootPath) void loadLog(rootPath, true);
+                if (rootPath) {
+                  const { commits, selectedCommit, selectCommit } = useGitStore.getState();
+                  if (commits.length === 0) {
+                    void loadLog(rootPath, true);
+                  } else if (!selectedCommit) {
+                    void selectCommit(rootPath, commits[0]);
+                  }
+                }
               }}
               className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
               title="Show History (Git Log)"

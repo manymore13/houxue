@@ -10,6 +10,7 @@ import {
   GitCommitHorizontal,
   GitMerge,
   Plus,
+  RotateCcw,
   Star,
   Tag,
   Trash2,
@@ -243,6 +244,17 @@ export function LogBranchTree({ width }: { width: number }) {
                       disabled: !rootPath || opBlocked,
                       onClick: () => {
                         if (rootPath) void rebaseBranch(rootPath, b.name);
+                      },
+                    },
+                    {
+                      label: `Reset Current Branch to '${b.name}'...`,
+                      icon: <RotateCcw size={13} strokeWidth={1.6} />,
+                      disabled: !rootPath || operationState !== "none",
+                      onClick: () => {
+                        useUiStore.getState().setGitResetTarget({
+                          target: b.name,
+                          label: b.name,
+                        });
                       },
                     },
                   ]

@@ -79,6 +79,13 @@ export interface GitNewBranchTarget {
   message?: string;
 }
 
+export interface GitResetTarget {
+  target: string;
+  label: string;
+  shortHash?: string;
+  message?: string;
+}
+
 interface UiState {
   leftWidth: number;
   bottomHeight: number;
@@ -114,6 +121,8 @@ interface UiState {
   gitNewBranchTarget: GitNewBranchTarget | null;
   gitMergeModalOpen: boolean;
   gitRebaseModalOpen: boolean;
+  gitResetTarget: GitResetTarget | null;
+  gitStashModalOpen: boolean;
   commitFocusTrigger: number;
 
   // Runtime platform capabilities (detected once on startup, never persisted)
@@ -180,6 +189,8 @@ interface UiState {
   setGitNewBranchTarget: (target: GitNewBranchTarget | null) => void;
   setGitMergeModalOpen: (v: boolean) => void;
   setGitRebaseModalOpen: (v: boolean) => void;
+  setGitResetTarget: (target: GitResetTarget | null) => void;
+  setGitStashModalOpen: (v: boolean) => void;
   closeAllModals: () => void;
   updateSettings: (patch: Partial<IdeSettings>) => void;
   adjustUiFontSize: (delta: number) => void;
@@ -249,6 +260,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   gitNewBranchTarget: null,
   gitMergeModalOpen: false,
   gitRebaseModalOpen: false,
+  gitResetTarget: null,
+  gitStashModalOpen: false,
   commitFocusTrigger: 0,
   skippedUpdateVersion: null,
   platformInfo: null,
@@ -365,6 +378,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   setGitNewBranchTarget: (target) => set({ gitNewBranchTarget: target }),
   setGitMergeModalOpen: (v) => set({ gitMergeModalOpen: v }),
   setGitRebaseModalOpen: (v) => set({ gitRebaseModalOpen: v }),
+  setGitResetTarget: (target) => set({ gitResetTarget: target }),
+  setGitStashModalOpen: (v) => set({ gitStashModalOpen: v }),
   setPlatformInfo: (info) => set({ platformInfo: info }),
   closeAllModals: () =>
     set({
@@ -387,6 +402,8 @@ export const useUiStore = create<UiState>((set, get) => ({
       gitNewBranchTarget: null,
       gitMergeModalOpen: false,
       gitRebaseModalOpen: false,
+      gitResetTarget: null,
+      gitStashModalOpen: false,
     }),
 
   updateSettings: (patch) =>

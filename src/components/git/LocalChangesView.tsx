@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Archive,
   Ban,
   Check,
   CheckSquare,
@@ -91,10 +92,13 @@ export function LocalChangesView() {
   const commit = useGitStore((s) => s.commit);
   const mergeAction = useGitStore((s) => s.mergeAction);
   const rebaseAction = useGitStore((s) => s.rebaseAction);
+  const cherryPickAction = useGitStore((s) => s.cherryPickAction);
+  const revertAction = useGitStore((s) => s.revertAction);
   const resolveConflict = useGitStore((s) => s.resolveConflict);
   const remoteOp = useGitStore((s) => s.remoteOp);
 
   const commitFocusTrigger = useUiStore((s) => s.commitFocusTrigger);
+  const setGitStashModalOpen = useUiStore((s) => s.setGitStashModalOpen);
   const keybindings = useUiStore((s) => s.keybindings);
   const fetchShortcut = getActiveShortcut("fetch", keybindings);
 
@@ -1123,6 +1127,15 @@ export function LocalChangesView() {
             className={busyAction === "Running Git Fetch..." ? "animate-pulse" : ""}
           />
         </button>
+        <button
+          type="button"
+          disabled={!rootPath}
+          onClick={() => setGitStashModalOpen(true)}
+          className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
+          title="Stash / Unstash Changes..."
+        >
+          <Archive size={13} strokeWidth={1.7} />
+        </button>
       </div>
 
       {/* 左栏：Changes / Unversioned Files 分组树 + 底部 Commit 区域 */}
@@ -1133,13 +1146,19 @@ export function LocalChangesView() {
         onKeyDown={handleTreeKeyDown}
         className="idea-tree idea-tool-surface flex flex-col min-w-[180px] shrink-0 bg-[#FFFFFF] focus:outline-none overflow-hidden"
       >
-        {/* Merging / Rebasing 状态横幅 */}
+        {/* Merging / Rebasing / Cherry-Picking / Reverting 状态横幅 */}
         {operationState !== "none" && (
           <div className="px-2 py-1.5 bg-[#FFF7E6] border-b border-[#E5C07B] text-[11.5px] shrink-0 space-y-1.5 select-none">
             <div className="flex items-center gap-1.5 text-[#8A5300] font-semibold">
               <AlertTriangle size={13} className="shrink-0 text-[#D97706]" strokeWidth={2} />
               <span className="truncate">
-                {operationState === "merging" ? "Merge in progress" : "Rebase in progress"}
+                {operationState === "merging"
+                  ? "Merge in progress"
+                  : operationState === "rebasing"
+                    ? "Rebase in progress"
+                    : operationState === "cherry-picking"
+                      ? "Cherry-Pick in progress"
+                      : "Revert in progress"}
               </span>
               <span className="ml-auto text-[10.5px] font-normal text-[#785315] shrink-0">
                 {conflictEntries.length > 0
@@ -1155,8 +1174,12 @@ export function LocalChangesView() {
                   if (!rootPath) return;
                   if (operationState === "merging") {
                     void mergeAction(rootPath, "continue");
-                  } else {
+                  } else if (operationState === "rebasing") {
                     void rebaseAction(rootPath, "continue");
+                  } else if (operationState === "cherry-picking") {
+                    void cherryPickAction(rootPath, "continue");
+                  } else {
+                    void revertAction(rootPath, "continue");
                   }
                 }}
                 title={
@@ -1188,8 +1211,12 @@ export function LocalChangesView() {
                   if (!rootPath) return;
                   if (operationState === "merging") {
                     void mergeAction(rootPath, "abort");
-                  } else {
+                  } else if (operationState === "rebasing") {
                     void rebaseAction(rootPath, "abort");
+                  } else if (operationState === "cherry-picking") {
+                    void cherryPickAction(rootPath, "abort");
+                  } else {
+                    void revertAction(rootPath, "abort");
                   }
                 }}
                 className="px-2 py-0.5 text-[11px] rounded-[2px] border border-[#D98282] bg-white hover:bg-[#FDF2F2] text-[#B91C1C] disabled:opacity-45 ml-auto"
