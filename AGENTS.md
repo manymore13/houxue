@@ -11,7 +11,7 @@
 - `src/components/chrome/`：`TitleMenuBar.tsx`（级联菜单）、`BreadcrumbToolbar.tsx`、`StatusBar.tsx`（可点击切换 EOL/缩进/只读/Power Save）、`BottomToolBar.tsx`、`BranchDropdown.tsx`、`ToastContainer.tsx`
 - `src/components/editor/`：`CodeMirrorEditor.tsx`（CM6 + `Compartment` 动态排版/主题/只读）、`EditorWorkspace.tsx`、`MarkdownPreview.tsx`、`TabBar.tsx`
 - `src/components/git/`：`GitPanel.tsx`、`LocalChangesView.tsx`、`LogView.tsx`、`LogBranchTree.tsx`、`DiffViewer.tsx`、`ImageDiffViewer.tsx`
-- `src/components/modals/`：`SettingsModal.tsx`（主题/字体字号行高/可录制 Keymap）、`NewEntryModal.tsx`、`LocalHistoryModal.tsx`、`InvalidateCachesModal.tsx`、`QuickOpenModal.tsx`、`GlobalSearchModal.tsx`、`AboutModal.tsx`、`GitNewTagModal.tsx`、`GitDeleteTagModal.tsx`、`GitPushModal.tsx`
+- `src/components/modals/`：`SettingsModal.tsx`（主题/字体字号行高/可录制 Keymap）、`NewEntryModal.tsx`、`LocalHistoryModal.tsx`、`InvalidateCachesModal.tsx`、`QuickOpenModal.tsx`、`GlobalSearchModal.tsx`、`AboutModal.tsx`、`GitNewTagModal.tsx`、`GitDeleteTagModal.tsx`、`GitNewBranchModal.tsx`、`GitDeleteBranchModal.tsx`、`GitMergeModal.tsx`、`GitRebaseModal.tsx`、`GitResetModal.tsx`、`GitStashModal.tsx`、`GitPushModal.tsx`、`GitCloneModal.tsx`
 - `src/components/sidebar/`：`ProjectTree.tsx`、`OutlinePanel.tsx`、`ToolWindowRail.tsx`、`RightToolWindowRail.tsx`
 - `src/stores/`：`uiStore.ts`（布局/弹窗/设置/Power Save）、`editorStore.ts`（标签页/保存/只读/EOL/格式化）、`workspaceStore.ts`（目录树/最近项目/关闭项目）、`gitStore.ts`、`localHistoryStore.ts`（内存版本快照）
 - `src/services/`：`backend.ts`（统一适配器接口）、`tauriBackend.ts`（Tauri IPC）、`mockBackend.ts`（浏览器预览降级）、`sessionPersistence.ts`（即时落盘）
@@ -31,6 +31,7 @@
 4. **主题与编辑器动态配置**：
    - 通过 `document.documentElement.dataset.theme` 切换 `intellij-light` / `darcula` / `high-contrast-light`。
    - 编辑器字体、字号、行间距、缩进、换行、行号、只读、主题统一通过 `CodeMirrorEditor` 的 `Compartment` 热更新，不重建 `EditorView`。
+   - **Darcula 色值白名单**：Darcula 暗色主题依赖 `src/styles/idea-classic.css` 对固定 Tailwind 色值类的覆写（如 `bg-[#F2F7FC]` / `bg-[#EDF5FC]` / `bg-[#E3ECF7]` / `bg-[#FFF5F5]` / `bg-[#E2E2E2]` / `border-[#CFE0F0]` / `border-[#E8C4C4]` / `divide-[#F0F0F0]`）；新增弹窗或控件须优先复用已映射色值（或同步补 Darcula 覆写），并在浏览器验证时检查暗色对比度。
 5. **快捷键单一数据源**：所有全局快捷键定义于 `src/utils/keymap.ts`，由 `useGlobalShortcuts.ts` 匹配并在 `TitleMenuBar.tsx` 与 `SettingsModal.tsx` 中复用；录制快捷键时需在捕获阶段阻止事件冒泡。
 6. **文件系统同步三层（Project 树不刷新属高危回归）**：
    - 事件层：`watcher.rs` 300ms 防抖后 emit `fs:changed`（含 `rescan` 标志），前端 `useFsSync.ts` 只刷新**受影响父目录**（`applyFsEvents`）。
@@ -41,10 +42,11 @@
 8. **Git Tag 与 Push 语义**：
    - `GitPushModal`（`Ctrl+Shift+K` / 工具栏与菜单 Push / `Commit and Push...`）提供双栏待推送 Commits（含行内 Tag 徽章）+ 变更文件预览、未推送 Tag 预览（勾选 `Push tags` 时异步调用 `git_remote_tags` 与远端求差集，仅展示远端缺失的新 Tag，断网时降级提示）、`Push tags`（`Current Branch` / `All`，持久化上次偏好）与 `Force Push`（`--force-with-lease`）。
    - 后端 `git_push` 分步执行分支推送与 Tag 推送（避免 `git push --tags` 漏推分支），且 `Current Branch` 模式通过 `git tag --merged HEAD` 一并推送当前分支可达的轻量与附注 Tag（避免原生 `--follow-tags` 忽略轻量 Tag）。
+   - `GitPanel` 通过 CSS `hidden` 保持 `LocalChangesView` 与 `LogView` 常驻挂载（避免切页重建 CodeMirror 与重复拉取 Log）；`Log` 历史 Diff 使用独立的 `commitDiff` / `commitDiffLoading`，禁止复用 `LocalChangesView` 的 `selectedDiff` 以免切页时工作区 Diff 被历史 Diff 覆盖。
 9. **CI 发布约束与 AI 辅助发版流程**：
    - `.github/workflows/release.yml` 采用 `prepare` → `publish-tauri` 两阶段流水线：顶层 `concurrency` 按版本分组（`release-${{ inputs.version || github.ref }}`，`cancel-in-progress: true`），避免同版本重跑冲突；`prepare` 单 Job 解析 `v*` Tag（或 `workflow_dispatch` `version` 输入）、按版本号是否含 `-` 自动判定 `prerelease`、按 `CHANGELOG.md` 对应章节 → GitHub `generate-notes` API → `git log` 三级兜底生成 Release Notes，并预先创建/更新唯一的 Draft Release。
    - `publish-tauri` 仅构建 3 个主流 64 位安装包目标（不打绿色版/msi/rpm）：`windows-x64`（NSIS `.exe`）、`macos-universal`（Universal `.dmg`）、`linux-x64`（`.AppImage` + `.deb`）。构建前仍会幂等运行 `node scripts/release.mjs <version> --no-git` 作为兜底校验，确保 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 与 Tag 版本一致；构建后通过 `scripts/upload-release-assets.mjs` 重命名为带系统与架构名称的清晰文件名（`Houxue-<ver>-windows-x64-setup.exe` / `Houxue-<ver>-macos-universal.dmg` / `Houxue-<ver>-linux-x64.AppImage` / `Houxue-<ver>-linux-x64.deb`）并幂等上传到 Draft Release；前端 `AboutModal.tsx` 通过 `vite.config.ts` 注入的 `__APP_VERSION__` 自动读取 `package.json` 版本号。
-   - **本地 AI 辅助发版规约**（当用户要求“帮我发个新版本”/“发版”时）：检查上一个 Tag 至 `HEAD` 的 `git log` 与改动摘要，按 SemVer 判断 `patch` / `minor` / `major`（`0.x` 阶段不擅自跳至 `1.0.0`），为新版本撰写 `CHANGELOG.md` 发布说明并向用户确认版本与内容后，运行 `node scripts/release.mjs <version> --no-git` 同步全部版本号文件并执行 `npm run check:versions` 校验一致，将 `CHANGELOG.md` 与版本号文件一并提交（如 `chore(release): prepare vX.Y.Z`），再打 `vX.Y.Z` Tag 并推送触发 CI。
+   - **本地 AI 辅助发版规约**（当用户要求“帮我发个新版本”/“发版”时）：检查上一个 Tag 至 `HEAD` 的 `git log` 与改动摘要，按 SemVer 判断 `patch` / `minor` / `major`（`0.x` 阶段不擅自跳至 `1.0.0`），为新版本撰写 `CHANGELOG.md` 发布说明并向用户确认版本与内容。因 `main` 分支开启 PR 与 4/4 CI 保护，须先从最新 `main` 切出 `chore/release-vX.Y.Z` 分支，运行 `node scripts/release.mjs <version> --no-git` 同步全部版本号文件并执行 `npm run check:versions` 校验一致，将 `CHANGELOG.md` 与版本号文件提交（`chore(release): prepare vX.Y.Z`）并提 PR；待 PR 合并进 `main` 后，切回 `main` 拉取最新提交再打 `vX.Y.Z` Tag 并推送触发 `release.yml`。
 
 10. **应用图标（exe 内嵌资源）更新陷阱**：
    - 图标是**编译期**写进 exe 的 Windows 资源（RT_GROUP_ICON），改 `src-tauri/icons/*` 不会影响已存在的二进制；已安装副本与正在运行的进程都保持旧图标。
@@ -56,6 +58,10 @@
 
 11. **Git 凭据传递路径**：令牌只能通过 `GIT_CONFIG_*` 环境变量（`http.<scope>.extraheader` + 置空 `credential.helper`）传给 `git`，**禁止**写进命令行参数（同机进程可读）或内嵌进 clone URL（会进 `.git/config`）。因此 `git_clone` 的 `origin` 天然是干净 URL，不要恢复 `remote set-url` 的补丁式写法。
 12. **阻塞 IO 必须下沉**：`read_dir`、`write_file`、`create_entry`、`save_pasted_image`、`rename_entry`、`trash_entry`、`path_kind`、`dir_signatures`、`reveal_in_explorer` 均为 `async fn` + `tokio::task::spawn_blocking`；同步实现以 `*_sync` 保留给单元测试调用。新增同类命令必须照此办理，否则会阻塞 IPC 线程冻结窗口。
+13. **Git 测试确定性与自举调试避坑**：
+   - `git_log(..., None)` 默认遍历 `--branches` 按秒级时间戳排序，在高速 macOS/Ubuntu CI 上同秒提交顺序不确定；测试断言当前分支 `HEAD` 时必须显式传 `Some("HEAD")`。
+   - `git branch -d` 只要分支与上游 `@{u}` 同步即允许删除，测试“未合并拒绝删除”须构造领先上游（或无上游）的提交。
+   - Windows 上 `houxue.exe` 运行中会导致 `cargo test` 链接失败（`os error 5`），可用 `cargo test --manifest-path src-tauri/Cargo.toml --lib` 单独跑全量 Rust 单元测试；需在 Houxue 桌面端操作自身仓库时，用 `npm run tauri build -- --debug --no-bundle` 编译独立 exe，避免 `tauri dev` 监听 `src-tauri/` 变动强杀进程。
 
 ## 4. 常用命令与验证标准
 - 前端浏览器预览：`npm run dev`（`http://localhost:5173/`）
