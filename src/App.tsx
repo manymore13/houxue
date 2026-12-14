@@ -17,7 +17,7 @@ import { useWorkspaceStore } from "./stores/workspaceStore";
 import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
 import { useFsSync } from "./hooks/useFsSync";
 import { useLongPressMenu } from "./hooks/useLongPressMenu";
-import { useNarrowViewport } from "./hooks/useNarrowViewport";
+import { useNarrowViewport, useViewportTier } from "./hooks/useNarrowViewport";
 import { useKeyboardInset } from "./hooks/useKeyboardInset";
 import { applyUiFontToDocument } from "./utils/uiFont";
 import { isSamePath } from "./utils/pathUtils";
@@ -97,6 +97,7 @@ export default function App() {
   const setLeftOpen = useUiStore((s) => s.setLeftOpen);
   const setWindowFocused = useUiStore((s) => s.setWindowFocused);
 
+  const viewportTier = useViewportTier();
   const isNarrow = useNarrowViewport();
   const keyboardInset = useKeyboardInset();
 
@@ -157,7 +158,11 @@ export default function App() {
     };
   }, []);
 
-  // Expose the detected platform to CSS so layout/inset rules can branch on it
+  // Expose the detected platform & viewport tier to CSS so layout/inset rules can branch on them
+  useEffect(() => {
+    document.documentElement.dataset.viewportTier = viewportTier;
+  }, [viewportTier]);
+
   useEffect(() => {
     if (!platformInfo) return;
     const root = document.documentElement;
@@ -165,15 +170,16 @@ export default function App() {
     root.classList.toggle("platform-mobile", platformInfo.kind !== "desktop");
   }, [platformInfo]);
 
-  // Lazy-activate Terminal only when the platform can host one. Mobile has no
-  // PTY, so a restored "terminal" tab would render an empty panel.
+  // Lazy-activate Terminal only when the platform supports one (desktop PTY or
+  // mobile built-in Workspace Shell).
   useEffect(() => {
     if (!platformInfo) return;
-    if (bottomTab === "terminal" && !platformInfo.supportsLocalPty) {
+    const canHostTerminal = platformInfo.supportsTerminal ?? true;
+    if (bottomTab === "terminal" && !canHostTerminal) {
       toggleBottomTab("git");
       return;
     }
-    if (bottomOpen && bottomTab === "terminal" && platformInfo.supportsLocalPty) {
+    if (bottomOpen && bottomTab === "terminal" && canHostTerminal) {
       setTerminalActivated(true);
     }
   }, [bottomOpen, bottomTab, platformInfo]);

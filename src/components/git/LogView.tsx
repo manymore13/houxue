@@ -27,6 +27,7 @@ import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { useNarrowViewport } from "../../hooks/useNarrowViewport";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
 import { buildCommitGraph, type CommitGraphRow } from "../../utils/gitGraph";
 import {
@@ -379,7 +380,17 @@ export function LogView() {
   const rightPaneRef = useRef<HTMLDivElement>(null);
 
   const [layout, setLayout] = useState<LogPaneLayout>(loadSavedLayout);
-  const [branchesVisible, setBranchesVisible] = useState(true);
+  const [branchesVisible, setBranchesVisible] = useState(
+    () => typeof window === "undefined" || window.innerWidth >= 900,
+  );
+  const isNarrow = useNarrowViewport();
+  const wasNarrowRef = useRef(isNarrow);
+  useEffect(() => {
+    if (isNarrow && !wasNarrowRef.current) {
+      setBranchesVisible(false);
+    }
+    wasNarrowRef.current = isNarrow;
+  }, [isNarrow]);
   const [groupByDir, setGroupByDir] = useState(true);
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
   const [diffModalOpen, setDiffModalOpen] = useState(false);
@@ -430,6 +441,21 @@ export function LogView() {
   useEffect(() => {
     return () => clearRefPopoverTimer();
   }, []);
+
+  // Close ref popover on outside tap/click (especially on touch tablets where
+  // mouseleave does not fire).
+  useEffect(() => {
+    if (!refPopover) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-ref-popover]") || target?.closest(".idea-ref-cluster")) {
+        return;
+      }
+      setRefPopover(null);
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [refPopover]);
 
   useEffect(() => {
     try {
@@ -681,12 +707,19 @@ export function LogView() {
     rootPath?.replace(/\\/g, "/").split("/").filter(Boolean).pop() || "Repository";
   const rootExpanded = !collapsedDirs["__root__"];
 
+  const effectiveBranchWidth = isNarrow
+    ? Math.min(layout.branchWidth, 160)
+    : layout.branchWidth;
+  const effectiveRightWidth = isNarrow
+    ? Math.min(layout.rightWidth, 240)
+    : layout.rightWidth;
+
   return (
     <div ref={containerRef} className="h-full flex min-h-0 overflow-hidden bg-[#FFFFFF]">
       {/* 左栏：IntelliJ 风格分支 & 标签树 */}
       {branchesVisible && (
         <>
-          <LogBranchTree width={layout.branchWidth} />
+          <LogBranchTree width={effectiveBranchWidth} />
           <div
             onPointerDown={startResizeCol("branch")}
             onDoubleClick={() => setLayout((p) => ({ ...p, branchWidth: DEFAULT_BRANCH_WIDTH }))}
@@ -699,7 +732,7 @@ export function LogView() {
       {/* 中栏：Commit 表格（Message + Refs | Author | Date） */}
       <div
         tabIndex={0}
-        className="idea-tree flex-1 min-w-[280px] flex flex-col focus:outline-none overflow-hidden"
+        className="idea-tree flex-1 min-w-[200px] flex flex-col focus:outline-none overflow-hidden"
       >
         {/* 顶部工具栏 */}
         <div className="h-[26px] px-1.5 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center gap-1 shrink-0">
@@ -797,6 +830,7 @@ export function LogView() {
               return (
                 <div
                   key={c.hash}
+                  data-longpress
                   onClick={() => rootPath && void selectCommit(rootPath, c)}
                   onContextMenu={(e) => {
                     e.preventDefault();
@@ -974,6 +1008,14 @@ export function LogView() {
                       <span
                         onMouseEnter={(e) => openRefPopover(e.currentTarget, c.hash, refs)}
                         onMouseLeave={scheduleCloseRefPopover}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (refPopover?.commitHash === c.hash) {
+                            setRefPopover(null);
+                          } else {
+                            openRefPopover(e.currentTarget, c.hash, refs);
+                          }
+                        }}
                         className="idea-ref-cluster h-full inline-flex items-center gap-1 shrink-0 ml-auto pl-1.5 pr-1 max-w-[46%] overflow-hidden"
                       >
                         <span className="inline-flex items-center shrink-0">
@@ -994,26 +1036,28 @@ export function LogView() {
                     )}
                   </div>
 
-                  {/* 列 2：作者（可拖拽微调宽度） */}
-                  <div
-                    style={{ width: `${layout.authorWidth}px` }}
-                    className="relative h-full px-2 flex items-center shrink-0 border-l border-[#EBEBEB] text-[11.5px] text-[#595959]"
-                    title={c.email ? `${c.author} <${c.email}>` : c.author}
-                  >
-                    <span
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        startResizeCol("author")(e);
-                      }}
-                      onDoubleClick={(e) => {
-                        e.stopPropagation();
-                        setLayout((p) => ({ ...p, authorWidth: DEFAULT_AUTHOR_WIDTH }));
-                      }}
-                      className="absolute left-[-3px] top-0 bottom-0 w-[6px] cursor-col-resize z-10"
-                      title="Drag to resize Author column"
-                    />
-                    <span className="truncate">{c.author}</span>
-                  </div>
+                  {/* 列 2：作者（宽屏显示，可拖拽微调宽度） */}
+                  {!isNarrow && (
+                    <div
+                      style={{ width: `${layout.authorWidth}px` }}
+                      className="relative h-full px-2 flex items-center shrink-0 border-l border-[#EBEBEB] text-[11.5px] text-[#595959]"
+                      title={c.email ? `${c.author} <${c.email}>` : c.author}
+                    >
+                      <span
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          startResizeCol("author")(e);
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          setLayout((p) => ({ ...p, authorWidth: DEFAULT_AUTHOR_WIDTH }));
+                        }}
+                        className="absolute left-[-3px] top-0 bottom-0 w-[6px] cursor-col-resize z-10"
+                        title="Drag to resize Author column"
+                      />
+                      <span className="truncate">{c.author}</span>
+                    </div>
+                  )}
 
                   {/* 列 3：时间 */}
                   <div
@@ -1050,8 +1094,8 @@ export function LogView() {
       {/* 右栏：上下两个窗口（上：变更文件树；下：提交详情） */}
       <div
         ref={rightPaneRef}
-        style={{ width: `${layout.rightWidth}px` }}
-        className="min-w-[220px] flex flex-col shrink-0 min-h-0 overflow-hidden bg-[#FFFFFF]"
+        style={{ width: `${effectiveRightWidth}px` }}
+        className="min-w-[200px] flex flex-col shrink-0 min-h-0 overflow-hidden bg-[#FFFFFF]"
       >
         {/* 右上窗口：选中 Commit 的变更文件树 */}
         <div
@@ -1326,6 +1370,7 @@ export function LogView() {
       {/* 悬停 Commit 分支/标签区时弹出的 IntelliJ 风格 Ref 列表浮层 */}
       {refPopover && (
         <div
+          data-ref-popover
           onMouseEnter={clearRefPopoverTimer}
           onMouseLeave={scheduleCloseRefPopover}
           style={{

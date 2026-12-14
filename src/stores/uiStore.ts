@@ -208,7 +208,7 @@ interface UiState {
 }
 
 export const DEFAULT_LEFT_WIDTH = 240;
-export const DEFAULT_BOTTOM_HEIGHT = 260;
+export const DEFAULT_BOTTOM_HEIGHT = 300;
 
 /**
  * Viewport bounds for the resizable panes.

@@ -1146,7 +1146,9 @@ export function ProjectTree() {
                       paddingLeft: `${depth * 14 + 6}px`,
                     }}
                     onPointerDown={(e) => {
-                      if (isMobile || e.button !== 0 || inlineEdit) return;
+                      // Skip finger-touch drag so scrolling and 500ms long-press context menu
+                      // are never hijacked; mouse and stylus keep full drag-and-drop move.
+                      if (e.pointerType === "touch" || e.button !== 0 || inlineEdit) return;
                       dragRef.current = {
                         srcPath: node.path,
                         srcName: node.name,

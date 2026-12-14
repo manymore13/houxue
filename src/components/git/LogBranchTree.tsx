@@ -184,6 +184,7 @@ export function LogBranchTree({ width }: { width: number }) {
       return (
         <div
           key={`${scope}:${b.name}`}
+          data-longpress
           onClick={() => scheduleSelectRef(b.name)}
           onDoubleClick={() => {
             if (clickTimerRef.current !== null) {
@@ -453,6 +454,7 @@ export function LogBranchTree({ width }: { width: number }) {
                   return (
                     <div
                       key={tag}
+                      data-longpress
                       onClick={() => handleSelectRef(tag)}
                       onContextMenu={(e) => {
                         e.preventDefault();
