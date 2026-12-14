@@ -1595,7 +1595,7 @@ fn pull_current_branch(root: &str) -> Result<String, String> {
         if index.has_conflicts() {
             let _ = repo.checkout_head(Some(&mut CheckoutBuilder::new().force()));
             let _ = repo.cleanup_state();
-            return Err("合并存在冲突，请在桌面端解决后重试".to_string());
+            return Err("Pull 合并存在冲突，请使用 Merge 手动合并并解决冲突".to_string());
         }
         let tree_oid = index
             .write_tree()
@@ -1827,29 +1827,135 @@ pub async fn git_create_branch(
     create_branch(&root, &name, start_point.as_deref(), checkout.unwrap_or(true))
 }
 
+fn push_delete_ref(repo: &Repository, remote_name: &str, remote_ref: &str) -> Result<(), String> {
+    init_tls();
+    let mut rem = repo
+        .find_remote(remote_name)
+        .map_err(|e| format!("找不到远程仓库 '{remote_name}': {e}"))?;
+    let mut opts = git2::PushOptions::new();
+    opts.remote_callbacks(credential_callbacks());
+    let refspec = format!(":{remote_ref}");
+    rem.push(&[refspec.as_str()], Some(&mut opts))
+        .map_err(|e| format!("删除远端引用 '{remote_ref}' 失败: {e}"))?;
+    Ok(())
+}
+
+fn resolve_annotated_commit<'repo>(
+    repo: &'repo Repository,
+    spec: &str,
+) -> Result<git2::AnnotatedCommit<'repo>, String> {
+    for candidate in [
+        format!("refs/heads/{spec}"),
+        format!("refs/remotes/{spec}"),
+        format!("refs/tags/{spec}"),
+    ] {
+        if let Ok(reference) = repo.find_reference(&candidate) {
+            if let Ok(annotated) = repo.reference_to_annotated_commit(&reference) {
+                return Ok(annotated);
+            }
+        }
+    }
+    let obj = repo
+        .revparse_single(spec)
+        .map_err(|e| format!("无法解析引用 '{spec}': {e}"))?;
+    let commit = obj
+        .peel_to_commit()
+        .map_err(|e| format!("目标 '{spec}' 不是有效的提交: {e}"))?;
+    repo.find_annotated_commit(commit.id())
+        .map_err(|e| format!("构建提交引用 '{spec}' 失败: {e}"))
+}
+
 pub fn delete_branch(
     root: &str,
     name: &str,
     remote: bool,
-    _force: bool,
+    force: bool,
     delete_remote: bool,
 ) -> Result<(), String> {
     let clean = name.trim();
     if clean.is_empty() || clean.starts_with('-') || clean.chars().any(char::is_whitespace) {
         return Err("无效的分支名称".to_string());
     }
-    if remote || delete_remote {
-        return Err("移动端暂不支持删除远端分支，请在桌面端使用".to_string());
-    }
     let repo = open_repo(root)?;
+
+    if remote {
+        let Some((remote_name, remote_branch)) = clean.split_once('/') else {
+            return Err("无效的远程分支名称".to_string());
+        };
+        if remote_name.is_empty() || remote_branch.is_empty() {
+            return Err("无效的远程分支名称".to_string());
+        }
+        push_delete_ref(&repo, remote_name, &format!("refs/heads/{remote_branch}"))?;
+        if let Ok(mut tracking) =
+            repo.find_reference(&format!("refs/remotes/{remote_name}/{remote_branch}"))
+        {
+            let _ = tracking.delete();
+        }
+        return Ok(());
+    }
+
     let mut b = repo
         .find_branch(clean, BranchType::Local)
         .map_err(|e| format!("查找本地分支 '{clean}' 失败: {e}"))?;
     if b.is_head() {
         return Err(format!("无法删除当前检出的分支 '{clean}'"));
     }
+
+    let branch_oid = b.get().target();
+    let upstream_info: Option<(String, String, Option<Oid>)> = b
+        .upstream()
+        .ok()
+        .and_then(|up| {
+            let up_oid = up.get().target();
+            let up_name = up.name().ok().flatten()?.to_string();
+            let (r, rb) = up_name.split_once('/')?;
+            Some((r.to_string(), rb.to_string(), up_oid))
+        });
+
+    if !force {
+        if let Some(boid) = branch_oid {
+            let merged_into_head = repo
+                .head()
+                .ok()
+                .and_then(|h| h.target())
+                .map(|hoid| hoid == boid || repo.graph_descendant_of(hoid, boid).unwrap_or(false))
+                .unwrap_or(false);
+            let merged_into_upstream = upstream_info
+                .as_ref()
+                .and_then(|(_, _, uoid)| *uoid)
+                .map(|uoid| uoid == boid || repo.graph_descendant_of(uoid, boid).unwrap_or(false))
+                .unwrap_or(false);
+            if !merged_into_head && !merged_into_upstream {
+                return Err(format!(
+                    "分支 '{clean}' 尚未完全合并，请勾选强制删除后重试"
+                ));
+            }
+        }
+    }
+
     b.delete()
         .map_err(|e| format!("删除分支 '{clean}' 失败: {e}"))?;
+
+    if delete_remote {
+        let (remote_name, remote_branch) = if let Some((r, rb, _)) = upstream_info {
+            (r, rb)
+        } else {
+            let target = resolve_push_target(&repo);
+            let r = if target.has_remote {
+                target.remote
+            } else {
+                "origin".to_string()
+            };
+            (r, clean.to_string())
+        };
+        push_delete_ref(&repo, &remote_name, &format!("refs/heads/{remote_branch}"))?;
+        if let Ok(mut tracking) =
+            repo.find_reference(&format!("refs/remotes/{remote_name}/{remote_branch}"))
+        {
+            let _ = tracking.delete();
+        }
+    }
+
     Ok(())
 }
 
@@ -1867,49 +1973,501 @@ pub async fn git_delete_branch(
         .map_err(|e| format!("Git 任务执行异常: {e}"))?
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
-#[tauri::command]
-pub async fn git_merge(
-    _root: String,
-    _source: String,
-    _no_ff: Option<bool>,
-    _squash: Option<bool>,
-    _no_commit: Option<bool>,
-    _ff_only: Option<bool>,
+pub fn merge_branch(
+    root: &str,
+    source: &str,
+    no_ff: bool,
+    squash: bool,
+    no_commit: bool,
+    ff_only: bool,
 ) -> Result<GitOpOutcome, String> {
-    Err("移动端暂不支持 Merge 操作，请在桌面端使用".to_string())
+    let clean_source = source.trim();
+    if clean_source.is_empty() || clean_source.starts_with('-') {
+        return Err("无效的合并源分支".to_string());
+    }
+    let repo = open_repo(root)?;
+    let annotated = resolve_annotated_commit(&repo, clean_source)?;
+    let (analysis, _) = repo
+        .merge_analysis(&[&annotated])
+        .map_err(|e| format!("合并分析失败: {e}"))?;
+
+    if analysis.is_up_to_date() {
+        return Ok(GitOpOutcome {
+            status: "ok".to_string(),
+            message: "Already up to date.".to_string(),
+            conflicts: Vec::new(),
+        });
+    }
+
+    if analysis.is_fast_forward() && !no_ff && !squash && !no_commit {
+        let oid = annotated.id();
+        let object = repo
+            .find_object(oid, None)
+            .map_err(|e| format!("读取目标提交失败: {e}"))?;
+        repo.checkout_tree(&object, Some(CheckoutBuilder::new().safe()))
+            .map_err(|e| format!("快进更新工作区失败: {e}"))?;
+        let head = repo.head().map_err(|e| format!("读取 HEAD 失败: {e}"))?;
+        if head.is_branch() {
+            let ref_name = head
+                .name()
+                .ok_or_else(|| "无法解析当前分支引用".to_string())?
+                .to_string();
+            drop(head);
+            let mut reference = repo
+                .find_reference(&ref_name)
+                .map_err(|e| format!("找不到当前分支引用: {e}"))?;
+            reference
+                .set_target(oid, &format!("merge {clean_source}: Fast-forward"))
+                .map_err(|e| format!("快进更新分支失败: {e}"))?;
+            repo.set_head(&ref_name)
+                .map_err(|e| format!("更新 HEAD 失败: {e}"))?;
+        } else {
+            drop(head);
+            repo.set_head_detached(oid)
+                .map_err(|e| format!("更新游离 HEAD 失败: {e}"))?;
+        }
+        return Ok(GitOpOutcome {
+            status: "ok".to_string(),
+            message: format!("Fast-forward to {}", &oid.to_string()[..7]),
+            conflicts: Vec::new(),
+        });
+    }
+
+    if ff_only {
+        return Err("无法快进合并（--ff-only），当前分支与目标分支已分叉".to_string());
+    }
+
+    let mut merge_opts = git2::MergeOptions::new();
+    let mut checkout_opts = CheckoutBuilder::new();
+    checkout_opts
+        .safe()
+        .allow_conflicts(true)
+        .conflict_style_merge(true);
+    repo.merge(&[&annotated], Some(&mut merge_opts), Some(&mut checkout_opts))
+        .map_err(|e| format!("Merge 失败: {e}"))?;
+
+    let default_msg = format!("Merge branch '{clean_source}'");
+    let _ = std::fs::write(repo.path().join("MERGE_MSG"), format!("{default_msg}\n"));
+
+    let mut index = repo
+        .index()
+        .map_err(|e| format!("读取 Git 索引失败: {e}"))?;
+    if index.has_conflicts() {
+        return Ok(GitOpOutcome {
+            status: "conflict".to_string(),
+            message: format!("合并 '{clean_source}' 存在冲突，请解决后继续"),
+            conflicts: collect_index_conflicts(&index),
+        });
+    }
+
+    if squash {
+        let _ = repo.cleanup_state();
+        return Ok(GitOpOutcome {
+            status: "ok".to_string(),
+            message: format!("Squash merge '{clean_source}' staged"),
+            conflicts: Vec::new(),
+        });
+    }
+
+    if no_commit {
+        return Ok(GitOpOutcome {
+            status: "ok".to_string(),
+            message: format!("Merge '{clean_source}' staged (not committed)"),
+            conflicts: Vec::new(),
+        });
+    }
+
+    let tree_oid = index
+        .write_tree()
+        .map_err(|e| format!("写入合并树对象失败: {e}"))?;
+    let tree = repo
+        .find_tree(tree_oid)
+        .map_err(|e| format!("查找合并树对象失败: {e}"))?;
+    let head_commit = repo
+        .head()
+        .and_then(|h| h.peel_to_commit())
+        .map_err(|e| format!("读取 HEAD 提交失败: {e}"))?;
+    let incoming_commit = repo
+        .find_commit(annotated.id())
+        .map_err(|e| format!("读取合并源提交失败: {e}"))?;
+    let sig = resolve_signature(&repo)?;
+    let oid = repo
+        .commit(
+            Some("HEAD"),
+            &sig,
+            &sig,
+            &default_msg,
+            &tree,
+            &[&head_commit, &incoming_commit],
+        )
+        .map_err(|e| format!("创建合并提交失败: {e}"))?;
+    let _ = repo.cleanup_state();
+
+    Ok(GitOpOutcome {
+        status: "ok".to_string(),
+        message: format!("[{}] {default_msg}", &oid.to_string()[..7]),
+        conflicts: Vec::new(),
+    })
+}
+
+pub fn merge_action(root: &str, action: &str) -> Result<GitOpOutcome, String> {
+    let repo = open_repo(root)?;
+    match action {
+        "abort" => abort_sequencer_op(&repo, "Merge"),
+        "continue" => {
+            let mut index = repo
+                .index()
+                .map_err(|e| format!("读取 Git 索引失败: {e}"))?;
+            if index.has_conflicts() {
+                return Ok(GitOpOutcome {
+                    status: "conflict".to_string(),
+                    message: "仍存在未解决的冲突，请解决后继续".to_string(),
+                    conflicts: collect_index_conflicts(&index),
+                });
+            }
+            let head_commit = repo
+                .head()
+                .and_then(|h| h.peel_to_commit())
+                .map_err(|e| format!("读取 HEAD 提交失败: {e}"))?;
+            let mut parents: Vec<git2::Commit<'_>> = vec![head_commit];
+            let merge_head_path = repo.path().join("MERGE_HEAD");
+            if let Ok(content) = std::fs::read_to_string(&merge_head_path) {
+                for line in content.lines() {
+                    let hex = line.trim();
+                    if let Ok(oid) = Oid::from_str(hex) {
+                        if let Ok(c) = repo.find_commit(oid) {
+                            parents.push(c);
+                        }
+                    }
+                }
+            }
+            let parent_refs: Vec<&git2::Commit<'_>> = parents.iter().collect();
+            let tree_oid = index
+                .write_tree()
+                .map_err(|e| format!("写入树对象失败: {e}"))?;
+            let tree = repo
+                .find_tree(tree_oid)
+                .map_err(|e| format!("查找树对象失败: {e}"))?;
+            let sig = resolve_signature(&repo)?;
+            let msg = std::fs::read_to_string(repo.path().join("MERGE_MSG"))
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Merge commit".to_string());
+            let oid = repo
+                .commit(Some("HEAD"), &sig, &sig, &msg, &tree, &parent_refs)
+                .map_err(|e| format!("创建合并提交失败: {e}"))?;
+            let _ = repo.cleanup_state();
+            Ok(GitOpOutcome {
+                status: "ok".to_string(),
+                message: format!("[{}] {msg}", &oid.to_string()[..7]),
+                conflicts: Vec::new(),
+            })
+        }
+        other => Err(format!("不支持的 Merge 操作: {other}")),
+    }
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
-pub async fn git_merge_action(_root: String, _action: String) -> Result<GitOpOutcome, String> {
-    Err("移动端暂不支持 Merge 操作，请在桌面端使用".to_string())
+pub async fn git_merge(
+    root: String,
+    source: String,
+    no_ff: Option<bool>,
+    squash: Option<bool>,
+    no_commit: Option<bool>,
+    ff_only: Option<bool>,
+) -> Result<GitOpOutcome, String> {
+    tokio::task::spawn_blocking(move || {
+        merge_branch(
+            &root,
+            &source,
+            no_ff.unwrap_or(false),
+            squash.unwrap_or(false),
+            no_commit.unwrap_or(false),
+            ff_only.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_merge_action(root: String, action: String) -> Result<GitOpOutcome, String> {
+    tokio::task::spawn_blocking(move || merge_action(&root, &action))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+fn rebase_autostash_marker(repo: &Repository) -> PathBuf {
+    repo.path().join("HOUXUE_REBASE_AUTOSTASH")
+}
+
+fn restore_rebase_autostash_if_marked(root: &str, repo: &Repository) {
+    let marker = rebase_autostash_marker(repo);
+    if marker.exists() {
+        let _ = std::fs::remove_file(&marker);
+        let _ = stash_apply(root, 0, true);
+    }
+}
+
+fn drive_rebase(
+    repo: &Repository,
+    rebase: &mut git2::Rebase<'_>,
+    sig: &git2::Signature<'_>,
+) -> Result<GitOpOutcome, String> {
+    while let Some(op_res) = rebase.next() {
+        op_res.map_err(|e| format!("Rebase 应用提交失败: {e}"))?;
+        let index = repo
+            .index()
+            .map_err(|e| format!("读取 Git 索引失败: {e}"))?;
+        if index.has_conflicts() {
+            return Ok(GitOpOutcome {
+                status: "conflict".to_string(),
+                message: "Rebase 存在冲突，请解决后继续或跳过".to_string(),
+                conflicts: collect_index_conflicts(&index),
+            });
+        }
+        match rebase.commit(None, sig, None) {
+            Ok(_) => {}
+            Err(e) if e.code() == git2::ErrorCode::Applied => {}
+            Err(e) => return Err(format!("Rebase 提交失败: {e}")),
+        }
+    }
+    rebase
+        .finish(Some(sig))
+        .map_err(|e| format!("完成 Rebase 失败: {e}"))?;
+    Ok(GitOpOutcome {
+        status: "ok".to_string(),
+        message: "Rebase completed".to_string(),
+        conflicts: Vec::new(),
+    })
+}
+
+pub fn rebase_onto(root: &str, onto: &str, autostash: bool) -> Result<GitOpOutcome, String> {
+    let clean_onto = onto.trim();
+    if clean_onto.is_empty() || clean_onto.starts_with('-') {
+        return Err("无效的 Rebase 目标分支".to_string());
+    }
+
+    if autostash {
+        let st = status(root)?;
+        if !st.staged.is_empty() || st.unstaged.iter().any(|e| !e.untracked) {
+            if stash_push(root, Some("houxue-rebase-autostash"), false).is_ok() {
+                let repo_tmp = open_repo(root)?;
+                let _ = std::fs::write(rebase_autostash_marker(&repo_tmp), "1");
+            }
+        }
+    }
+
+    let repo = open_repo(root)?;
+    let upstream = resolve_annotated_commit(&repo, clean_onto)?;
+    let sig = resolve_signature(&repo)?;
+    let mut opts = git2::RebaseOptions::new();
+    opts.inmemory(false);
+    let mut checkout = CheckoutBuilder::new();
+    checkout
+        .safe()
+        .allow_conflicts(true)
+        .conflict_style_merge(true);
+    opts.checkout_options(checkout);
+
+    let mut rebase = repo
+        .rebase(None, Some(&upstream), None, Some(&mut opts))
+        .map_err(|e| {
+            restore_rebase_autostash_if_marked(root, &repo);
+            format!("启动 Rebase 失败: {e}")
+        })?;
+
+    let outcome = drive_rebase(&repo, &mut rebase, &sig)?;
+    if outcome.status == "ok" {
+        drop(rebase);
+        restore_rebase_autostash_if_marked(root, &repo);
+    }
+    Ok(outcome)
+}
+
+pub fn rebase_action(root: &str, action: &str) -> Result<GitOpOutcome, String> {
+    let repo = open_repo(root)?;
+    match action {
+        "abort" => {
+            let mut rebase = repo
+                .open_rebase(None)
+                .map_err(|e| format!("当前没有进行中的 Rebase: {e}"))?;
+            rebase
+                .abort()
+                .map_err(|e| format!("中止 Rebase 失败: {e}"))?;
+            drop(rebase);
+            restore_rebase_autostash_if_marked(root, &repo);
+            Ok(GitOpOutcome {
+                status: "ok".to_string(),
+                message: "已中止 Rebase".to_string(),
+                conflicts: Vec::new(),
+            })
+        }
+        "continue" => {
+            let index = repo
+                .index()
+                .map_err(|e| format!("读取 Git 索引失败: {e}"))?;
+            if index.has_conflicts() {
+                return Ok(GitOpOutcome {
+                    status: "conflict".to_string(),
+                    message: "仍存在未解决的冲突，请解决后继续".to_string(),
+                    conflicts: collect_index_conflicts(&index),
+                });
+            }
+            drop(index);
+            let sig = resolve_signature(&repo)?;
+            let mut rebase = repo
+                .open_rebase(None)
+                .map_err(|e| format!("当前没有进行中的 Rebase: {e}"))?;
+            match rebase.commit(None, &sig, None) {
+                Ok(_) => {}
+                Err(e) if e.code() == git2::ErrorCode::Applied => {}
+                Err(e) => return Err(format!("Rebase 提交当前步骤失败: {e}")),
+            }
+            let outcome = drive_rebase(&repo, &mut rebase, &sig)?;
+            if outcome.status == "ok" {
+                drop(rebase);
+                restore_rebase_autostash_if_marked(root, &repo);
+            }
+            Ok(outcome)
+        }
+        "skip" => {
+            let sig = resolve_signature(&repo)?;
+            let mut cb = CheckoutBuilder::new();
+            cb.force();
+            repo.checkout_head(Some(&mut cb))
+                .map_err(|e| format!("跳过前重置工作区失败: {e}"))?;
+            let mut rebase = repo
+                .open_rebase(None)
+                .map_err(|e| format!("当前没有进行中的 Rebase: {e}"))?;
+            let outcome = drive_rebase(&repo, &mut rebase, &sig)?;
+            if outcome.status == "ok" {
+                drop(rebase);
+                restore_rebase_autostash_if_marked(root, &repo);
+            }
+            Ok(outcome)
+        }
+        other => Err(format!("不支持的 Rebase 操作: {other}")),
+    }
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn git_rebase(
-    _root: String,
-    _onto: String,
-    _autostash: Option<bool>,
+    root: String,
+    onto: String,
+    autostash: Option<bool>,
 ) -> Result<GitOpOutcome, String> {
-    Err("移动端暂不支持 Rebase 操作，请在桌面端使用".to_string())
+    tokio::task::spawn_blocking(move || rebase_onto(&root, &onto, autostash.unwrap_or(false)))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
-pub async fn git_rebase_action(_root: String, _action: String) -> Result<GitOpOutcome, String> {
-    Err("移动端暂不支持 Rebase 操作，请在桌面端使用".to_string())
+pub async fn git_rebase_action(root: String, action: String) -> Result<GitOpOutcome, String> {
+    tokio::task::spawn_blocking(move || rebase_action(&root, &action))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+pub fn resolve_conflict(root: &str, path: &str, strategy: &str) -> Result<(), String> {
+    let norm = path.trim().replace('\\', "/");
+    if norm.is_empty()
+        || norm.starts_with('/')
+        || norm.contains("..")
+        || norm.contains(':')
+    {
+        return Err("无效的文件路径".to_string());
+    }
+    if strategy != "ours" && strategy != "theirs" {
+        return Err(format!("不支持的冲突解决策略: {strategy}"));
+    }
+
+    let repo = open_repo(root)?;
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| "裸仓库不支持冲突解决".to_string())?
+        .to_path_buf();
+    let mut index = repo
+        .index()
+        .map_err(|e| format!("读取 Git 索引失败: {e}"))?;
+
+    let mut matched = false;
+    let mut chosen_oid: Option<Oid> = None;
+    {
+        let conflicts = index
+            .conflicts()
+            .map_err(|e| format!("读取冲突列表失败: {e}"))?;
+        for entry_res in conflicts {
+            let entry = entry_res.map_err(|e| format!("遍历冲突条目失败: {e}"))?;
+            let entry_path = entry
+                .our
+                .as_ref()
+                .or(entry.their.as_ref())
+                .or(entry.ancestor.as_ref())
+                .map(|item| String::from_utf8_lossy(&item.path).replace('\\', "/"));
+            if entry_path.as_deref() == Some(norm.as_str()) {
+                matched = true;
+                let picked = if strategy == "ours" {
+                    entry.our
+                } else {
+                    entry.their
+                };
+                chosen_oid = picked.map(|item| item.id);
+                break;
+            }
+        }
+    }
+
+    if !matched {
+        return Err(format!("未找到冲突文件: {norm}"));
+    }
+
+    let rel = Path::new(&norm);
+    index
+        .conflict_remove(rel)
+        .map_err(|e| format!("移除冲突标记失败: {e}"))?;
+
+    let abs_path = workdir.join(rel);
+    if let Some(oid) = chosen_oid {
+        let blob = repo
+            .find_blob(oid)
+            .map_err(|e| format!("读取冲突版本内容失败: {e}"))?;
+        if let Some(parent) = abs_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(&abs_path, blob.content())
+            .map_err(|e| format!("写入解决后的文件失败: {e}"))?;
+        index
+            .add_path(rel)
+            .map_err(|e| format!("暂存已解决文件失败: {e}"))?;
+    } else {
+        if abs_path.exists() {
+            let _ = std::fs::remove_file(&abs_path);
+        }
+        let _ = index.remove_path(rel);
+    }
+
+    index
+        .write()
+        .map_err(|e| format!("写入 Git 索引失败: {e}"))?;
+    Ok(())
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn git_resolve_conflict(
-    _root: String,
-    _path: String,
-    _strategy: String,
+    root: String,
+    path: String,
+    strategy: String,
 ) -> Result<(), String> {
-    Err("移动端暂不支持冲突快捷解决，请在桌面端使用".to_string())
+    tokio::task::spawn_blocking(move || resolve_conflict(&root, &path, &strategy))
+        .await
+        .map_err(|e| format!("Git 任务执行异常: {e}"))?
 }
 
 fn collect_index_conflicts(index: &git2::Index) -> Vec<String> {
@@ -2258,6 +2816,32 @@ pub async fn git_create_tag(
     create_tag(&root, &name, target.as_deref(), message.as_deref(), force)
 }
 
+pub fn delete_tag_full(
+    root: &str,
+    name: &str,
+    delete_remote: bool,
+    remote: Option<&str>,
+) -> Result<(), String> {
+    let clean = name.trim();
+    delete_tag(root, clean)?;
+    if delete_remote {
+        let repo = open_repo(root)?;
+        let target_remote = match remote.map(str::trim).filter(|r| !r.is_empty() && !r.starts_with('-')) {
+            Some(r) => r.to_string(),
+            None => {
+                let pt = resolve_push_target(&repo);
+                if pt.has_remote {
+                    pt.remote
+                } else {
+                    "origin".to_string()
+                }
+            }
+        };
+        push_delete_ref(&repo, &target_remote, &format!("refs/tags/{clean}"))?;
+    }
+    Ok(())
+}
+
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tauri::command]
 pub async fn git_delete_tag(
@@ -2266,11 +2850,11 @@ pub async fn git_delete_tag(
     delete_remote: bool,
     remote: Option<String>,
 ) -> Result<(), String> {
-    let _ = remote;
-    if delete_remote {
-        return Err("移动端暂不支持删除远端 Tag".to_string());
-    }
-    delete_tag(&root, &name)
+    tokio::task::spawn_blocking(move || {
+        delete_tag_full(&root, &name, delete_remote, remote.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Git 任务执行异常: {e}"))?
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -3250,5 +3834,155 @@ mod tests {
         // Delete non-HEAD local branch
         delete_branch(&root, "feat/tmp", false, false, false).unwrap();
         assert!(!branches(&root).unwrap().iter().any(|b| b.name == "feat/tmp"));
+    }
+
+    #[test]
+    fn libgit2_merge_ff_no_ff_squash_and_conflict_resolve() {
+        let work = TempRepo::new("merge-libgit2");
+        work.write("a.txt", "line1\n");
+        work.commit("base");
+        let root = work.root();
+        let main_branch = status(&root).unwrap().branch;
+
+        // 1. Fast-forward merge
+        create_branch(&root, "feat/ff", None, true).unwrap();
+        work.write("ff.txt", "fast\n");
+        work.commit("ff commit");
+        checkout(&root, &main_branch).unwrap();
+        let ff_res = merge_branch(&root, "feat/ff", false, false, false, true).unwrap();
+        assert_eq!(ff_res.status, "ok");
+        assert!(work.dir.join("ff.txt").exists());
+
+        // 2. --no-ff merge creates a 2-parent merge commit
+        create_branch(&root, "feat/noff", None, true).unwrap();
+        work.write("noff.txt", "noff\n");
+        work.commit("noff commit");
+        checkout(&root, &main_branch).unwrap();
+        let noff_res = merge_branch(&root, "feat/noff", true, false, false, false).unwrap();
+        assert_eq!(noff_res.status, "ok");
+        let repo = Repository::open(&work.dir).unwrap();
+        let head_commit = repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head_commit.parent_count(), 2);
+
+        // 3. Conflict -> resolve ours -> continue
+        create_branch(&root, "feat/conflict", None, true).unwrap();
+        work.write("a.txt", "theirs\n");
+        work.commit("theirs change");
+        checkout(&root, &main_branch).unwrap();
+        work.write("a.txt", "ours\n");
+        work.commit("ours change");
+
+        let conflict_res = merge_branch(&root, "feat/conflict", false, false, false, false).unwrap();
+        assert_eq!(conflict_res.status, "conflict");
+        assert!(conflict_res.conflicts.contains(&"a.txt".to_string()));
+        assert_eq!(status(&root).unwrap().operation_state, "merging");
+
+        resolve_conflict(&root, "a.txt", "theirs").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(work.dir.join("a.txt")).unwrap(),
+            "theirs\n"
+        );
+        let cont = merge_action(&root, "continue").unwrap();
+        assert_eq!(cont.status, "ok");
+        assert_eq!(status(&root).unwrap().operation_state, "none");
+    }
+
+    #[test]
+    fn libgit2_rebase_clean_and_conflict_abort_continue() {
+        let work = TempRepo::new("rebase-libgit2");
+        work.write("a.txt", "base\n");
+        work.commit("base");
+        let root = work.root();
+        let main_branch = status(&root).unwrap().branch;
+
+        create_branch(&root, "feat/rb", None, true).unwrap();
+        work.write("b.txt", "feature\n");
+        work.commit("feat b");
+
+        checkout(&root, &main_branch).unwrap();
+        work.write("c.txt", "main c\n");
+        work.commit("main c");
+
+        // Clean rebase
+        checkout(&root, "feat/rb").unwrap();
+        let ok = rebase_onto(&root, &main_branch, false).unwrap();
+        assert_eq!(ok.status, "ok");
+        assert!(work.dir.join("b.txt").exists());
+        assert!(work.dir.join("c.txt").exists());
+
+        // Conflict rebase -> resolve -> continue
+        work.write("a.txt", "feat-a\n");
+        work.commit("feat modifies a");
+        checkout(&root, &main_branch).unwrap();
+        work.write("a.txt", "main-a\n");
+        work.commit("main modifies a");
+
+        checkout(&root, "feat/rb").unwrap();
+        let conf = rebase_onto(&root, &main_branch, false).unwrap();
+        assert_eq!(conf.status, "conflict");
+        assert_eq!(status(&root).unwrap().operation_state, "rebasing");
+
+        resolve_conflict(&root, "a.txt", "theirs").unwrap();
+        let cont = rebase_action(&root, "continue").unwrap();
+        assert_eq!(cont.status, "ok");
+        assert_eq!(status(&root).unwrap().operation_state, "none");
+        assert_eq!(
+            std::fs::read_to_string(work.dir.join("a.txt")).unwrap(),
+            "feat-a\n"
+        );
+    }
+
+    #[test]
+    fn libgit2_deletes_remote_branch_and_remote_tag_round_trip() {
+        let remote_dir = std::env::temp_dir().join(format!(
+            "houxue-del-remote-bare-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&remote_dir).unwrap();
+        let _bare = Repository::init_bare(&remote_dir).unwrap();
+        let work = TempRepo::new("del-remote-work");
+        work.write("a.txt", "init\n");
+        work.commit("init");
+        let root = work.root();
+        let main_branch = status(&root).unwrap().branch;
+
+        {
+            let repo = Repository::open(&work.dir).unwrap();
+            repo.remote("origin", &remote_dir.to_string_lossy()).unwrap();
+        }
+        push_current_branch(&root, false).unwrap();
+
+        // Push a feature branch and a tag to origin
+        create_branch(&root, "feat/remote-del", None, true).unwrap();
+        work.write("r.txt", "remote\n");
+        work.commit("remote branch commit");
+        push_current_branch(&root, false).unwrap();
+        create_tag(&root, "v-remote-del", None, None, false).unwrap();
+        push_refspecs(
+            &root,
+            &["refs/tags/v-remote-del:refs/tags/v-remote-del".to_string()],
+            false,
+        )
+        .unwrap();
+
+        // Add a local commit ahead of upstream so force=false must reject deletion
+        work.write("ahead.txt", "ahead of upstream\n");
+        work.commit("unpushed local commit");
+
+        // Switch back to main so feat/remote-del can be deleted
+        checkout(&root, &main_branch).unwrap();
+
+        // Unmerged & ahead-of-upstream local branch should fail without force, succeed with force + delete_remote
+        assert!(delete_branch(&root, "feat/remote-del", false, false, false).is_err());
+        delete_branch(&root, "feat/remote-del", false, true, true).unwrap();
+
+        let bare_check = Repository::open_bare(&remote_dir).unwrap();
+        assert!(bare_check.find_reference("refs/heads/feat/remote-del").is_err());
+
+        // Delete tag locally + remotely
+        delete_tag_full(&root, "v-remote-del", true, Some("origin")).unwrap();
+        assert!(bare_check.find_reference("refs/tags/v-remote-del").is_err());
+
+        let _ = std::fs::remove_dir_all(&remote_dir);
     }
 }
