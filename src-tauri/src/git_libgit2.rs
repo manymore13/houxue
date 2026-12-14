@@ -326,7 +326,7 @@ pub fn log(
         Ok(r) => r,
         Err(_) => return Ok(Vec::new()),
     };
-    if limit == 0 {
+    if limit == 0 || repo.is_empty().unwrap_or(false) {
         return Ok(Vec::new());
     }
 
