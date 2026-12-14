@@ -170,6 +170,14 @@ export default function App() {
     root.classList.toggle("platform-mobile", platformInfo.kind !== "desktop");
   }, [platformInfo]);
 
+  // Reset hidden terminal sessions when switching projects so `pwd` always matches the active root.
+  useEffect(() => {
+    const { bottomOpen: isOpen, bottomTab: activeBottom } = useUiStore.getState();
+    if (!(isOpen && activeBottom === "terminal")) {
+      setTerminalActivated(false);
+    }
+  }, [rootPath]);
+
   // Lazy-activate Terminal only when the platform supports one (desktop PTY or
   // mobile built-in Workspace Shell).
   useEffect(() => {
@@ -182,7 +190,7 @@ export default function App() {
     if (bottomOpen && bottomTab === "terminal" && canHostTerminal) {
       setTerminalActivated(true);
     }
-  }, [bottomOpen, bottomTab, platformInfo]);
+  }, [bottomOpen, bottomTab, platformInfo, rootPath]);
 
   // Window focus/blur awareness, auto-save on blur & unsaved-changes guard on exit
   useEffect(() => {
@@ -472,7 +480,7 @@ export default function App() {
                 </div>
                 {terminalActivated && (
                   <div className={bottomTab === "terminal" ? "h-full" : "hidden"}>
-                    <TerminalPanel />
+                    <TerminalPanel key={rootPath ?? ""} />
                   </div>
                 )}
               </section>
