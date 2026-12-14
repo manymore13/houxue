@@ -12,7 +12,7 @@ resolver = "3"
 
 [lib]
 name = "houxue_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -63,6 +63,14 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[profile.dev]
+# Strip full DWARF/PDB debug symbols in dev builds to cut target/ and debug APK size by 60-80%.
+# Override with CARGO_PROFILE_DEV_DEBUG=2 when attaching a native debugger.
+debug = 0
+
+[profile.dev.package."*"]
+debug = 0
 
 [profile.release]
 panic = "abort"

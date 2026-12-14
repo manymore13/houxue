@@ -36,6 +36,10 @@
     "check:versions": "node scripts/check-versions.mjs",
     "tauri": "tauri",
     "clean:dist": "node scripts/clean-dist.mjs",
+    "clean:target": "node scripts/clean-target.mjs",
+    "android:build": "node scripts/android-build.mjs",
+    "android:run": "node scripts/android-build.mjs --run",
+    "android:smoke": "node scripts/android-smoke.mjs",
     "test:unit": "node --test src/utils/pathUtils.test.ts src/utils/fsSync.test.ts src/utils/openProjectPolicy.test.ts src/utils/gitRefs.test.ts src/utils/gitGraph.test.ts"
   },
   "dependencies": {

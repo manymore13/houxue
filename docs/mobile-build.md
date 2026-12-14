@@ -24,6 +24,25 @@ export PATH="/c/Users/leiyanlian/.workbuddy/binaries/make/bin:/c/Users/leiyanlia
 
 ## 2. 构建命令
 
+推荐使用内置构建脚本（自动注入 `ANDROID_HOME` / `NDK_HOME` / `JAVA_HOME` / 便携 `CMake` / `make`，并自动启用 `D:\Android\prebuilt\openssl-<abi>` 持久化 OpenSSL 预编译缓存，命中缓存后 30–60 秒出包，即使 `cargo clean` 也不重编 OpenSSL）：
+
+```bash
+# 真机调试包（默认 arm64 / aarch64，首次自动缓存预编译 OpenSSL）
+npm run android:build
+
+# 构建并直接 adb install + 启动真机
+npm run android:run
+
+# 发布包（arm64）或指定 ABI
+npm run android:build -- --release
+npm run android:build -- --target x86_64
+
+# 一键回收 target 磁盘空间（不进回收站；清理前自动抢救 OpenSSL 到外部缓存）
+npm run clean:target
+```
+
+等价原始命令：
+
 ```bash
 # 真机调试包（arm64）
 npx tauri android build --apk --debug --target aarch64 --split-per-abi
