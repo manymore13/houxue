@@ -39,7 +39,7 @@ export function BreadcrumbToolbar() {
   const setSubTab = useGitStore((s) => s.setSubTab);
   const loadLog = useGitStore((s) => s.loadLog);
 
-  const { supportsLocalPty } = usePlatform();
+  const { supportsTerminal } = usePlatform();
   const openGitAndFocusCommit = useUiStore((s) => s.openGitAndFocusCommit);
   const setQuickOpenVisible = useUiStore((s) => s.setQuickOpenVisible);
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
@@ -260,7 +260,7 @@ export function BreadcrumbToolbar() {
         )}
 
         {/* Terminal + Zen Mode + Search Everywhere + Find in Files */}
-        {supportsLocalPty && (
+        {supportsTerminal && (
           <button
             type="button"
             onClick={() => toggleBottomTab("terminal")}

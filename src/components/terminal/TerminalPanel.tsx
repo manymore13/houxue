@@ -18,6 +18,7 @@ import { openContextMenu } from "../../stores/contextMenuStore";
 import type { TerminalShell } from "../../types/models";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { usePlatform } from "../../hooks/usePlatform";
 
 interface TermTab {
   id: string;
@@ -306,9 +307,14 @@ function XtermInstance({
 export function TerminalPanel() {
   const rootPath = useWorkspaceStore((s) => s.rootPath) ?? "";
   const setBottomOpen = useUiStore((s) => s.setBottomOpen);
+  const { supportsLocalPty } = usePlatform();
 
   const [tabs, setTabs] = useState<TermTab[]>(() => [
-    { id: "term-1", title: "PowerShell", shell: "powershell" },
+    {
+      id: "term-1",
+      title: supportsLocalPty ? "PowerShell" : "Workspace Shell",
+      shell: "powershell",
+    },
   ]);
   const [activeId, setActiveId] = useState<string>("term-1");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -334,7 +340,11 @@ export function TerminalPanel() {
   const spawnTab = (shell: TerminalShell) => {
     setMenuOpen(false);
     const id = `term-${counterRef.current++}`;
-    const label = shell === "cmd" ? "cmd" : "PowerShell";
+    const label = !supportsLocalPty
+      ? "Workspace Shell"
+      : shell === "cmd"
+        ? "cmd"
+        : "PowerShell";
     setTabs((prev) => [...prev, { id, title: `${label} #${counterRef.current - 1}`, shell }]);
     setActiveId(id);
   };
@@ -357,6 +367,14 @@ export function TerminalPanel() {
       <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0 select-none">
         <div className="flex items-center gap-0.5 h-full">
           <span className="text-[12px] text-[#000000] mr-2 pl-0.5">Terminal:</span>
+          {!supportsLocalPty && (
+            <span
+              className="mr-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E3ECF7] text-[#2F65CA] text-[10px] leading-none"
+              title="In-process Workspace Shell (type 'help' for built-in file & git commands)"
+            >
+              Built-in Shell
+            </span>
+          )}
           {tabs.map((t) => {
             const isActive = t.id === activeId;
             return (
@@ -415,18 +433,20 @@ export function TerminalPanel() {
               type="button"
               onClick={() => spawnTab("powershell")}
               className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-              title="New PowerShell Session"
+              title={supportsLocalPty ? "New PowerShell Session" : "New Workspace Shell Session"}
             >
               <Plus size={12} strokeWidth={1.6} />
             </button>
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              className="p-0.5 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-              title="Select Shell Type"
-            >
-              <ChevronDown size={11} strokeWidth={1.6} />
-            </button>
+            {supportsLocalPty && (
+              <button
+                type="button"
+                onClick={() => setMenuOpen((v) => !v)}
+                className="p-0.5 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
+                title="Select Shell Type"
+              >
+                <ChevronDown size={11} strokeWidth={1.6} />
+              </button>
+            )}
 
             {menuOpen && (
               <div className="idea-menu-surface absolute left-0 top-full mt-0.5 w-44 bg-white border border-[#C4C4C4] rounded-[2px] shadow-md py-1 z-50 text-[12px]">

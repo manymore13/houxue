@@ -9,7 +9,7 @@ export function BottomToolBar() {
   const bottomOpen = useUiStore((s) => s.bottomOpen);
   const bottomTab = useUiStore((s) => s.bottomTab);
   const toggleBottomTab = useUiStore((s) => s.toggleBottomTab);
-  const { supportsLocalPty } = usePlatform();
+  const { supportsTerminal } = usePlatform();
 
   return (
     <div className="h-[22px] bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center px-6 gap-0.5 text-[11px] shrink-0 select-none">
@@ -27,7 +27,7 @@ export function BottomToolBar() {
         <span>Git</span>
       </button>
 
-      {supportsLocalPty && (
+      {supportsTerminal && (
       <button
         type="button"
         onClick={() => toggleBottomTab("terminal")}

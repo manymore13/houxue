@@ -11,6 +11,7 @@ export const DESKTOP_PLATFORM_FALLBACK: PlatformInfo = {
   os: "windows",
   kind: "desktop",
   supportsLocalPty: true,
+  supportsTerminal: true,
   supportsNativeUpdater: true,
   supportsSystemTrash: true,
   supportsWindowControls: true,
@@ -28,6 +29,7 @@ export interface PlatformCapabilities {
   supportsNativeUpdater: boolean;
   supportsSystemTrash: boolean;
   supportsLocalPty: boolean;
+  supportsTerminal: boolean;
   managedWorkspacesDir: string | null;
 }
 
@@ -45,6 +47,7 @@ export function resolvePlatformCapabilities(
     supportsNativeUpdater: resolved.supportsNativeUpdater,
     supportsSystemTrash: resolved.supportsSystemTrash,
     supportsLocalPty: resolved.supportsLocalPty,
+    supportsTerminal: resolved.supportsTerminal ?? true,
     managedWorkspacesDir: resolved.managedWorkspacesDir,
   };
 }

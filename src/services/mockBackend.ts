@@ -413,6 +413,7 @@ export const mockBackend: BackendAdapter = {
       os: "browser",
       kind: "desktop",
       supportsLocalPty: true,
+      supportsTerminal: true,
       supportsNativeUpdater: false,
       supportsSystemTrash: true,
       supportsWindowControls: true,

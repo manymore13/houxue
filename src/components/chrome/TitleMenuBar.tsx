@@ -619,7 +619,7 @@ export function TitleMenuBar() {
         shortcut: sc("toggleTerminal"),
         // Mobile runs an in-process shell with no PTY: no job control, no
         // Ctrl+C. Keep the entry visible but inert instead of pretending.
-        disabled: !platform.supportsLocalPty,
+        disabled: !platform.supportsTerminal,
         onClick: () => toggleBottomTab("terminal"),
       },
       { label: "", divider: true },
@@ -707,7 +707,7 @@ export function TitleMenuBar() {
         shortcut: "Alt+F12",
         // Mobile has no PTY; App.tsx bounces a "terminal" tab back to Git, which
         // made this entry look tappable and do nothing.
-        disabled: !platform.supportsLocalPty,
+        disabled: !platform.supportsTerminal,
         onClick: () => toggleBottomTab("terminal"),
       },
     ],

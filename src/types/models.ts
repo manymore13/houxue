@@ -317,6 +317,8 @@ export interface PlatformInfo {
   os: string;
   kind: PlatformKind;
   supportsLocalPty: boolean;
+  /** True on desktop (OS PTY) and mobile (built-in Workspace Shell). */
+  supportsTerminal?: boolean;
   supportsNativeUpdater: boolean;
   supportsSystemTrash: boolean;
   supportsWindowControls: boolean;

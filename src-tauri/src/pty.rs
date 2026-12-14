@@ -307,8 +307,30 @@ impl PtyManager {
         FOut: Fn(&str, String) + Send + Sync + 'static,
         FExit: Fn(&str, i32) + Send + Sync + 'static,
     {
-        self.0
-            .spawn_with_callbacks(shell, cwd, cols, rows, on_output, on_exit)
+        // Defer the very first synchronous banner/prompt emission so the JS caller
+        // receives `pty_id` from `pty_spawn` and subscribes to `pty:output:<id>`
+        // before the initial prompt arrives. Subsequent keystroke outputs stay instant.
+        let out_cb = std::sync::Arc::new(on_output);
+        let first_chunk = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        self.0.spawn_with_callbacks(
+            shell,
+            cwd,
+            cols,
+            rows,
+            move |pty_id, chunk| {
+                if first_chunk.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                    let cb = out_cb.clone();
+                    let id = pty_id.to_string();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(80));
+                        cb(&id, chunk);
+                    });
+                } else {
+                    out_cb(pty_id, chunk);
+                }
+            },
+            on_exit,
+        )
     }
 
     pub fn write(&self, pty_id: &str, data: &str) -> Result<(), String> {
