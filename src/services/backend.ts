@@ -211,6 +211,7 @@ export interface BackendAdapter {
   windowToggleMaximize: () => Promise<void>;
   windowClose: () => Promise<void>;
   windowIsMaximized: () => Promise<boolean>;
+  windowSetTitle: (title: string) => Promise<void>;
 }
 
 export const isTauriEnv =

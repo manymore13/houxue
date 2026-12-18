@@ -41,6 +41,30 @@ where
     None
 }
 
+pub const APP_WINDOW_TITLE: &str = "Houxue";
+
+/// Formats the initial OS window title from an optional startup workspace path.
+/// Places the project name first so Windows taskbar thumbnails remain readable.
+pub fn format_window_title_for_workspace(workspace: Option<&str>) -> String {
+    let Some(raw) = workspace else {
+        return APP_WINDOW_TITLE.to_string();
+    };
+    let trimmed = raw.trim().trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() {
+        return APP_WINDOW_TITLE.to_string();
+    }
+    let name = trimmed
+        .rsplit(['/', '\\'])
+        .find(|seg| !seg.is_empty())
+        .unwrap_or("")
+        .trim();
+    if name.is_empty() {
+        APP_WINDOW_TITLE.to_string()
+    } else {
+        format!("{name} - {APP_WINDOW_TITLE}")
+    }
+}
+
 #[tauri::command]
 pub fn get_startup_workspace(state: tauri::State<'_, StartupWorkspace>) -> Option<String> {
     state.0.clone()
@@ -169,5 +193,28 @@ mod tests {
             "nonexistent-dir-xyz-999999".to_string(),
         ];
         assert_eq!(parse_startup_workspace_from_args(args), None);
+    }
+
+    #[test]
+    fn formats_window_title_for_workspace() {
+        assert_eq!(format_window_title_for_workspace(None), "Houxue");
+        assert_eq!(format_window_title_for_workspace(Some("   ")), "Houxue");
+        assert_eq!(
+            format_window_title_for_workspace(Some(r"D:\dev\IDER")),
+            "IDER - Houxue"
+        );
+        assert_eq!(
+            format_window_title_for_workspace(Some(r"D:\dev\IDER\")),
+            "IDER - Houxue"
+        );
+        assert_eq!(
+            format_window_title_for_workspace(Some("/home/user/notes/")),
+            "notes - Houxue"
+        );
+        assert_eq!(
+            format_window_title_for_workspace(Some(r"D:\")),
+            "D: - Houxue"
+        );
+        assert_eq!(format_window_title_for_workspace(Some("/")), "Houxue");
     }
 }

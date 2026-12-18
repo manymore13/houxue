@@ -503,4 +503,15 @@ export const tauriBackend: BackendAdapter = {
   async windowIsMaximized() {
     return getCurrentWindow().isMaximized();
   },
+
+  async windowSetTitle(title) {
+    if (typeof document !== "undefined") {
+      document.title = title;
+    }
+    try {
+      await getCurrentWindow().setTitle(title);
+    } catch {
+      // Mobile targets without an OS window title bar ignore this safely.
+    }
+  },
 };

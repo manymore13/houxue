@@ -21,6 +21,7 @@ import { useNarrowViewport, useViewportTier } from "./hooks/useNarrowViewport";
 import { useKeyboardInset } from "./hooks/useKeyboardInset";
 import { applyUiFontToDocument } from "./utils/uiFont";
 import { isSamePath } from "./utils/pathUtils";
+import { formatWindowTitle } from "./utils/windowTitle";
 
 import { TitleMenuBar } from "./components/chrome/TitleMenuBar";
 import { WebDemoBanner } from "./components/chrome/WebDemoBanner";
@@ -102,6 +103,7 @@ export default function App() {
   const keyboardInset = useKeyboardInset();
 
   const rootPath = useWorkspaceStore((s) => s.rootPath);
+  const projectName = useWorkspaceStore((s) => s.projectName);
   const recentWorkspaces = useWorkspaceStore((s) => s.recentWorkspaces);
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
@@ -300,6 +302,12 @@ export default function App() {
   useEffect(() => {
     void useGitStore.getState().syncWorkspace(rootPath);
   }, [rootPath]);
+
+  // Keep OS window title & browser document title synced with active project
+  useEffect(() => {
+    const title = formatWindowTitle(rootPath, projectName);
+    void backend.windowSetTitle(title).catch(() => {});
+  }, [rootPath, projectName]);
 
   // Debounced session persistence
   useEffect(() => {

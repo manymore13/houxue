@@ -41,10 +41,14 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build());
 
+    let startup_workspace = platform::parse_startup_workspace_from_args(std::env::args());
+    let initial_title = platform::format_window_title_for_workspace(startup_workspace.as_deref());
+
     let app = builder
-        .setup(|app| {
+        .setup(move |app| {
             #[cfg(desktop)]
             if let Some(main_window) = app.get_webview_window("main") {
+                let _ = main_window.set_title(&initial_title);
                 // Install the Win32 WM_GETMINMAXINFO subclass BEFORE maximizing so
                 // the frameless window maximizes strictly within the monitor's work area
                 // (never covering the taskbar or bleeding onto an adjacent screen).
@@ -84,9 +88,7 @@ pub fn run() {
         .manage(PendingUpdateState::default())
         .manage(Arc::new(WorkspaceIndexState::default()))
         .manage(Arc::new(SearchCancelState::default()))
-        .manage(platform::StartupWorkspace(
-            platform::parse_startup_workspace_from_args(std::env::args()),
-        ))
+        .manage(platform::StartupWorkspace(startup_workspace))
         .invoke_handler(tauri::generate_handler![
             fs::read_dir,
             fs::dir_signatures,

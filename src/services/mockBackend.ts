@@ -1604,4 +1604,10 @@ export const mockBackend: BackendAdapter = {
   async windowIsMaximized() {
     return false;
   },
+
+  async windowSetTitle(title) {
+    if (typeof document !== "undefined") {
+      document.title = title;
+    }
+  },
 };
