@@ -347,6 +347,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
                     savedContent: payload.content,
                     imageDataUrl: payload.imageDataUrl,
                     size: payload.size,
+                    eol: payload.eol,
                     isLarge: payload.isLarge,
                   }
                 : item,

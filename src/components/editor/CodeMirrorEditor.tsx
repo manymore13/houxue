@@ -14,7 +14,7 @@ import {
   Unlock,
   Wand2,
 } from "lucide-react";
-import { EditorState, Compartment, type Extension } from "@codemirror/state";
+import { Annotation, EditorState, Compartment, type Extension } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -59,7 +59,10 @@ import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { extractMarkdownLinkAtPosition, openMarkdownLink } from "../../utils/markdownLinks";
+import { isDocContentEqual, normalizeToLf, restoreLineEndings } from "../../utils/eol";
 import type { TabItem } from "../../types/models";
+
+const externalSyncAnnotation = Annotation.define<boolean>();
 
 // IntelliJ Light 经典高亮配色
 export const intellijLightHighlight = HighlightStyle.define([
@@ -164,6 +167,7 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
   const viewRef = useRef<EditorView | null>(null);
   const stateCacheRef = useRef<Map<string, EditorState>>(new Map());
   const activePathRef = useRef<string>(tab.path);
+  const tabEolRef = useRef<"LF" | "CRLF">(tab.eol);
   const saveTimerRef = useRef<number | null>(null);
   const langCompartmentRef = useRef(new Compartment());
   const themeCompartmentRef = useRef(new Compartment());
@@ -193,6 +197,7 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
   const powerSaveMode = useUiStore((s) => s.powerSaveMode);
 
   activePathRef.current = tab.path;
+  tabEolRef.current = tab.eol;
 
   const scheduleAutoSave = (path: string) => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -293,10 +298,15 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
         EditorView.updateListener.of((update) => {
           const path = activePathRef.current;
           if (update.docChanged) {
-            const text = update.state.doc.toString();
-            updateContent(path, text);
+            const isExternalSync = update.transactions.some(
+              (tr) => tr.annotation(externalSyncAnnotation) === true,
+            );
             stateCacheRef.current.set(path, update.state);
-            scheduleAutoSave(path);
+            if (!isExternalSync) {
+              const text = restoreLineEndings(update.state.doc.toString(), tabEolRef.current);
+              updateContent(path, text);
+              scheduleAutoSave(path);
+            }
           }
           if (update.selectionSet) {
             const head = update.state.selection.main.head;
@@ -356,7 +366,7 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
     if (!view) return;
 
     const cached = stateCacheRef.current.get(tab.path);
-    if (cached && cached.doc.toString() === tab.content) {
+    if (cached && isDocContentEqual(cached.doc.toString(), tab.content)) {
       if (view.state !== cached) {
         view.setState(cached);
       }
@@ -445,9 +455,10 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
     const view = viewRef.current;
     if (!view) return;
     const currentText = view.state.doc.toString();
-    if (currentText !== tab.content) {
+    if (!isDocContentEqual(currentText, tab.content)) {
       view.dispatch({
-        changes: { from: 0, to: currentText.length, insert: tab.content },
+        changes: { from: 0, to: currentText.length, insert: normalizeToLf(tab.content) },
+        annotations: externalSyncAnnotation.of(true),
       });
       stateCacheRef.current.set(tab.path, view.state);
     }
