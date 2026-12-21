@@ -3,6 +3,7 @@ import type { FileNode } from "../types/models";
 import { backend } from "../services/backend";
 import { persistSessionNow } from "../services/sessionPersistence";
 import { basename, isSamePath, joinPath, normalizePath, relativeTo } from "../utils/pathUtils";
+import { isIgnoredDirName } from "../utils/fileIcons";
 import { affectedParentDirs, visibleDirs } from "../utils/fsSync";
 import { useUiStore } from "./uiStore";
 
@@ -181,7 +182,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const nextExpanded = { ...expandedDirs, [rootPath]: true };
     const topNodes = dirChildren[rootPath] ?? [];
     for (const n of topNodes) {
-      if (n.isDir) {
+      if (n.isDir && !isIgnoredDirName(n.name)) {
         nextExpanded[n.path] = true;
         if (!dirChildren[n.path]) {
           const sub = await backend.readDir(n.path, rootPath);

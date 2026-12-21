@@ -116,10 +116,15 @@ struct FsChangedPayload {
 
 pub(crate) fn should_ignore_path(path: &Path) -> bool {
     let mut prev_was_git = false;
-    for comp in path.components() {
+    let mut comps = path.components().peekable();
+    while let Some(comp) = comps.next() {
         if let Component::Normal(os_str) = comp {
             let name = os_str.to_string_lossy().to_ascii_lowercase();
-            if matches!(name.as_str(), "node_modules" | "target" | "dist" | ".vite") {
+            // Ignore descendants inside heavy dirs to avoid event storms, while still
+            // letting the dir entry itself report creation/deletion to the Project tree.
+            if comps.peek().is_some()
+                && matches!(name.as_str(), "node_modules" | "target" | "dist" | ".vite")
+            {
                 return true;
             }
             if prev_was_git && matches!(name.as_str(), "objects" | "logs" | "hooks" | "info") {
@@ -206,13 +211,17 @@ mod tests {
     #[test]
     fn ignores_heavy_and_git_object_dirs() {
         assert!(should_ignore_path(Path::new("/repo/node_modules/pkg/index.js")));
-        assert!(should_ignore_path(Path::new("/repo/node_modules")));
         assert!(should_ignore_path(Path::new("/repo/src-tauri/target/debug/houxue.exe")));
         assert!(should_ignore_path(Path::new("/repo/dist/index.html")));
         assert!(should_ignore_path(Path::new("/repo/.vite/deps/chunk.js")));
         assert!(should_ignore_path(Path::new("/repo/.git/objects/aa/bb")));
         assert!(should_ignore_path(Path::new("/repo/.git/logs/HEAD")));
 
+        // Top-level directory entries themselves must remain visible to the watcher
+        // so creating or deleting them refreshes the parent folder in Project tree.
+        assert!(!should_ignore_path(Path::new("/repo/node_modules")));
+        assert!(!should_ignore_path(Path::new("/repo/target")));
+        assert!(!should_ignore_path(Path::new("/repo/dist")));
         assert!(!should_ignore_path(Path::new("/repo/notes/中文笔记.md")));
         assert!(!should_ignore_path(Path::new("/repo/.git/HEAD")));
         assert!(!should_ignore_path(Path::new("/repo/.git/index")));
@@ -220,6 +229,7 @@ mod tests {
         #[cfg(target_os = "windows")]
         {
             assert!(should_ignore_path(Path::new(r"D:\repo\node_modules\pkg\index.js")));
+            assert!(!should_ignore_path(Path::new(r"D:\repo\target")));
             assert!(!should_ignore_path(Path::new(r"D:\repo\notes\中文笔记.md")));
         }
     }
@@ -276,6 +286,10 @@ mod tests {
         std::fs::write(&nested, "hello").unwrap();
         let top_file = root.join("root-new.md");
         std::fs::write(&top_file, "top").unwrap();
+        let target_dir = root.join("target");
+        let target_artifact = target_dir.join("debug").join("artifact.bin");
+        std::fs::create_dir_all(target_artifact.parent().unwrap()).unwrap();
+        std::fs::write(&target_artifact, b"bin").unwrap();
 
         let deadline = std::time::Instant::now() + Duration::from_secs(6);
         let mut collected = Vec::new();
@@ -285,6 +299,7 @@ mod tests {
             if snapshot.iter().any(|p| p.ends_with("新目录"))
                 && snapshot.iter().any(|p| p.ends_with("笔记.md"))
                 && snapshot.iter().any(|p| p.ends_with("root-new.md"))
+                && snapshot.iter().any(|p| p.ends_with("target"))
             {
                 collected = snapshot;
                 break;
@@ -302,6 +317,14 @@ mod tests {
         assert!(
             collected.iter().any(|p| p.ends_with("root-new.md")),
             "missing event for the new file at the workspace root, got: {collected:?}"
+        );
+        assert!(
+            collected.iter().any(|p| p.ends_with("target")),
+            "missing event for the newly created target folder, got: {collected:?}"
+        );
+        assert!(
+            !collected.iter().any(|p| p.ends_with("artifact.bin")),
+            "nested artifact inside target should be ignored, got: {collected:?}"
         );
     }
 

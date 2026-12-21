@@ -178,7 +178,8 @@ pub fn read_dir_sync(path: String, root: String) -> Result<Vec<FileNode>, String
     for entry in entries.flatten() {
         let file_name = entry.file_name().to_string_lossy().to_string();
         // Hide .git folder internals from tree UI while keeping normal dotfiles like .gitignore
-        if file_name == ".git" || file_name == "node_modules" || file_name == "target" {
+        // Heavy dirs (node_modules, target) remain visible with excluded styling; read_dir is lazy.
+        if file_name == ".git" {
             continue;
         }
         let full_path = entry.path();
@@ -898,7 +899,7 @@ mod tests {
     }
 
     #[test]
-    fn read_dir_handles_unicode_spaces_and_filters_heavy_dirs() {
+    fn read_dir_handles_unicode_spaces_and_hides_git_only() {
         let dir = make_temp_dir("readdir");
         fs::create_dir_all(dir.join("node_modules")).unwrap();
         fs::create_dir_all(dir.join(".git")).unwrap();
@@ -912,11 +913,12 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(nodes.len(), 2);
+        let names: Vec<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["node_modules", "target", "文档 目录", "01-中文.md"]);
         assert!(nodes[0].is_dir);
-        assert_eq!(nodes[0].name, "文档 目录");
-        assert!(!nodes[1].is_dir);
-        assert_eq!(nodes[1].name, "01-中文.md");
+        assert!(nodes[1].is_dir);
+        assert!(nodes[2].is_dir);
+        assert!(!nodes[3].is_dir);
 
         let _ = fs::remove_dir_all(&dir);
     }
