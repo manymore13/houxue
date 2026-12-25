@@ -57,8 +57,8 @@ impl Default for SessionState {
             left_tab: "project".to_string(),
             bottom_open: false,
             bottom_tab: "git".to_string(),
-            markdown_mode: "split".to_string(),
-            html_preview_mode: "split".to_string(),
+            markdown_mode: "preview".to_string(),
+            html_preview_mode: "preview".to_string(),
             preview_centered: false,
             theme: "intellij-light".to_string(),
             ui_font_family: "System UI".to_string(),
@@ -240,8 +240,8 @@ mod tests {
         let partial = load_session_from_path(&path).unwrap().unwrap();
         assert_eq!(partial.last_workspace.as_deref(), Some(r"C:\demo"));
         assert_eq!(partial.left_width, 240.0);
-        assert_eq!(partial.markdown_mode, "split");
-        assert_eq!(partial.html_preview_mode, "split");
+        assert_eq!(partial.markdown_mode, "preview");
+        assert_eq!(partial.html_preview_mode, "preview");
         assert!(partial.auto_check_updates);
         assert_eq!(partial.update_mirror_prefix, "");
         assert_eq!(partial.skipped_update_version, None);

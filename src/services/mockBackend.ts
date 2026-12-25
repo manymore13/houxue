@@ -94,7 +94,22 @@ Fast, deterministic local runtime and diff inspection harness for terminal AI co
 - \`Ctrl+K\` — Review staged & unstaged hunks and commit
 - \`Alt+F12\` — Toggle integrated PTY terminal
 `,
-  "D:\\dev\\agent-runtime\\docs\\architecture.md": `# Architecture Overview
+  "D:\\dev\\agent-runtime\\docs\\architecture.md": `---
+title: "Architecture Overview"
+summary: "Low-latency local runtime and diff inspection harness with zero-copy IPC and debounced FS sync."
+episode: "EP001"
+category: "Architecture"
+status: "verified"
+tags: [rust, tauri, codemirror]
+---
+
+# Architecture Overview
+
+\`\`\`bash
+npm run handoff            # 每次新会话开机体检（分支、STATE、环境、信源状态）
+npm test                   # 运行全部单元测试（零外部目录依赖）
+npm run lint -- episodes/ep001/article.md --require-style
+\`\`\`
 
 \`\`\`mermaid
 flowchart LR
@@ -1561,7 +1576,8 @@ export const mockBackend: BackendAdapter = {
       leftTab: "project",
       bottomOpen: true,
       bottomTab: "git",
-      markdownMode: "split",
+      markdownMode: "preview",
+      htmlPreviewMode: "preview",
       previewCentered: false,
     };
   },
