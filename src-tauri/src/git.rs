@@ -1,5 +1,6 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use tokio::process::Command;
@@ -344,7 +345,20 @@ pub(crate) fn is_safe_relative_subpath(rel: &str) -> bool {
         .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
 }
 
+const MAX_DIFF_PATHSPEC_COUNT: usize = 64;
+const MAX_DIFF_PATHSPEC_BYTES: usize = 4096;
+
 pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
+    parse_porcelain_v2_z_with_candidates(bytes).0
+}
+
+/// Parses `git status --porcelain=v2 -z` and returns both the status payload
+/// and unstaged tracked `M` paths whose index/worktree modes match and that are
+/// normal files (`sub == "N..."`). Those paths are candidates for false
+/// `core.autocrlf` stat-dirty entries and are cross-checked with `git diff`.
+pub(crate) fn parse_porcelain_v2_z_with_candidates(
+    bytes: &[u8],
+) -> (GitStatusPayload, Vec<String>) {
     let raw = String::from_utf8_lossy(bytes);
     let records: Vec<&str> = raw.split('\0').collect();
 
@@ -354,6 +368,7 @@ pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
     let mut staged = Vec::new();
     let mut unstaged = Vec::new();
     let mut conflicts = Vec::new();
+    let mut phantom_candidates = Vec::new();
 
     let mut i = 0;
     while i < records.len() {
@@ -393,6 +408,9 @@ pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
                     });
                 }
                 if y != '.' {
+                    if y == 'M' && parts[2] == "N..." && parts[4] == parts[5] {
+                        phantom_candidates.push(path.clone());
+                    }
                     unstaged.push(GitFileEntry {
                         path,
                         name,
@@ -404,7 +422,7 @@ pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
                 }
             }
         } else if rec.starts_with("2 ") {
-            // 2 <XY> ... <path>\0<origPath>
+            // 2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>\0<origPath>
             let parts: Vec<&str> = rec.splitn(10, ' ').collect();
             if i < records.len() {
                 i += 1; // skip origPath
@@ -426,6 +444,9 @@ pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
                     });
                 }
                 if y != '.' {
+                    if y == 'M' && parts[2] == "N..." && parts[4] == parts[5] {
+                        phantom_candidates.push(path.clone());
+                    }
                     unstaged.push(GitFileEntry {
                         path,
                         name,
@@ -465,16 +486,76 @@ pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
         }
     }
 
-    GitStatusPayload {
-        is_repo: true,
-        branch,
-        ahead,
-        behind,
-        staged,
-        unstaged,
-        operation_state: "none".to_string(),
-        conflicts,
+    (
+        GitStatusPayload {
+            is_repo: true,
+            branch,
+            ahead,
+            behind,
+            staged,
+            unstaged,
+            operation_state: "none".to_string(),
+            conflicts,
+        },
+        phantom_candidates,
+    )
+}
+
+pub(crate) fn parse_nul_paths(bytes: &[u8]) -> HashSet<String> {
+    String::from_utf8_lossy(bytes)
+        .split('\0')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.replace('\\', "/"))
+        .collect()
+}
+
+pub(crate) fn filter_phantom_unstaged(
+    payload: &mut GitStatusPayload,
+    candidates: &[String],
+    real_diff_paths: &HashSet<String>,
+) {
+    if candidates.is_empty() {
+        return;
     }
+    let candidate_set: HashSet<&str> = candidates.iter().map(String::as_str).collect();
+    payload.unstaged.retain(|entry| {
+        if entry.untracked || entry.status != "M" {
+            return true;
+        }
+        if candidate_set.contains(entry.path.as_str()) {
+            return real_diff_paths.contains(entry.path.as_str());
+        }
+        true
+    });
+}
+
+async fn list_real_unstaged_diff_paths(
+    root: &str,
+    candidates: &[String],
+) -> Result<HashSet<String>, String> {
+    let total_bytes: usize = candidates.iter().map(String::len).sum();
+    let use_pathspecs =
+        candidates.len() <= MAX_DIFF_PATHSPEC_COUNT && total_bytes <= MAX_DIFF_PATHSPEC_BYTES;
+
+    let mut args: Vec<&str> = vec![
+        "--no-optional-locks",
+        "--literal-pathspecs",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--ignore-submodules=none",
+        "--name-only",
+        "-z",
+    ];
+    if use_pathspecs {
+        args.push("--");
+        for p in candidates {
+            args.push(p.as_str());
+        }
+    }
+    let diff_bytes = run_git(root, &args).await?;
+    Ok(parse_nul_paths(&diff_bytes))
 }
 
 pub fn parse_git_log_records(raw: &str) -> Vec<CommitEntry> {
@@ -646,7 +727,14 @@ pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
         ],
     )
     .await?;
-    let mut payload = parse_porcelain_v2_z(&bytes);
+    let (mut payload, phantom_candidates) = parse_porcelain_v2_z_with_candidates(&bytes);
+    if !phantom_candidates.is_empty() {
+        if let Ok(real_diff_paths) =
+            list_real_unstaged_diff_paths(&root, &phantom_candidates).await
+        {
+            filter_phantom_unstaged(&mut payload, &phantom_candidates, &real_diff_paths);
+        }
+    }
     payload.operation_state = detect_operation_state(&root).await;
     Ok(payload)
 }
@@ -2884,5 +2972,169 @@ mod tests {
 
         let _ = fs::remove_dir_all(&local_dir);
         let _ = fs::remove_dir_all(&bare_dir);
+    }
+
+    #[test]
+    fn parse_porcelain_candidates_skips_mode_submodules_and_non_mods() {
+        let raw = concat!(
+            "# branch.head main\0",
+            "1 .M N... 100644 100644 100644 abcdef0 abcdef0 normal.md\0",
+            "1 MM N... 100644 100644 100644 abcdef0 1234567 both.md\0",
+            "1 .M N... 100644 100644 100755 abcdef0 abcdef0 chmod.sh\0",
+            "1 .M S.M. 160000 160000 160000 abcdef0 abcdef0 sub\0",
+            "1 .D N... 100644 100644 000000 abcdef0 abcdef0 del.md\0",
+            "2 RM N... 100644 100644 100644 abcdef0 1234567 R100 new.md\0old.md\0",
+            "? untracked.md\0",
+        );
+        let (mut payload, candidates) = parse_porcelain_v2_z_with_candidates(raw.as_bytes());
+        assert_eq!(candidates, vec!["normal.md", "both.md", "new.md"]);
+
+        let real_diff: HashSet<String> = ["new.md".to_string()].into_iter().collect();
+        filter_phantom_unstaged(&mut payload, &candidates, &real_diff);
+
+        let unstaged_paths: Vec<&str> = payload.unstaged.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(unstaged_paths, vec!["chmod.sh", "sub", "del.md", "new.md", "untracked.md"]);
+        let staged_paths: Vec<&str> = payload.staged.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(staged_paths, vec!["both.md", "new.md"]);
+    }
+
+    #[tokio::test]
+    async fn git_status_hides_autocrlf_stat_dirty_lf_files() {
+        let dir = make_temp_dir("phantom-autocrlf");
+        let root = dir.to_string_lossy().to_string();
+
+        git_init(root.clone()).await.unwrap();
+        run_git(&root, &["config", "user.email", "houxue@example.com"])
+            .await
+            .unwrap();
+        run_git(&root, &["config", "user.name", "Houxue Test"])
+            .await
+            .unwrap();
+        run_git(&root, &["config", "core.autocrlf", "true"])
+            .await
+            .unwrap();
+
+        fs::write(dir.join("phantom.md"), "line1\nline2\n").unwrap();
+        fs::write(dir.join("real.md"), "line1\nline2\n").unwrap();
+        fs::write(dir.join("both.md"), "line1\nline2\n").unwrap();
+        fs::write(dir.join("[id].md"), "line1\nline2\n").unwrap();
+        fs::write(dir.join("中文.md"), "你好\n世界\n").unwrap();
+        git_stage(
+            root.clone(),
+            vec![
+                "phantom.md".to_string(),
+                "real.md".to_string(),
+                "both.md".to_string(),
+                "[id].md".to_string(),
+                "中文.md".to_string(),
+            ],
+        )
+        .await
+        .unwrap();
+        git_commit(root.clone(), "init".to_string(), false)
+            .await
+            .unwrap();
+
+        // Also commit a file whose index blob literally contains CRLF
+        run_git(&root, &["config", "core.autocrlf", "false"])
+            .await
+            .unwrap();
+        fs::write(dir.join("idx_crlf.md"), "a\r\nb\r\n").unwrap();
+        git_stage(root.clone(), vec!["idx_crlf.md".to_string()])
+            .await
+            .unwrap();
+        git_commit(root.clone(), "add crlf blob".to_string(), false)
+            .await
+            .unwrap();
+        run_git(&root, &["config", "core.autocrlf", "true"])
+            .await
+            .unwrap();
+
+        // Re-checkout tracked LF files so .git/index caches CRLF stat sizes
+        for f in ["phantom.md", "real.md", "both.md", "[id].md", "中文.md"] {
+            fs::remove_file(dir.join(f)).unwrap();
+        }
+        run_git(
+            &root,
+            &[
+                "--literal-pathspecs",
+                "checkout",
+                "--",
+                "phantom.md",
+                "real.md",
+                "both.md",
+                "[id].md",
+                "中文.md",
+            ],
+        )
+        .await
+        .unwrap();
+
+        // Rewrite phantom files with identical LF bytes (stat size differs from CRLF index cache)
+        fs::write(dir.join("phantom.md"), "line1\nline2\n").unwrap();
+        fs::write(dir.join("[id].md"), "line1\nline2\n").unwrap();
+        fs::write(dir.join("中文.md"), "你好\n世界\n").unwrap();
+        // Genuine content edit with LF on disk
+        fs::write(dir.join("real.md"), "line1\nline2-edited\n").unwrap();
+        // Staged real edit + unstaged phantom LF (MM)
+        fs::write(dir.join("both.md"), "line1\r\nline2-staged\r\n").unwrap();
+        git_stage(root.clone(), vec!["both.md".to_string()])
+            .await
+            .unwrap();
+        fs::write(dir.join("both.md"), "line1\nline2-staged\n").unwrap();
+        // Real EOL change where index blob itself stores CRLF
+        fs::write(dir.join("idx_crlf.md"), "a\nb\n").unwrap();
+
+        // Sanity check: raw git status DOES report the phantom files
+        let raw_status = run_git(
+            &root,
+            &[
+                "--no-optional-locks",
+                "status",
+                "--porcelain=v2",
+                "--untracked-files=all",
+                "-z",
+            ],
+        )
+        .await
+        .unwrap();
+        let raw_parsed = parse_porcelain_v2_z(&raw_status);
+        assert!(raw_parsed.unstaged.iter().any(|e| e.path == "phantom.md"));
+
+        // Houxue's git_status must filter out phantom LF entries while keeping real changes
+        let status = git_status(root.clone()).await.unwrap();
+        let unstaged: Vec<&str> = status.unstaged.iter().map(|e| e.path.as_str()).collect();
+        let staged: Vec<&str> = status.staged.iter().map(|e| e.path.as_str()).collect();
+
+        assert!(
+            !unstaged.contains(&"phantom.md"),
+            "phantom.md should be hidden, got {unstaged:?}"
+        );
+        assert!(
+            !unstaged.contains(&"[id].md"),
+            "[id].md should be hidden, got {unstaged:?}"
+        );
+        assert!(
+            !unstaged.contains(&"中文.md"),
+            "中文.md should be hidden, got {unstaged:?}"
+        );
+        assert!(
+            !unstaged.contains(&"both.md"),
+            "both.md unstaged phantom should be hidden, got {unstaged:?}"
+        );
+        assert!(
+            staged.contains(&"both.md"),
+            "both.md staged edit must remain, got {staged:?}"
+        );
+        assert!(
+            unstaged.contains(&"real.md"),
+            "real.md must remain, got {unstaged:?}"
+        );
+        assert!(
+            unstaged.contains(&"idx_crlf.md"),
+            "idx_crlf.md (CRLF index vs LF disk) must remain, got {unstaged:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

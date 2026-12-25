@@ -181,12 +181,13 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
       const lineStr = target.dataset.taskLine;
       if (!lineStr) return;
       const lineNum = Number(lineStr);
+      const eol = content.includes("\r\n") ? "\r\n" : "\n";
       const lines = content.split(/\r?\n/);
       const idx = lineNum - 1;
       if (idx >= 0 && idx < lines.length) {
         const checked = (target as HTMLInputElement).checked;
         lines[idx] = lines[idx].replace(/^(\s*[-*+]\s+\[)[ xX](\])/, `$1${checked ? "x" : " "}$2`);
-        const updated = lines.join("\n");
+        const updated = lines.join(eol);
         updateContent(path, updated);
         void saveTab(path);
       }
