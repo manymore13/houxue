@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
+### Added
+- **GitHub Pages Landing Site & Live Demo Sandbox**: Added a bilingual product landing site (`site/`), an interactive browser demo banner (`WebDemoBanner`), and an automated GitHub Pages deployment workflow (`.github/workflows/pages.yml`).
+- **Dynamic OS Window Title**: Updated the native window title to `<projectName> - Houxue` (falling back to `Houxue`), preset during Rust startup to prevent title flicker and synced dynamically on workspace changes.
+- **Mobile Git Parity (`libgit2`)**: Implemented branch merge, rebase, interactive conflict resolution (`Continue` / `Abort`), and remote branch deletion in the in-process `libgit2` engine.
+- **Android Built-in Workspace Shell**: Enabled the built-in `Workspace Shell` terminal tab on Android alongside desktop PTY sessions.
+- **3-Tier Responsive Viewport & Tablet Touch UX**: Added 3-tier viewport layout adaptation (`useNarrowViewport`) and improved tablet touch interactions across the Git Log view, branch tree, and Project tree.
+
+### Changed
+- **Android Build & CI Pipeline Optimization**: Optimized Cargo dev profile settings, OpenSSL build caching, and Android build/smoke scripts (`android-build.mjs`, `android-smoke.mjs`, `clean-target.mjs`), and updated CI to skip the Rust test matrix when `src-tauri/` is unchanged.
+
+### Fixed
+- **Show & Watch `target` and `node_modules` in Project Tree**: Exposed `target` and `node_modules` directories in the Project tree and filesystem watcher while keeping heavy subdirectories bounded.
+- **Preserve CRLF Line Endings on Sync**: Tagged external CodeMirror sync transactions so clean disk reloads and CRLF files no longer trigger false dirty states or unintended LF autosaves.
+- **Reset Terminal Sessions on Workspace Switch**: Cleared active `TerminalPanel` PTY sessions when switching workspace roots so shells always open in the new project directory.
+- **Unborn `HEAD` Handling in `libgit2`**: Returned an empty commit list instead of an error when opening Git Log on a newly initialized repository with an unborn `HEAD`.
+
 ## [0.4.1] - 2026-12-13
 
 ### Added
