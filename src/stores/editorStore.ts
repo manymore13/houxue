@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { OutlineHeading, TabItem } from "../types/models";
 import { backend } from "../services/backend";
+import { parseYamlFrontmatter } from "../utils/frontmatter";
 import { basename, isPathInside, joinPath, normalizePath, pathKey, relativeTo } from "../utils/pathUtils";
 import { useLocalHistoryStore } from "./localHistoryStore";
 import { useUiStore } from "./uiStore";
@@ -51,9 +52,11 @@ function nowTimeStr(): string {
 
 export function extractMarkdownOutline(content: string): OutlineHeading[] {
   const headings: OutlineHeading[] = [];
+  const fm = parseYamlFrontmatter(content);
+  const startIdx = fm ? fm.endLine : 0;
   const lines = content.split(/\r?\n/);
   let inFence = false;
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = startIdx; i < lines.length; i++) {
     const line = lines[i];
     if (/^\s*```/.test(line)) {
       inFence = !inFence;

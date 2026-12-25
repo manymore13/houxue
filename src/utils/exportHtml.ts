@@ -68,7 +68,49 @@ export async function buildStandaloneHtml(
     pre code {
       background: transparent;
       padding: 0;
+      color: #080808;
     }
+    .md-frontmatter {
+      margin: 0 0 1.25em;
+      border: 1px solid #e2e5ea;
+      border-radius: 4px;
+      background: #f8f9fb;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    .md-frontmatter-header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      background: #f0f2f5;
+      border-bottom: 1px solid #e2e5ea;
+      color: #595959;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .md-frontmatter-count { padding: 0 5px; border-radius: 9px; background: #e2e6ec; font-size: 10px; }
+    .md-frontmatter-row {
+      display: grid;
+      grid-template-columns: minmax(96px, 132px) minmax(0, 1fr);
+      gap: 12px;
+      padding: 6px 12px;
+      border-bottom: 1px solid #eceef2;
+    }
+    .md-frontmatter-row:last-child { border-bottom: none; }
+    .md-frontmatter-key { font-family: "JetBrains Mono", Consolas, monospace; font-size: 12px; font-weight: 600; color: #5c6672; }
+    .md-frontmatter-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+    .md-frontmatter-tag { padding: 1px 7px; border-radius: 3px; background: #ebf2fa; border: 1px solid #cfe0f0; color: #245b96; font-size: 12px; }
+    .hljs-comment, .hljs-quote { color: #8c8c8c; font-style: italic; }
+    .hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-doctag, .hljs-tag, .hljs-name { color: #0033b3; font-weight: 500; }
+    .hljs-string, .hljs-regexp, .hljs-addition, .hljs-template-tag { color: #067d17; }
+    .hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet, .hljs-link { color: #1750eb; }
+    .hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-template-variable { color: #871094; }
+    .hljs-title, .hljs-section { color: #00627a; }
+    .hljs-meta { color: #9e880d; }
+    .hljs-deletion { color: #c93b3b; background: #fff0f0; }
     blockquote {
       margin: 1em 0;
       padding: 0.4em 1em;

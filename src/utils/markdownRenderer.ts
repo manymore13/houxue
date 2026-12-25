@@ -11,31 +11,76 @@ import langRust from "highlight.js/lib/languages/rust";
 import langPython from "highlight.js/lib/languages/python";
 import langSql from "highlight.js/lib/languages/sql";
 import langCss from "highlight.js/lib/languages/css";
+import langScss from "highlight.js/lib/languages/scss";
 import langXml from "highlight.js/lib/languages/xml";
+import langGo from "highlight.js/lib/languages/go";
+import langJava from "highlight.js/lib/languages/java";
+import langC from "highlight.js/lib/languages/c";
+import langCpp from "highlight.js/lib/languages/cpp";
+import langDiff from "highlight.js/lib/languages/diff";
+import langIni from "highlight.js/lib/languages/ini";
+import langDockerfile from "highlight.js/lib/languages/dockerfile";
+import langDos from "highlight.js/lib/languages/dos";
+import langPlaintext from "highlight.js/lib/languages/plaintext";
 import { backend } from "../services/backend";
+import { parseYamlFrontmatter, renderFrontmatterHtml, type ParsedFrontmatter } from "./frontmatter";
 import { classifyMarkdownHref, createHeadingSlugger } from "./markdownLinks";
 
 hljs.registerLanguage("markdown", langMarkdown);
 hljs.registerLanguage("md", langMarkdown);
 hljs.registerLanguage("javascript", langJs);
 hljs.registerLanguage("js", langJs);
+hljs.registerLanguage("jsx", langJs);
+hljs.registerLanguage("mjs", langJs);
+hljs.registerLanguage("cjs", langJs);
 hljs.registerLanguage("typescript", langTs);
 hljs.registerLanguage("ts", langTs);
+hljs.registerLanguage("tsx", langTs);
 hljs.registerLanguage("json", langJson);
+hljs.registerLanguage("jsonc", langJson);
 hljs.registerLanguage("yaml", langYaml);
 hljs.registerLanguage("yml", langYaml);
 hljs.registerLanguage("bash", langBash);
 hljs.registerLanguage("sh", langBash);
+hljs.registerLanguage("shell", langBash);
+hljs.registerLanguage("zsh", langBash);
+hljs.registerLanguage("console", langBash);
 hljs.registerLanguage("powershell", langPowershell);
 hljs.registerLanguage("ps1", langPowershell);
+hljs.registerLanguage("pwsh", langPowershell);
 hljs.registerLanguage("rust", langRust);
 hljs.registerLanguage("rs", langRust);
 hljs.registerLanguage("python", langPython);
 hljs.registerLanguage("py", langPython);
 hljs.registerLanguage("sql", langSql);
 hljs.registerLanguage("css", langCss);
+hljs.registerLanguage("scss", langScss);
 hljs.registerLanguage("html", langXml);
 hljs.registerLanguage("xml", langXml);
+hljs.registerLanguage("svg", langXml);
+hljs.registerLanguage("vue", langXml);
+hljs.registerLanguage("go", langGo);
+hljs.registerLanguage("golang", langGo);
+hljs.registerLanguage("java", langJava);
+hljs.registerLanguage("c", langC);
+hljs.registerLanguage("h", langC);
+hljs.registerLanguage("cpp", langCpp);
+hljs.registerLanguage("cc", langCpp);
+hljs.registerLanguage("cxx", langCpp);
+hljs.registerLanguage("c++", langCpp);
+hljs.registerLanguage("hpp", langCpp);
+hljs.registerLanguage("diff", langDiff);
+hljs.registerLanguage("patch", langDiff);
+hljs.registerLanguage("ini", langIni);
+hljs.registerLanguage("toml", langIni);
+hljs.registerLanguage("dockerfile", langDockerfile);
+hljs.registerLanguage("docker", langDockerfile);
+hljs.registerLanguage("dos", langDos);
+hljs.registerLanguage("bat", langDos);
+hljs.registerLanguage("cmd", langDos);
+hljs.registerLanguage("plaintext", langPlaintext);
+hljs.registerLanguage("text", langPlaintext);
+hljs.registerLanguage("txt", langPlaintext);
 
 function escapeHtml(str: string): string {
   return str
@@ -45,6 +90,28 @@ function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function highlightCode(str: string, rawLang: string): string {
+  const lang = rawLang.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+  if (lang && hljs.getLanguage(lang)) {
+    try {
+      return hljs.highlight(str, { language: lang, ignoreIllegals: true }).value;
+    } catch {
+      // fall through
+    }
+  }
+  if (!lang && str.length > 0 && str.length <= 20_000) {
+    try {
+      const auto = hljs.highlightAuto(str);
+      if (auto.relevance >= 2) {
+        return auto.value;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return escapeHtml(str);
+}
+
 function createMarkdownInstance(docPath: string): MarkdownIt {
   const md: MarkdownIt = new MarkdownIt({
     html: true,
@@ -52,19 +119,33 @@ function createMarkdownInstance(docPath: string): MarkdownIt {
     typographer: true,
     breaks: false,
     highlight(str, lang) {
-      if (lang && lang.toLowerCase() === "mermaid") {
+      if (lang && lang.trim().toLowerCase() === "mermaid") {
         return `<div class="mermaid-block" data-mermaid="${encodeURIComponent(str)}"><pre class="text-inkMuted text-[11px]">Rendering Mermaid...</pre></div>`;
       }
-      if (lang && hljs.getLanguage(lang)) {
-        try {
-          return `<pre class="hljs"><code>${hljs.highlight(str, { language: lang, ignoreIllegals: true }).value}</code></pre>`;
-        } catch {
-          // fallback
-        }
-      }
-      return `<pre class="hljs"><code>${escapeHtml(str)}</code></pre>`;
+      return `<pre class="hljs"><code>${highlightCode(str, lang)}</code></pre>`;
     },
   });
+
+  // Parse leading YAML frontmatter (`--- ... ---`) into a structured metadata block
+  // while advancing state.line so all subsequent tokens keep exact source line numbers.
+  md.block.ruler.before("hr", "frontmatter", (state, startLine, endLine, silent) => {
+    if (startLine !== 0) return false;
+    const fm = parseYamlFrontmatter(state.src);
+    if (!fm || fm.endLine > endLine) return false;
+    if (silent) return true;
+
+    const token = state.push("frontmatter", "", 0);
+    token.map = [0, fm.endLine];
+    token.meta = fm;
+    state.line = fm.endLine;
+    return true;
+  });
+
+  md.renderer.rules.frontmatter = (tokens, idx) => {
+    const fm = tokens[idx].meta as ParsedFrontmatter | undefined;
+    if (!fm) return "";
+    return renderFrontmatterHtml(fm);
+  };
 
   // Inject data-line-start / data-line-end on block tokens for accurate scroll sync
   md.core.ruler.push("inject_source_lines", (state) => {
@@ -140,17 +221,21 @@ function createMarkdownInstance(docPath: string): MarkdownIt {
     return defaultImageRender(tokens, idx, options, env, self);
   };
 
-  // Mermaid fenced blocks render directly without outer <pre> wrapper
-  const defaultFence = md.renderer.rules.fence;
-  md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+  // Mermaid & highlighted fenced blocks with source line attributes
+  md.renderer.rules.fence = (tokens, idx) => {
     const token = tokens[idx];
-    const info = token.info.trim().toLowerCase();
-    if (info === "mermaid") {
-      const lineStart = token.map ? token.map[0] + 1 : 1;
-      return `<div class="mermaid-block" data-line-start="${lineStart}" data-mermaid="${encodeURIComponent(token.content)}"><pre class="text-inkMuted text-[11px]">Rendering Mermaid...</pre></div>\n`;
+    const langToken = token.info.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    const lineStart = token.map ? token.map[0] + 1 : 1;
+    const lineEnd = token.map ? token.map[1] : lineStart;
+    if (langToken === "mermaid") {
+      return `<div class="mermaid-block" data-line-start="${lineStart}" data-line-end="${lineEnd}" data-mermaid="${encodeURIComponent(token.content)}"><pre class="text-inkMuted text-[11px]">Rendering Mermaid...</pre></div>\n`;
     }
-    if (defaultFence) return defaultFence(tokens, idx, options, env, self);
-    return self.renderToken(tokens, idx, options);
+    const langAttr =
+      langToken && langToken !== "plaintext" && langToken !== "text" && langToken !== "txt"
+        ? ` data-lang="${escapeHtml(langToken)}"`
+        : "";
+    const highlighted = highlightCode(token.content, langToken);
+    return `<pre class="hljs" data-line-start="${lineStart}" data-line-end="${lineEnd}"${langAttr}><code${langToken ? ` class="language-${escapeHtml(langToken)}"` : ""}>${highlighted}</code></pre>\n`;
   };
 
   md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
@@ -164,22 +249,26 @@ export async function renderMarkdownDocument(
   rootPath: string | null = null,
 ): Promise<{ html: string; hasMath: boolean; hasMermaid: boolean }> {
   const md = createMarkdownInstance(docPath);
-  const hasMath = /\$\$[\s\S]+?\$\$|\$[^\s$][^$\n]*?\$/.test(content);
-  const hasMermaid = /```mermaid/i.test(content);
+  const fm = parseYamlFrontmatter(content);
+  const frontmatterPrefix = fm ? content.slice(0, fm.bodyStartOffset) : "";
+  const bodyContent = fm ? content.slice(fm.bodyStartOffset) : content;
 
-  let processed = content;
+  const hasMath = /\$\$[\s\S]+?\$\$|\$[^\s$][^$\n]*?\$/.test(bodyContent);
+  const hasMermaid = /```mermaid/i.test(bodyContent);
+
+  let processedBody = bodyContent;
   if (hasMath) {
     try {
       const katex = (await import("katex")).default;
       await import("katex/dist/katex.min.css");
-      processed = processed.replace(/\$\$([\s\S]+?)\$\$/g, (_m, tex: string) => {
+      processedBody = processedBody.replace(/\$\$([\s\S]+?)\$\$/g, (_m, tex: string) => {
         try {
           return katex.renderToString(tex.trim(), { displayMode: true, throwOnError: false });
         } catch {
           return _m;
         }
       });
-      processed = processed.replace(/\$([^\s$][^$\n]*?)\$/g, (_m, tex: string) => {
+      processedBody = processedBody.replace(/\$([^\s$][^$\n]*?)\$/g, (_m, tex: string) => {
         try {
           return katex.renderToString(tex.trim(), { displayMode: false, throwOnError: false });
         } catch {
@@ -190,6 +279,8 @@ export async function renderMarkdownDocument(
       // ignore katex load errors
     }
   }
+
+  const processed = frontmatterPrefix + processedBody;
 
   return {
     html: sanitizeAndResolveHtml(md.render(processed), docPath, rootPath),

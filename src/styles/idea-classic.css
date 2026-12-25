@@ -441,6 +441,7 @@ body.window-blurred .titlebar-title {
   color: #1D1D1D;
 }
 .md-preview pre {
+  position: relative;
   margin: 0.9em 0;
   padding: 11px 14px;
   background-color: #F7F7F7;
@@ -451,11 +452,188 @@ body.window-blurred .titlebar-title {
   font-size: 12.5px;
   line-height: 1.52;
 }
+.md-preview pre[data-lang]::before {
+  content: attr(data-lang);
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  font-size: 10px;
+  line-height: 1;
+  color: #8C8C8C;
+  text-transform: lowercase;
+  pointer-events: none;
+  user-select: none;
+}
 .md-preview pre code {
   background: transparent;
   border: none;
   padding: 0;
   font-size: inherit;
+  color: #080808;
+}
+
+/* YAML Frontmatter metadata card */
+.md-preview .md-frontmatter {
+  margin: 0 0 1.25em;
+  border: 1px solid #E2E5EA;
+  border-radius: 4px;
+  background-color: #F8F9FB;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.md-preview .md-frontmatter-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  background-color: #F0F2F5;
+  border-bottom: 1px solid #E2E5EA;
+  color: #595959;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+.md-preview .md-frontmatter-header::-webkit-details-marker {
+  display: none;
+}
+.md-preview .md-frontmatter-header::before {
+  content: "▸";
+  font-size: 10px;
+  color: #787878;
+  transition: transform 120ms ease;
+}
+.md-preview .md-frontmatter[open] > .md-frontmatter-header::before {
+  transform: rotate(90deg);
+}
+.md-preview .md-frontmatter:not([open]) > .md-frontmatter-header {
+  border-bottom: none;
+}
+.md-preview .md-frontmatter-count {
+  padding: 0 5px;
+  border-radius: 9px;
+  background-color: #E2E6EC;
+  color: #595959;
+  font-size: 10px;
+  font-weight: 500;
+  font-family: "JetBrains Mono", "Consolas", monospace;
+}
+.md-preview .md-frontmatter-body {
+  display: flex;
+  flex-direction: column;
+}
+.md-preview .md-frontmatter-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 132px) minmax(0, 1fr);
+  gap: 12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #ECEEF2;
+  align-items: baseline;
+}
+.md-preview .md-frontmatter-row:last-child {
+  border-bottom: none;
+}
+.md-preview .md-frontmatter-key {
+  font-family: "JetBrains Mono", "Consolas", monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5C6672;
+  word-break: break-word;
+}
+.md-preview .md-frontmatter-value {
+  color: #1D1D1D;
+  word-break: break-word;
+}
+.md-preview .md-frontmatter-multiline {
+  white-space: pre-wrap;
+}
+.md-preview .md-frontmatter-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.md-preview .md-frontmatter-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background-color: #EBF2FA;
+  border: 1px solid #CFE0F0;
+  color: #245B96;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.md-preview .md-frontmatter-empty {
+  color: #999999;
+}
+
+/* highlight.js — IntelliJ Classic Light token palette */
+.md-preview .hljs-comment,
+.md-preview .hljs-quote {
+  color: #8C8C8C;
+  font-style: italic;
+}
+.md-preview .hljs-keyword,
+.md-preview .hljs-selector-tag,
+.md-preview .hljs-built_in,
+.md-preview .hljs-doctag,
+.md-preview .hljs-tag,
+.md-preview .hljs-name {
+  color: #0033B3;
+  font-weight: 500;
+}
+.md-preview .hljs-string,
+.md-preview .hljs-regexp,
+.md-preview .hljs-addition,
+.md-preview .hljs-template-tag {
+  color: #067D17;
+}
+.md-preview .hljs-number,
+.md-preview .hljs-literal,
+.md-preview .hljs-symbol,
+.md-preview .hljs-bullet,
+.md-preview .hljs-link {
+  color: #1750EB;
+}
+.md-preview .hljs-attr,
+.md-preview .hljs-attribute,
+.md-preview .hljs-property,
+.md-preview .hljs-variable,
+.md-preview .hljs-template-variable,
+.md-preview .hljs-selector-attr,
+.md-preview .hljs-selector-pseudo {
+  color: #871094;
+}
+.md-preview .hljs-title,
+.md-preview .hljs-title\.function_,
+.md-preview .hljs-section {
+  color: #00627A;
+}
+.md-preview .hljs-type,
+.md-preview .hljs-title\.class_,
+.md-preview .hljs-class .hljs-title {
+  color: #000000;
+  font-weight: 600;
+}
+.md-preview .hljs-meta,
+.md-preview .hljs-meta .hljs-keyword {
+  color: #9E880D;
+}
+.md-preview .hljs-deletion {
+  color: #C93B3B;
+  background-color: #FFF0F0;
+}
+.md-preview .hljs-addition {
+  background-color: #E6FFEC;
+}
+.md-preview .hljs-emphasis {
+  font-style: italic;
+}
+.md-preview .hljs-strong {
+  font-weight: 700;
 }
 .md-preview table {
   border-collapse: collapse;
@@ -840,6 +1018,100 @@ html[data-theme="darcula"] .md-preview code {
 html[data-theme="darcula"] .md-preview pre code {
   background: transparent;
   border: none;
+  color: #A9B7C6;
+}
+html[data-theme="darcula"] .md-preview pre[data-lang]::before {
+  color: #787878;
+}
+/* YAML Frontmatter Darcula overrides */
+html[data-theme="darcula"] .md-preview .md-frontmatter {
+  border-color: #4B4D4F;
+  background-color: #313335;
+}
+html[data-theme="darcula"] .md-preview .md-frontmatter-header {
+  background-color: #3C3F41;
+  border-bottom-color: #4B4D4F;
+  color: #A9B7C6;
+}
+html[data-theme="darcula"] .md-preview .md-frontmatter-header::before {
+  color: #8C8C8C;
+}
+html[data-theme="darcula"] .md-preview .md-frontmatter-count {
+  background-color: #4E5254;
+  color: #BBBBBB;
+}
+html[data-theme="darcula"] .md-preview .md-frontmatter-row {
+  border-bottom-color: #3D4042;
+}
+html[data-theme="darcula"] .md-preview .md-frontmatter-key {
+  color: #9876AA;
+}
+html[data-theme="darcula"] .md-preview .md-frontmatter-value {
+  color: #D0D7DE;
+}
+html[data-theme="darcula"] .md-preview .md-frontmatter-tag {
+  background-color: #2B3B4E;
+  border-color: #4C708C;
+  color: #8AB4F8;
+}
+/* highlight.js — IntelliJ Darcula token palette */
+html[data-theme="darcula"] .md-preview .hljs-comment,
+html[data-theme="darcula"] .md-preview .hljs-quote {
+  color: #808080;
+  font-style: italic;
+}
+html[data-theme="darcula"] .md-preview .hljs-keyword,
+html[data-theme="darcula"] .md-preview .hljs-selector-tag,
+html[data-theme="darcula"] .md-preview .hljs-built_in,
+html[data-theme="darcula"] .md-preview .hljs-doctag,
+html[data-theme="darcula"] .md-preview .hljs-tag,
+html[data-theme="darcula"] .md-preview .hljs-name {
+  color: #CC7832;
+  font-weight: 500;
+}
+html[data-theme="darcula"] .md-preview .hljs-string,
+html[data-theme="darcula"] .md-preview .hljs-regexp,
+html[data-theme="darcula"] .md-preview .hljs-addition,
+html[data-theme="darcula"] .md-preview .hljs-template-tag {
+  color: #6A8759;
+}
+html[data-theme="darcula"] .md-preview .hljs-number,
+html[data-theme="darcula"] .md-preview .hljs-literal,
+html[data-theme="darcula"] .md-preview .hljs-symbol,
+html[data-theme="darcula"] .md-preview .hljs-bullet,
+html[data-theme="darcula"] .md-preview .hljs-link {
+  color: #6897BB;
+}
+html[data-theme="darcula"] .md-preview .hljs-attr,
+html[data-theme="darcula"] .md-preview .hljs-attribute,
+html[data-theme="darcula"] .md-preview .hljs-property,
+html[data-theme="darcula"] .md-preview .hljs-variable,
+html[data-theme="darcula"] .md-preview .hljs-template-variable,
+html[data-theme="darcula"] .md-preview .hljs-selector-attr,
+html[data-theme="darcula"] .md-preview .hljs-selector-pseudo {
+  color: #9876AA;
+}
+html[data-theme="darcula"] .md-preview .hljs-title,
+html[data-theme="darcula"] .md-preview .hljs-title\.function_,
+html[data-theme="darcula"] .md-preview .hljs-section {
+  color: #FFC66D;
+}
+html[data-theme="darcula"] .md-preview .hljs-type,
+html[data-theme="darcula"] .md-preview .hljs-title\.class_,
+html[data-theme="darcula"] .md-preview .hljs-class .hljs-title {
+  color: #A9B7C6;
+  font-weight: 600;
+}
+html[data-theme="darcula"] .md-preview .hljs-meta,
+html[data-theme="darcula"] .md-preview .hljs-meta .hljs-keyword {
+  color: #BBB529;
+}
+html[data-theme="darcula"] .md-preview .hljs-deletion {
+  color: #FF6B68;
+  background-color: #3D2828;
+}
+html[data-theme="darcula"] .md-preview .hljs-addition {
+  background-color: #243B2B;
 }
 html[data-theme="darcula"] .md-preview th {
   background-color: #3C3F41;
