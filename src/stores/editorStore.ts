@@ -102,7 +102,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           set((s) => ({
             tabs: s.tabs.map((t) =>
               t.path === existing.path
-                ? { ...t, content: payload.content, savedContent: payload.content }
+                ? { ...t, content: payload.content, savedContent: payload.content, eol: payload.eol }
                 : t,
             ),
           }));
@@ -197,7 +197,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         set((s) => ({
           tabs: s.tabs.map((t) =>
             t.path === target.path
-              ? { ...t, content: payload.content, savedContent: payload.content }
+              ? { ...t, content: payload.content, savedContent: payload.content, eol: payload.eol }
               : t,
           ),
         }));
