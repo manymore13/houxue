@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-25
+
+### Fixed
+- **Filter Phantom Unstaged Changes on Windows (`core.autocrlf`)**: Cross-checked unstaged tracked `M` entries (normal files with unchanged file mode) against `git diff --name-only -z` in `git_status` so stat-dirty LF files with identical content no longer appear in `Local Changes` while preserving staged edits, real EOL diffs, deletions, conflicts, submodules, and mode changes.
+- **Preserve CRLF in Markdown Preview & Cold Buffer Reloads**: Kept original line endings when toggling task checkboxes in `MarkdownPreview` and synced `eol` on cold-buffer tab reloads in `editorStore`.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
