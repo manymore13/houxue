@@ -40,6 +40,7 @@ export function buildSessionSnapshot(): SessionState {
     autoCheckUpdates: ui.autoCheckUpdates,
     updateMirrorPrefix: ui.updateMirrorPrefix,
     projectOpenMode: ui.projectOpenMode,
+    localChangesViewMode: ui.localChangesViewMode,
     skippedUpdateVersion: ui.skippedUpdateVersion,
   };
 }

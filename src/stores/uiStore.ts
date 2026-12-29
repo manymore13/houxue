@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type {
   BottomToolTab,
   LeftToolTab,
+  LocalChangesViewMode,
   MarkdownViewMode,
   NewEntryMode,
   PlatformInfo,
@@ -30,6 +31,7 @@ export interface IdeSettings {
   autoCheckUpdates: boolean;
   updateMirrorPrefix: string;
   projectOpenMode: ProjectOpenMode;
+  localChangesViewMode: LocalChangesViewMode;
 }
 
 export const DEFAULT_IDE_SETTINGS: IdeSettings = {
@@ -51,6 +53,7 @@ export const DEFAULT_IDE_SETTINGS: IdeSettings = {
   autoCheckUpdates: true,
   updateMirrorPrefix: "",
   projectOpenMode: "ask",
+  localChangesViewMode: "flat",
 };
 
 export type ToastKind = "info" | "success" | "warning" | "error";
@@ -154,6 +157,7 @@ interface UiState {
   autoCheckUpdates: boolean;
   updateMirrorPrefix: string;
   projectOpenMode: ProjectOpenMode;
+  localChangesViewMode: LocalChangesViewMode;
   skippedUpdateVersion: string | null;
 
   setLeftWidth: (w: number) => void;
@@ -467,6 +471,10 @@ export const useUiStore = create<UiState>((set, get) => ({
         patch.projectOpenMode === "new-window"
           ? patch.projectOpenMode
           : s.projectOpenMode,
+      localChangesViewMode:
+        patch.localChangesViewMode === "flat" || patch.localChangesViewMode === "tree"
+          ? patch.localChangesViewMode
+          : s.localChangesViewMode,
     })),
 
   adjustUiFontSize: (delta) =>
@@ -532,6 +540,10 @@ export const useUiStore = create<UiState>((set, get) => ({
         patch.projectOpenMode === "new-window"
           ? patch.projectOpenMode
           : s.projectOpenMode,
+      localChangesViewMode:
+        patch.localChangesViewMode === "flat" || patch.localChangesViewMode === "tree"
+          ? patch.localChangesViewMode
+          : s.localChangesViewMode,
       skippedUpdateVersion:
         patch.skippedUpdateVersion !== undefined
           ? patch.skippedUpdateVersion

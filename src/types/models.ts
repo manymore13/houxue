@@ -2,6 +2,7 @@ export type MarkdownViewMode = "edit" | "split" | "preview";
 export type LeftToolTab = "project" | "outline";
 export type BottomToolTab = "git" | "terminal";
 export type GitSubTab = "changes" | "log";
+export type LocalChangesViewMode = "flat" | "tree";
 export type DiffViewMode = "unified" | "side-by-side";
 export type TerminalShell = "powershell" | "cmd";
 export type SettingsTab = "appearance" | "editor" | "markdown" | "git" | "keymap";
@@ -281,6 +282,7 @@ export interface SessionState {
   updateMirrorPrefix?: string;
   skippedUpdateVersion?: string | null;
   projectOpenMode?: ProjectOpenMode;
+  localChangesViewMode?: LocalChangesViewMode;
 }
 
 export interface UpdateCheckResult {

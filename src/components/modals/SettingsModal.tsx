@@ -110,6 +110,7 @@ export function SettingsModal() {
         autoCheckUpdates: s.autoCheckUpdates,
         updateMirrorPrefix: s.updateMirrorPrefix,
         projectOpenMode: s.projectOpenMode,
+        localChangesViewMode: s.localChangesViewMode,
       });
       setDraftMdMode(s.markdownMode);
       setDraftPreviewCentered(s.previewCentered);
@@ -822,7 +823,46 @@ export function SettingsModal() {
               </div>
             )}
 
-            {activeTab === "git" && <GitCredentialsSection />}
+            {activeTab === "git" && (
+              <div className="space-y-4">
+                <div className="space-y-2.5">
+                  <h3 className="text-[13px] font-semibold pb-1.5 border-b border-[#E5E5E5]">
+                    Local Changes
+                  </h3>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <label className="w-[140px] text-[#333333] shrink-0">Default view:</label>
+                    <div className="flex items-center gap-4">
+                      {(
+                        [
+                          { value: "flat", label: "Flat" },
+                          { value: "tree", label: "Directory Tree" },
+                        ] as const
+                      ).map((opt) => (
+                        <label
+                          key={opt.value}
+                          className="inline-flex items-center gap-1.5 cursor-pointer text-[12px]"
+                        >
+                          <input
+                            type="radio"
+                            name="localChangesViewMode"
+                            checked={draft.localChangesViewMode === opt.value}
+                            onChange={() =>
+                              setDraft((d) => ({ ...d, localChangesViewMode: opt.value }))
+                            }
+                            className="accent-[#3672B8]"
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#787878]">
+                    Sets the default file list layout in Git → Local Changes. You can also toggle it anytime from the Local Changes toolbar. Applied when you click OK or Apply.
+                  </p>
+                </div>
+                <GitCredentialsSection />
+              </div>
+            )}
 
             {activeTab === "keymap" && (
               <div className="space-y-3">
