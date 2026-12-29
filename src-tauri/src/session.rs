@@ -42,6 +42,7 @@ pub struct SessionState {
     pub update_mirror_prefix: String,
     pub skipped_update_version: Option<String>,
     pub project_open_mode: String,
+    pub local_changes_view_mode: String,
 }
 
 impl Default for SessionState {
@@ -79,6 +80,7 @@ impl Default for SessionState {
             update_mirror_prefix: String::new(),
             skipped_update_version: None,
             project_open_mode: "ask".to_string(),
+            local_changes_view_mode: "flat".to_string(),
         }
     }
 }
@@ -216,6 +218,7 @@ mod tests {
             update_mirror_prefix: "https://ghfast.top/".to_string(),
             skipped_update_version: Some("0.2.0".to_string()),
             project_open_mode: "new-window".to_string(),
+            local_changes_view_mode: "tree".to_string(),
         };
 
         save_session_to_path(&path, &state).expect("save should succeed");
@@ -247,6 +250,7 @@ mod tests {
         assert_eq!(partial.skipped_update_version, None);
         assert_eq!(partial.ui_font_family, "System UI");
         assert_eq!(partial.ui_font_size, 12.0);
+        assert_eq!(partial.local_changes_view_mode, "flat");
 
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }

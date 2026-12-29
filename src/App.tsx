@@ -91,6 +91,7 @@ export default function App() {
   const autoCheckUpdates = useUiStore((s) => s.autoCheckUpdates);
   const updateMirrorPrefix = useUiStore((s) => s.updateMirrorPrefix);
   const projectOpenMode = useUiStore((s) => s.projectOpenMode);
+  const localChangesViewMode = useUiStore((s) => s.localChangesViewMode);
   const skippedUpdateVersion = useUiStore((s) => s.skippedUpdateVersion);
   const platformInfo = useUiStore((s) => s.platformInfo);
   const setLeftWidth = useUiStore((s) => s.setLeftWidth);
@@ -348,6 +349,7 @@ export default function App() {
     autoCheckUpdates,
     updateMirrorPrefix,
     projectOpenMode,
+    localChangesViewMode,
     skippedUpdateVersion,
   ]);
 

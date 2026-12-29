@@ -5,10 +5,13 @@ import {
   Ban,
   Check,
   CheckSquare,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   FileDiff,
   FileText,
   FolderOpen,
+  FolderTree,
   Plus,
   Minus,
   ChevronDown,
@@ -18,17 +21,24 @@ import {
   Trash2,
 } from "lucide-react";
 import { backend } from "../../services/backend";
-import type { GitFileEntry } from "../../types/models";
+import type { GitFileEntry, LocalChangesViewMode } from "../../types/models";
 import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
+import {
+  buildGroupedFileTree,
+  collectTreeDirKeys,
+  flattenVisibleTreeFiles,
+  type GroupedFileTreeNode,
+} from "../../utils/fileTree";
 import { getActiveShortcut } from "../../utils/keymap";
 import { joinPath } from "../../utils/pathUtils";
 import { usePlatform } from "../../hooks/usePlatform";
 import {
+  IdeaFolderIcon,
   IdeaGitFetchIcon,
   IdeaRefreshIcon,
   IdeaGitCommitIcon,
@@ -99,9 +109,12 @@ export function LocalChangesView() {
 
   const commitFocusTrigger = useUiStore((s) => s.commitFocusTrigger);
   const setGitStashModalOpen = useUiStore((s) => s.setGitStashModalOpen);
+  const defaultViewMode = useUiStore((s) => s.localChangesViewMode);
   const keybindings = useUiStore((s) => s.keybindings);
   const fetchShortcut = getActiveShortcut("fetch", keybindings);
 
+  const [viewMode, setViewMode] = useState<LocalChangesViewMode>(defaultViewMode);
+  const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
   const [conflictsOpen, setConflictsOpen] = useState(true);
   const [stagedOpen, setStagedOpen] = useState(true);
   const [changesOpen, setChangesOpen] = useState(true);
@@ -149,24 +162,66 @@ export function LocalChangesView() {
     [conflictEntries, staged, trackedUnstaged, unversionedFiles],
   );
 
-  const visibleEntries = useMemo(
-    () => [
+  const conflictTree = useMemo(
+    () => (viewMode === "tree" ? buildGroupedFileTree(conflictEntries) : []),
+    [viewMode, conflictEntries],
+  );
+  const stagedTree = useMemo(
+    () => (viewMode === "tree" ? buildGroupedFileTree(staged) : []),
+    [viewMode, staged],
+  );
+  const changesTree = useMemo(
+    () => (viewMode === "tree" ? buildGroupedFileTree(trackedUnstaged) : []),
+    [viewMode, trackedUnstaged],
+  );
+  const unversionedTree = useMemo(
+    () => (viewMode === "tree" ? buildGroupedFileTree(unversionedFiles) : []),
+    [viewMode, unversionedFiles],
+  );
+
+  const allTreeDirKeys = useMemo(() => {
+    if (viewMode !== "tree") return [];
+    return [
+      ...collectTreeDirKeys(conflictTree, "conflicts:"),
+      ...collectTreeDirKeys(stagedTree, "staged:"),
+      ...collectTreeDirKeys(changesTree, "changes:"),
+      ...collectTreeDirKeys(unversionedTree, "unversioned:"),
+    ];
+  }, [viewMode, conflictTree, stagedTree, changesTree, unversionedTree]);
+
+  const visibleEntries = useMemo(() => {
+    if (viewMode === "tree") {
+      return [
+        ...(conflictsOpen ? flattenVisibleTreeFiles(conflictTree, collapsedDirs, "conflicts:") : []),
+        ...(stagedOpen ? flattenVisibleTreeFiles(stagedTree, collapsedDirs, "staged:") : []),
+        ...(changesOpen ? flattenVisibleTreeFiles(changesTree, collapsedDirs, "changes:") : []),
+        ...(unversionedOpen
+          ? flattenVisibleTreeFiles(unversionedTree, collapsedDirs, "unversioned:")
+          : []),
+      ];
+    }
+    return [
       ...(conflictsOpen ? conflictEntries : []),
       ...(stagedOpen ? staged : []),
       ...(changesOpen ? trackedUnstaged : []),
       ...(unversionedOpen ? unversionedFiles : []),
-    ],
-    [
-      conflictEntries,
-      conflictsOpen,
-      staged,
-      stagedOpen,
-      trackedUnstaged,
-      changesOpen,
-      unversionedFiles,
-      unversionedOpen,
-    ],
-  );
+    ];
+  }, [
+    viewMode,
+    collapsedDirs,
+    conflictEntries,
+    conflictTree,
+    conflictsOpen,
+    staged,
+    stagedTree,
+    stagedOpen,
+    trackedUnstaged,
+    changesTree,
+    changesOpen,
+    unversionedFiles,
+    unversionedTree,
+    unversionedOpen,
+  ]);
 
   const selectedEntries = useMemo(
     () => allEntries.filter((e) => selectedKeys.has(entryKey(e))),
@@ -221,6 +276,29 @@ export function LocalChangesView() {
       msgInputRef.current?.focus();
     }
   }, [commitFocusTrigger]);
+
+  useEffect(() => {
+    setViewMode(defaultViewMode);
+  }, [defaultViewMode]);
+
+  const toggleTreeDir = (dirKey: string) => {
+    setCollapsedDirs((prev) => ({
+      ...prev,
+      [dirKey]: !prev[dirKey],
+    }));
+  };
+
+  const expandAllTreeDirs = () => {
+    setCollapsedDirs({});
+  };
+
+  const collapseAllTreeDirs = () => {
+    const next: Record<string, boolean> = {};
+    for (const key of allTreeDirKeys) {
+      next[key] = true;
+    }
+    setCollapsedDirs(next);
+  };
 
   const handleAmendToggle = async (checked: boolean) => {
     setAmend(checked);
@@ -817,14 +895,19 @@ export function LocalChangesView() {
     ]);
   };
 
-  const renderConflictRow = (entry: GitFileEntry) => {
+  const renderConflictRow = (
+    entry: GitFileEntry,
+    opts?: { indentPx?: number; hideDir?: boolean },
+  ) => {
     const key = entryKey(entry);
     const isSelected = selectedKeys.has(key);
+    const hasIndent = opts?.indentPx !== undefined;
 
     return (
       <div
         key={key}
         data-longpress
+        style={hasIndent ? { paddingLeft: `${opts.indentPx}px` } : undefined}
         onClick={(e) => handleRowClick(e, entry)}
         onDoubleClick={() => {
           if (rootPath) {
@@ -886,16 +969,16 @@ export function LocalChangesView() {
           ]);
         }}
         title={`${entry.path} (Merge Conflict) · Double-click to edit manually`}
-        className={`idea-tree-row group h-[22px] pl-6 pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
+        className={`idea-tree-row group h-[22px] ${hasIndent ? "pr-2" : "pl-6 pr-2"} flex items-center gap-1.5 cursor-pointer text-[12px] ${
           isSelected ? "selected" : "hover:bg-[#FDF2F2]"
         }`}
       >
         <FileTypeIcon name={entry.name} size={14} />
         <span className="truncate font-medium text-[#C7222D]">{entry.name}</span>
-        {entry.dir && (
+        {!opts?.hideDir && entry.dir && (
           <span className="text-[11px] text-[#787878] truncate flex-1">{entry.dir}</span>
         )}
-        {!entry.dir && <span className="flex-1" />}
+        {(opts?.hideDir || !entry.dir) && <span className="flex-1" />}
 
         <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
           <button
@@ -939,14 +1022,19 @@ export function LocalChangesView() {
     );
   };
 
-  const renderEntryRow = (entry: GitFileEntry) => {
+  const renderEntryRow = (
+    entry: GitFileEntry,
+    opts?: { indentPx?: number; hideDir?: boolean },
+  ) => {
     const key = entryKey(entry);
     const isSelected = selectedKeys.has(key);
+    const hasIndent = opts?.indentPx !== undefined;
 
     return (
       <div
         key={key}
         data-longpress
+        style={hasIndent ? { paddingLeft: `${opts.indentPx}px` } : undefined}
         onClick={(e) => handleRowClick(e, entry)}
         onDoubleClick={() => {
           if (rootPath && entry.status !== "D") {
@@ -972,7 +1060,8 @@ export function LocalChangesView() {
 
           openEntriesContextMenu(e.clientX, e.clientY, targets, entry);
         }}
-        className={`idea-tree-row group h-[22px] pl-6 pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
+        title={opts?.hideDir ? entry.path : undefined}
+        className={`idea-tree-row group h-[22px] ${hasIndent ? "pr-2" : "pl-6 pr-2"} flex items-center gap-1.5 cursor-pointer text-[12px] ${
           isSelected ? "selected" : "hover:bg-[#EDF5FC]"
         }`}
       >
@@ -984,12 +1073,12 @@ export function LocalChangesView() {
         >
           {entry.name}
         </span>
-        {entry.dir && (
+        {!opts?.hideDir && entry.dir && (
           <span className="text-[11px] text-[#787878] truncate flex-1">
             {entry.dir}
           </span>
         )}
-        {!entry.dir && <span className="flex-1" />}
+        {(opts?.hideDir || !entry.dir) && <span className="flex-1" />}
 
         {/* 悬停才浮现的行内操作图标 */}
         <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
@@ -1042,6 +1131,77 @@ export function LocalChangesView() {
         </div>
       </div>
     );
+  };
+
+  const renderTreeNodes = (
+    nodes: GroupedFileTreeNode<GitFileEntry>[],
+    depth: number,
+    groupPrefix: string,
+    isConflict: boolean,
+  ): React.ReactNode => {
+    return nodes.map((node) => {
+      const indent = 20 + depth * 14;
+      if (node.isDir) {
+        const dirKey = `${groupPrefix}${node.key}`;
+        const isOpen = !collapsedDirs[dirKey];
+        return (
+          <div key={dirKey}>
+            <div
+              onClick={() => toggleTreeDir(dirKey)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                treeRef.current?.focus();
+                const folderKeys = new Set(node.files.map(entryKey));
+                setSelectedKeys(folderKeys);
+                if (node.files.length > 0) setAnchorKey(entryKey(node.files[0]));
+                openEntriesContextMenu(e.clientX, e.clientY, node.files, node.files[0], [
+                  {
+                    label: `Select All in "${node.name}" (${node.fileCount})`,
+                    icon: <CheckSquare size={13} strokeWidth={1.6} />,
+                    onClick: () => {
+                      setSelectedKeys(folderKeys);
+                      if (node.files.length > 0) setAnchorKey(entryKey(node.files[0]));
+                    },
+                  },
+                ]);
+              }}
+              style={{ paddingLeft: `${indent}px` }}
+              title={node.path}
+              className="h-[22px] pr-2 flex items-center gap-1 cursor-pointer hover:bg-[#EDF5FC] text-[12px] text-[#000000]"
+            >
+              <span className="text-[#6E6E6E] shrink-0">
+                {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              </span>
+              <IdeaFolderIcon size={14} open={isOpen} className="shrink-0" />
+              <span className="truncate">{node.name}</span>
+              <span className="text-[11px] text-[#787878] shrink-0 ml-1">
+                {node.fileCount} {node.fileCount === 1 ? "file" : "files"}
+              </span>
+            </div>
+            {isOpen && renderTreeNodes(node.children, depth + 1, groupPrefix, isConflict)}
+          </div>
+        );
+      }
+
+      const file = node.file!;
+      const fileOpts = { indentPx: indent + 16, hideDir: true };
+      return isConflict ? renderConflictRow(file, fileOpts) : renderEntryRow(file, fileOpts);
+    });
+  };
+
+  const renderGroupContent = (
+    groupPrefix: string,
+    entries: GitFileEntry[],
+    tree: GroupedFileTreeNode<GitFileEntry>[],
+    isConflict = false,
+  ) => {
+    if (viewMode === "tree") {
+      return renderTreeNodes(tree, 0, groupPrefix, isConflict);
+    }
+    return isConflict
+      ? entries.map((entry) => renderConflictRow(entry))
+      : entries.map((entry) => renderEntryRow(entry));
   };
 
   return (
@@ -1136,6 +1296,49 @@ export function LocalChangesView() {
         >
           <Archive size={13} strokeWidth={1.7} />
         </button>
+        <div className="w-[14px] h-[1px] bg-[#D1D1D1] my-0.5" />
+        <button
+          type="button"
+          onClick={() => setViewMode((v) => (v === "flat" ? "tree" : "flat"))}
+          className={`w-[22px] h-[22px] rounded-[3px] flex items-center justify-center ${
+            viewMode === "tree"
+              ? "bg-[#DFDFDF] text-[#000000]"
+              : "text-[#6E6E6E] hover:bg-[#DFDFDF]"
+          }`}
+          title={
+            viewMode === "tree"
+              ? "Group by Directory (Active) — Click for Flat List"
+              : "Group by Directory"
+          }
+          aria-label={viewMode === "tree" ? "Show Flat File List" : "Group by Directory"}
+          aria-pressed={viewMode === "tree"}
+        >
+          <FolderTree size={13} strokeWidth={1.7} />
+        </button>
+        {viewMode === "tree" && (
+          <>
+            <button
+              type="button"
+              disabled={allTreeDirKeys.length === 0}
+              onClick={expandAllTreeDirs}
+              className="w-[22px] h-[22px] rounded-[3px] text-[#6E6E6E] hover:bg-[#DFDFDF] disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
+              title="Expand All"
+              aria-label="Expand All Directories"
+            >
+              <ChevronsUpDown size={13} strokeWidth={1.7} />
+            </button>
+            <button
+              type="button"
+              disabled={allTreeDirKeys.length === 0}
+              onClick={collapseAllTreeDirs}
+              className="w-[22px] h-[22px] rounded-[3px] text-[#6E6E6E] hover:bg-[#DFDFDF] disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
+              title="Collapse All"
+              aria-label="Collapse All Directories"
+            >
+              <ChevronsDownUp size={13} strokeWidth={1.7} />
+            </button>
+          </>
+        )}
       </div>
 
       {/* 左栏：Changes / Unversioned Files 分组树 + 底部 Commit 区域 */}
@@ -1273,7 +1476,7 @@ export function LocalChangesView() {
                   {conflictEntries.length} {conflictEntries.length === 1 ? "file" : "files"}
                 </span>
               </div>
-              {conflictsOpen && conflictEntries.map(renderConflictRow)}
+              {conflictsOpen && renderGroupContent("conflicts:", conflictEntries, conflictTree, true)}
             </div>
           )}
 
@@ -1294,7 +1497,7 @@ export function LocalChangesView() {
                   {staged.length} {staged.length === 1 ? "file" : "files"}
                 </span>
               </div>
-              {stagedOpen && staged.map(renderEntryRow)}
+              {stagedOpen && renderGroupContent("staged:", staged, stagedTree)}
             </div>
           )}
 
@@ -1318,7 +1521,7 @@ export function LocalChangesView() {
               (trackedUnstaged.length === 0 ? (
                 <div className="pl-7 py-1 text-[11px] text-[#787878]">No modified tracked files</div>
               ) : (
-                trackedUnstaged.map(renderEntryRow)
+                renderGroupContent("changes:", trackedUnstaged, changesTree)
               ))}
           </div>
 
@@ -1339,7 +1542,7 @@ export function LocalChangesView() {
                   {unversionedFiles.length} {unversionedFiles.length === 1 ? "file" : "files"}
                 </span>
               </div>
-              {unversionedOpen && unversionedFiles.map(renderEntryRow)}
+              {unversionedOpen && renderGroupContent("unversioned:", unversionedFiles, unversionedTree)}
             </div>
           )}
         </div>
