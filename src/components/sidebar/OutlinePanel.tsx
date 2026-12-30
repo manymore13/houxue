@@ -20,15 +20,18 @@ export function OutlinePanel() {
 
   return (
     <div className="h-full flex flex-col bg-[#FFFFFF] select-none">
-      <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#000000]">
-          <IdeaToolStructureIcon size={13} />
-          <span>{t("outline.title")}</span>
+      <div className="h-[26px] px-1.5 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between gap-1 shrink-0 overflow-hidden">
+        <div
+          className="flex items-center gap-1 min-w-0 whitespace-nowrap text-[12px] font-medium text-[#000000]"
+          title={t("outline.title")}
+        >
+          <IdeaToolStructureIcon size={13} className="shrink-0" />
+          <span className="whitespace-nowrap truncate">{t("outline.title")}</span>
         </div>
         <button
           type="button"
           onClick={() => setLeftOpen(false)}
-          className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] flex items-center justify-center"
+          className="w-[20px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] flex items-center justify-center"
           title={t("outline.hideTitle")}
         >
           <Minus size={13} strokeWidth={1.6} />
