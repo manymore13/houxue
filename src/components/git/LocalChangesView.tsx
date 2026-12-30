@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Archive,
@@ -30,8 +30,8 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
 import {
   buildGroupedFileTree,
+  collectNodeFiles,
   collectTreeDirKeys,
-  flattenVisibleTreeFiles,
   type GroupedFileTreeNode,
 } from "../../utils/fileTree";
 import { getActiveShortcut } from "../../utils/keymap";
@@ -79,11 +79,141 @@ function dedupeByPath(entries: GitFileEntry[]): GitFileEntry[] {
   return out;
 }
 
+const LIST_PAD_Y = 2;
+const OVERSCAN_ROWS = 14;
+const MAX_CONFIRM_PREVIEW_PATHS = 50;
+
+type FlatChangesRow =
+  | {
+      kind: "group";
+      key: string;
+      groupId: "conflicts" | "staged" | "changes" | "unversioned";
+      label: string;
+      count: number;
+      isOpen: boolean;
+      entries: GitFileEntry[];
+      isConflict?: boolean;
+    }
+  | {
+      kind: "empty";
+      key: string;
+      label: string;
+    }
+  | {
+      kind: "dir";
+      key: string;
+      dirKey: string;
+      depth: number;
+      isOpen: boolean;
+      node: GroupedFileTreeNode<GitFileEntry>;
+    }
+  | {
+      kind: "file";
+      key: string;
+      entry: GitFileEntry;
+      indentPx?: number;
+      hideDir?: boolean;
+      isConflict?: boolean;
+    };
+
 function extractExtension(fileName: string): string | null {
   const dot = fileName.lastIndexOf(".");
   if (dot <= 0 || dot === fileName.length - 1) return null;
   return fileName.slice(dot + 1).toLowerCase();
 }
+
+const CommitBox = memo(function CommitBox({
+  rootPath,
+  inputRef,
+}: {
+  rootPath: string | null;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+}) {
+  const commitFocusTrigger = useUiStore((s) => s.commitFocusTrigger);
+  const [commitMessage, setCommitMessage] = useState("");
+  const [amend, setAmend] = useState(false);
+
+  useEffect(() => {
+    if (commitFocusTrigger > 0) {
+      inputRef.current?.focus();
+    }
+  }, [commitFocusTrigger, inputRef]);
+
+  const handleAmendToggle = async (checked: boolean) => {
+    setAmend(checked);
+    if (checked && !commitMessage.trim() && rootPath) {
+      try {
+        const last = await backend.gitLastCommitMessage(rootPath);
+        if (last) setCommitMessage(last);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleCommit = async (pushAfter = false) => {
+    if (!rootPath) return;
+    const { staged, unstaged, stageFiles, commit } = useGitStore.getState();
+    if (staged.length === 0 && unstaged.length > 0) {
+      await stageFiles(
+        rootPath,
+        unstaged.map((f) => f.path),
+      );
+    }
+    const ok = await commit(rootPath, commitMessage, amend, pushAfter);
+    if (ok) {
+      setCommitMessage("");
+      setAmend(false);
+    }
+  };
+
+  return (
+    <div className="p-1.5 border-t border-[#D1D1D1] bg-[#F2F2F2] shrink-0">
+      <textarea
+        ref={inputRef}
+        rows={2}
+        value={commitMessage}
+        onChange={(e) => setCommitMessage(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            e.preventDefault();
+            void handleCommit(false);
+          }
+        }}
+        placeholder="Commit Message... (Ctrl+Enter)"
+        className="w-full px-2 py-1 text-[12px] leading-[1.35] bg-white text-[#000000] border border-[#C4C4C4] rounded-[2px] resize-none focus:outline-none focus:border-[#4F9EE3]"
+      />
+      <div className="mt-1 flex items-center justify-between text-[11px]">
+        <label className="inline-flex items-center gap-1.5 text-[#000000] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={amend}
+            onChange={(e) => void handleAmendToggle(e.target.checked)}
+            className="accent-[#3672B8]"
+          />
+          <span>Amend</span>
+        </label>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void handleCommit(false)}
+            className="px-3 py-0.5 idea-btn-primary font-medium"
+          >
+            Commit
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCommit(true)}
+            className="px-2.5 py-0.5 idea-btn-default"
+          >
+            Commit and Push...
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});
 
 export function LocalChangesView() {
   const { isMobile } = usePlatform();
@@ -99,7 +229,6 @@ export function LocalChangesView() {
   const stageFiles = useGitStore((s) => s.stageFiles);
   const unstageFiles = useGitStore((s) => s.unstageFiles);
   const rollbackFiles = useGitStore((s) => s.rollbackFiles);
-  const commit = useGitStore((s) => s.commit);
   const mergeAction = useGitStore((s) => s.mergeAction);
   const rebaseAction = useGitStore((s) => s.rebaseAction);
   const cherryPickAction = useGitStore((s) => s.cherryPickAction);
@@ -107,11 +236,17 @@ export function LocalChangesView() {
   const resolveConflict = useGitStore((s) => s.resolveConflict);
   const remoteOp = useGitStore((s) => s.remoteOp);
 
-  const commitFocusTrigger = useUiStore((s) => s.commitFocusTrigger);
   const setGitStashModalOpen = useUiStore((s) => s.setGitStashModalOpen);
   const defaultViewMode = useUiStore((s) => s.localChangesViewMode);
+  const uiFontSize = useUiStore((s) => s.uiFontSize);
   const keybindings = useUiStore((s) => s.keybindings);
   const fetchShortcut = getActiveShortcut("fetch", keybindings);
+
+  const rowHeight = useMemo(() => {
+    const clamped = Math.min(20, Math.max(10, uiFontSize || 12));
+    const rowScale = Math.max(0.92, clamped / 12);
+    return Math.round(22 * rowScale * 100) / 100;
+  }, [uiFontSize]);
 
   const [viewMode, setViewMode] = useState<LocalChangesViewMode>(defaultViewMode);
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
@@ -119,8 +254,8 @@ export function LocalChangesView() {
   const [stagedOpen, setStagedOpen] = useState(true);
   const [changesOpen, setChangesOpen] = useState(true);
   const [unversionedOpen, setUnversionedOpen] = useState(true);
-  const [commitMessage, setCommitMessage] = useState("");
-  const [amend, setAmend] = useState(false);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(320);
   const [leftWidth, setLeftWidth] = useState(() => {
     try {
       const raw = localStorage.getItem("houxue_git_changes_left_width_v1");
@@ -142,6 +277,7 @@ export function LocalChangesView() {
   const [confirmDelete, setConfirmDelete] = useState<GitFileEntry[] | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const listScrollRef = useRef<HTMLDivElement>(null);
   const msgInputRef = useRef<HTMLTextAreaElement>(null);
 
   const conflictEntries = useMemo(
@@ -189,23 +325,120 @@ export function LocalChangesView() {
     ];
   }, [viewMode, conflictTree, stagedTree, changesTree, unversionedTree]);
 
-  const visibleEntries = useMemo(() => {
-    if (viewMode === "tree") {
-      return [
-        ...(conflictsOpen ? flattenVisibleTreeFiles(conflictTree, collapsedDirs, "conflicts:") : []),
-        ...(stagedOpen ? flattenVisibleTreeFiles(stagedTree, collapsedDirs, "staged:") : []),
-        ...(changesOpen ? flattenVisibleTreeFiles(changesTree, collapsedDirs, "changes:") : []),
-        ...(unversionedOpen
-          ? flattenVisibleTreeFiles(unversionedTree, collapsedDirs, "unversioned:")
-          : []),
-      ];
+  const { flatRows, visibleEntries, visibleIndexByEntryKey, rowIndexByEntryKey } = useMemo(() => {
+    const rows: FlatChangesRow[] = [];
+    const entries: GitFileEntry[] = [];
+    const entryIdxMap = new Map<string, number>();
+    const rowIdxMap = new Map<string, number>();
+
+    const pushFileRow = (
+      entry: GitFileEntry,
+      opts?: { indentPx?: number; hideDir?: boolean; isConflict?: boolean },
+    ) => {
+      const k = entryKey(entry);
+      const rIdx = rows.length;
+      const eIdx = entries.length;
+      rows.push({
+        kind: "file",
+        key: k,
+        entry,
+        indentPx: opts?.indentPx,
+        hideDir: opts?.hideDir,
+        isConflict: opts?.isConflict,
+      });
+      entries.push(entry);
+      entryIdxMap.set(k, eIdx);
+      rowIdxMap.set(k, rIdx);
+    };
+
+    const pushTreeNodes = (
+      nodes: GroupedFileTreeNode<GitFileEntry>[],
+      depth: number,
+      groupPrefix: string,
+      isConflict: boolean,
+    ) => {
+      const indent = 20 + depth * 14;
+      for (const node of nodes) {
+        if (node.isDir) {
+          const dirKey = `${groupPrefix}${node.key}`;
+          const isOpen = !collapsedDirs[dirKey];
+          rows.push({
+            kind: "dir",
+            key: dirKey,
+            dirKey,
+            depth,
+            isOpen,
+            node,
+          });
+          if (isOpen) {
+            pushTreeNodes(node.children, depth + 1, groupPrefix, isConflict);
+          }
+        } else if (node.file) {
+          pushFileRow(node.file, { indentPx: indent + 16, hideDir: true, isConflict });
+        }
+      }
+    };
+
+    const pushSection = (
+      groupId: "conflicts" | "staged" | "changes" | "unversioned",
+      label: string,
+      groupEntries: GitFileEntry[],
+      tree: GroupedFileTreeNode<GitFileEntry>[],
+      isOpen: boolean,
+      isConflict = false,
+      emptyText?: string,
+    ) => {
+      rows.push({
+        kind: "group",
+        key: `group:${groupId}`,
+        groupId,
+        label,
+        count: groupEntries.length,
+        isOpen,
+        entries: groupEntries,
+        isConflict,
+      });
+      if (!isOpen) return;
+      if (groupEntries.length === 0) {
+        if (emptyText) {
+          rows.push({ kind: "empty", key: `empty:${groupId}`, label: emptyText });
+        }
+        return;
+      }
+      if (viewMode === "tree") {
+        pushTreeNodes(tree, 0, `${groupId}:`, isConflict);
+      } else {
+        for (const entry of groupEntries) {
+          pushFileRow(entry, { isConflict });
+        }
+      }
+    };
+
+    if (conflictEntries.length > 0) {
+      pushSection("conflicts", "Merge Conflicts", conflictEntries, conflictTree, conflictsOpen, true);
     }
-    return [
-      ...(conflictsOpen ? conflictEntries : []),
-      ...(stagedOpen ? staged : []),
-      ...(changesOpen ? trackedUnstaged : []),
-      ...(unversionedOpen ? unversionedFiles : []),
-    ];
+    if (staged.length > 0) {
+      pushSection("staged", "Staged", staged, stagedTree, stagedOpen);
+    }
+    pushSection(
+      "changes",
+      "Changes",
+      trackedUnstaged,
+      changesTree,
+      changesOpen,
+      false,
+      "No modified tracked files",
+    );
+    if (unversionedFiles.length > 0) {
+      pushSection("unversioned", "Unversioned Files", unversionedFiles, unversionedTree, unversionedOpen);
+    }
+
+    return {
+      flatRows: rows,
+      visibleEntries: entries,
+      visibleIndexByEntryKey: entryIdxMap,
+      rowIndexByEntryKey: rowIdxMap,
+    };
   }, [
     viewMode,
     collapsedDirs,
@@ -222,6 +455,66 @@ export function LocalChangesView() {
     unversionedTree,
     unversionedOpen,
   ]);
+
+  const totalHeight = flatRows.length * rowHeight;
+
+  useEffect(() => {
+    const el = listScrollRef.current;
+    if (!el) return;
+    const update = () => setViewportHeight(el.clientHeight || 320);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Clamp scroll offset when rows shrink (e.g. after Collapse All or Stage All),
+  // avoiding wiping scroll position on transient empty states.
+  useEffect(() => {
+    if (flatRows.length === 0) return;
+    const el = listScrollRef.current;
+    const effectiveHeight = el?.clientHeight || viewportHeight;
+    const maxScroll = Math.max(0, totalHeight + LIST_PAD_Y * 2 - effectiveHeight);
+    if (scrollTop > maxScroll) {
+      if (el) el.scrollTop = maxScroll;
+      setScrollTop(maxScroll);
+    }
+  }, [flatRows.length, totalHeight, viewportHeight, scrollTop]);
+
+  const scrollToRowIndex = (rowIdx: number) => {
+    const el = listScrollRef.current;
+    if (!el || rowIdx < 0) return;
+    const rowTop = LIST_PAD_Y + rowIdx * rowHeight;
+    const rowBottom = rowTop + rowHeight;
+    if (rowTop < el.scrollTop) {
+      el.scrollTop = rowTop;
+      setScrollTop(rowTop);
+    } else if (rowBottom > el.scrollTop + el.clientHeight) {
+      const next = Math.max(0, rowBottom - el.clientHeight);
+      el.scrollTop = next;
+      setScrollTop(next);
+    }
+  };
+
+  const confirmRollbackPreview = useMemo(() => {
+    if (!confirmRollback || confirmRollback.length <= 1) return null;
+    const unique = uniquePaths(confirmRollback);
+    return {
+      shown: unique.slice(0, MAX_CONFIRM_PREVIEW_PATHS),
+      remaining: Math.max(0, unique.length - MAX_CONFIRM_PREVIEW_PATHS),
+      total: unique.length,
+    };
+  }, [confirmRollback]);
+
+  const confirmDeletePreview = useMemo(() => {
+    if (!confirmDelete || confirmDelete.length <= 1) return null;
+    const unique = uniquePaths(confirmDelete);
+    return {
+      shown: unique.slice(0, MAX_CONFIRM_PREVIEW_PATHS),
+      remaining: Math.max(0, unique.length - MAX_CONFIRM_PREVIEW_PATHS),
+      total: unique.length,
+    };
+  }, [confirmDelete]);
 
   const selectedEntries = useMemo(
     () => allEntries.filter((e) => selectedKeys.has(entryKey(e))),
@@ -272,12 +565,6 @@ export function LocalChangesView() {
   }, []);
 
   useEffect(() => {
-    if (commitFocusTrigger > 0) {
-      msgInputRef.current?.focus();
-    }
-  }, [commitFocusTrigger]);
-
-  useEffect(() => {
     setViewMode(defaultViewMode);
   }, [defaultViewMode]);
 
@@ -298,33 +585,6 @@ export function LocalChangesView() {
       next[key] = true;
     }
     setCollapsedDirs(next);
-  };
-
-  const handleAmendToggle = async (checked: boolean) => {
-    setAmend(checked);
-    if (checked && !commitMessage.trim() && rootPath) {
-      try {
-        const last = await backend.gitLastCommitMessage(rootPath);
-        if (last) setCommitMessage(last);
-      } catch {
-        // ignore
-      }
-    }
-  };
-
-  const handleCommit = async (pushAfter = false) => {
-    if (!rootPath) return;
-    if (staged.length === 0 && unstaged.length > 0) {
-      await stageFiles(
-        rootPath,
-        unstaged.map((f) => f.path),
-      );
-    }
-    const ok = await commit(rootPath, commitMessage, amend, pushAfter);
-    if (ok) {
-      setCommitMessage("");
-      setAmend(false);
-    }
   };
 
   const appendToGitignore = async (patterns: string[]) => {
@@ -472,21 +732,25 @@ export function LocalChangesView() {
       unstagedTargets.every((e) => e.untracked || e.status === "U");
     const primary = primaryEntry ?? targets[0] ?? null;
 
-    // Build .gitignore submenu options
+    // Build .gitignore submenu options lazily (early-stop dir/ext sampling at 5)
     const ignoreChildren: ContextMenuItem[] = [];
     if (count > 0) {
-      const filePatterns = uniquePaths(targets);
       ignoreChildren.push({
         label:
-          filePatterns.length > 1
-            ? `Ignore ${filePatterns.length} Selected Files`
+          count > 1
+            ? `Ignore ${count} Selected Files`
             : `Ignore "${targets[0].name}"`,
-        onClick: () => void appendToGitignore(filePatterns),
+        onClick: () => void appendToGitignore(uniquePaths(targets)),
       });
 
-      const dirs = Array.from(
-        new Set(targets.map((e) => e.dir).filter((d): d is string => Boolean(d))),
-      ).slice(0, 5);
+      const dirSet = new Set<string>();
+      for (const e of targets) {
+        if (e.dir) {
+          dirSet.add(e.dir);
+          if (dirSet.size >= 5) break;
+        }
+      }
+      const dirs = Array.from(dirSet);
       if (dirs.length > 0) {
         ignoreChildren.push({ divider: true });
         for (const dir of dirs) {
@@ -498,9 +762,15 @@ export function LocalChangesView() {
         }
       }
 
-      const exts = Array.from(
-        new Set(targets.map((e) => extractExtension(e.name)).filter((ext): ext is string => Boolean(ext))),
-      ).slice(0, 5);
+      const extSet = new Set<string>();
+      for (const e of targets) {
+        const ext = extractExtension(e.name);
+        if (ext) {
+          extSet.add(ext);
+          if (extSet.size >= 5) break;
+        }
+      }
+      const exts = Array.from(extSet);
       if (exts.length > 0) {
         ignoreChildren.push({ divider: true });
         for (const ext of exts) {
@@ -511,12 +781,6 @@ export function LocalChangesView() {
         }
       }
     }
-
-    const relPathsText = uniquePaths(targets).join("\n");
-    const absPathsText = uniquePaths(targets)
-      .map((p) => toFullPath(rootPath, p))
-      .join("\n");
-    const fileNamesText = Array.from(new Set(targets.map((e) => e.name))).join("\n");
 
     const items: ContextMenuItem[] = [
       ...(extraTopItems ?? []),
@@ -625,6 +889,7 @@ export function LocalChangesView() {
           {
             label: "Path From Content Root",
             onClick: () => {
+              const relPathsText = uniquePaths(targets).join("\n");
               void navigator.clipboard?.writeText(relPathsText);
               useUiStore
                 .getState()
@@ -638,6 +903,9 @@ export function LocalChangesView() {
           {
             label: "Absolute Path",
             onClick: () => {
+              const absPathsText = uniquePaths(targets)
+                .map((p) => toFullPath(rootPath, p))
+                .join("\n");
               void navigator.clipboard?.writeText(absPathsText);
               useUiStore
                 .getState()
@@ -651,6 +919,7 @@ export function LocalChangesView() {
           {
             label: "File Name",
             onClick: () => {
+              const fileNamesText = Array.from(new Set(targets.map((e) => e.name))).join("\n");
               void navigator.clipboard?.writeText(fileNamesText);
               useUiStore
                 .getState()
@@ -797,9 +1066,7 @@ export function LocalChangesView() {
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && visibleEntries.length > 0) {
       e.preventDefault();
       const currentKey = selectedChange ? entryKey(selectedChange) : anchorKey;
-      const curIdx = currentKey
-        ? visibleEntries.findIndex((item) => entryKey(item) === currentKey)
-        : -1;
+      const curIdx = currentKey ? (visibleIndexByEntryKey.get(currentKey) ?? -1) : -1;
       const delta = e.key === "ArrowDown" ? 1 : -1;
       const nextIdx =
         curIdx < 0
@@ -812,7 +1079,7 @@ export function LocalChangesView() {
 
       if (e.shiftKey) {
         const effAnchor = anchorKey ?? currentKey ?? nextKey;
-        const anchorIdx = visibleEntries.findIndex((item) => entryKey(item) === effAnchor);
+        const anchorIdx = visibleIndexByEntryKey.get(effAnchor) ?? -1;
         if (anchorIdx >= 0) {
           const start = Math.min(anchorIdx, nextIdx);
           const end = Math.max(anchorIdx, nextIdx);
@@ -827,6 +1094,10 @@ export function LocalChangesView() {
         setAnchorKey(nextKey);
       }
 
+      const targetRowIdx = rowIndexByEntryKey.get(nextKey);
+      if (targetRowIdx !== undefined) {
+        scrollToRowIndex(targetRowIdx);
+      }
       if (rootPath) void selectChangeFile(rootPath, nextEntry);
     }
   };
@@ -907,7 +1178,10 @@ export function LocalChangesView() {
       <div
         key={key}
         data-longpress
-        style={hasIndent ? { paddingLeft: `${opts.indentPx}px` } : undefined}
+        style={{
+          height: `${rowHeight}px`,
+          ...(hasIndent ? { paddingLeft: `${opts.indentPx}px` } : {}),
+        }}
         onClick={(e) => handleRowClick(e, entry)}
         onDoubleClick={() => {
           if (rootPath) {
@@ -1034,7 +1308,10 @@ export function LocalChangesView() {
       <div
         key={key}
         data-longpress
-        style={hasIndent ? { paddingLeft: `${opts.indentPx}px` } : undefined}
+        style={{
+          height: `${rowHeight}px`,
+          ...(hasIndent ? { paddingLeft: `${opts.indentPx}px` } : {}),
+        }}
         onClick={(e) => handleRowClick(e, entry)}
         onDoubleClick={() => {
           if (rootPath && entry.status !== "D") {
@@ -1133,76 +1410,110 @@ export function LocalChangesView() {
     );
   };
 
-  const renderTreeNodes = (
-    nodes: GroupedFileTreeNode<GitFileEntry>[],
-    depth: number,
-    groupPrefix: string,
-    isConflict: boolean,
-  ): React.ReactNode => {
-    return nodes.map((node) => {
-      const indent = 20 + depth * 14;
-      if (node.isDir) {
-        const dirKey = `${groupPrefix}${node.key}`;
-        const isOpen = !collapsedDirs[dirKey];
-        return (
-          <div key={dirKey}>
-            <div
-              onClick={() => toggleTreeDir(dirKey)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                treeRef.current?.focus();
-                const folderKeys = new Set(node.files.map(entryKey));
-                setSelectedKeys(folderKeys);
-                if (node.files.length > 0) setAnchorKey(entryKey(node.files[0]));
-                openEntriesContextMenu(e.clientX, e.clientY, node.files, node.files[0], [
-                  {
-                    label: `Select All in "${node.name}" (${node.fileCount})`,
-                    icon: <CheckSquare size={13} strokeWidth={1.6} />,
-                    onClick: () => {
-                      setSelectedKeys(folderKeys);
-                      if (node.files.length > 0) setAnchorKey(entryKey(node.files[0]));
-                    },
-                  },
-                ]);
-              }}
-              style={{ paddingLeft: `${indent}px` }}
-              title={node.path}
-              className="h-[22px] pr-2 flex items-center gap-1 cursor-pointer hover:bg-[#EDF5FC] text-[12px] text-[#000000]"
-            >
-              <span className="text-[#6E6E6E] shrink-0">
-                {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-              </span>
-              <IdeaFolderIcon size={14} open={isOpen} className="shrink-0" />
-              <span className="truncate">{node.name}</span>
-              <span className="text-[11px] text-[#787878] shrink-0 ml-1">
-                {node.fileCount} {node.fileCount === 1 ? "file" : "files"}
-              </span>
-            </div>
-            {isOpen && renderTreeNodes(node.children, depth + 1, groupPrefix, isConflict)}
-          </div>
-        );
-      }
-
-      const file = node.file!;
-      const fileOpts = { indentPx: indent + 16, hideDir: true };
-      return isConflict ? renderConflictRow(file, fileOpts) : renderEntryRow(file, fileOpts);
-    });
+  const toggleGroupOpen = (groupId: "conflicts" | "staged" | "changes" | "unversioned") => {
+    if (groupId === "conflicts") setConflictsOpen((v) => !v);
+    else if (groupId === "staged") setStagedOpen((v) => !v);
+    else if (groupId === "changes") setChangesOpen((v) => !v);
+    else setUnversionedOpen((v) => !v);
   };
 
-  const renderGroupContent = (
-    groupPrefix: string,
-    entries: GitFileEntry[],
-    tree: GroupedFileTreeNode<GitFileEntry>[],
-    isConflict = false,
-  ) => {
-    if (viewMode === "tree") {
-      return renderTreeNodes(tree, 0, groupPrefix, isConflict);
+  const renderVirtualRow = (row: FlatChangesRow) => {
+    if (row.kind === "group") {
+      return (
+        <div
+          key={row.key}
+          style={{ height: `${rowHeight}px` }}
+          onClick={() => toggleGroupOpen(row.groupId)}
+          data-longpress
+          onContextMenu={
+            row.isConflict ? undefined : (e) => openGroupContextMenu(e, row.label, row.entries)
+          }
+          className={`px-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
+            row.isConflict ? "bg-[#FDF2F2] hover:bg-[#FCE4E4]" : "hover:bg-[#EDF5FC]"
+          }`}
+        >
+          <span className={row.isConflict ? "text-[#C7222D]" : "text-[#6E6E6E]"}>
+            {row.isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          </span>
+          <span className={`font-semibold ${row.isConflict ? "text-[#C7222D]" : "text-[#000000]"}`}>
+            {row.label}
+          </span>
+          <span className={`text-[11px] ${row.isConflict ? "text-[#991B1B]" : "text-[#787878]"}`}>
+            {row.count} {row.count === 1 ? "file" : "files"}
+          </span>
+        </div>
+      );
     }
-    return isConflict
-      ? entries.map((entry) => renderConflictRow(entry))
-      : entries.map((entry) => renderEntryRow(entry));
+
+    if (row.kind === "empty") {
+      return (
+        <div
+          key={row.key}
+          style={{ height: `${rowHeight}px` }}
+          className="pl-7 flex items-center text-[11px] text-[#787878]"
+        >
+          {row.label}
+        </div>
+      );
+    }
+
+    if (row.kind === "dir") {
+      const indent = 20 + row.depth * 14;
+      return (
+        <div
+          key={row.key}
+          onClick={() => toggleTreeDir(row.dirKey)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            treeRef.current?.focus();
+            const folderFiles = collectNodeFiles(row.node);
+            const folderKeys = new Set(folderFiles.map(entryKey));
+            setSelectedKeys(folderKeys);
+            if (folderFiles.length > 0) setAnchorKey(entryKey(folderFiles[0]));
+            openEntriesContextMenu(e.clientX, e.clientY, folderFiles, folderFiles[0], [
+              {
+                label: `Select All in "${row.node.name}" (${row.node.fileCount})`,
+                icon: <CheckSquare size={13} strokeWidth={1.6} />,
+                onClick: () => {
+                  setSelectedKeys(folderKeys);
+                  if (folderFiles.length > 0) setAnchorKey(entryKey(folderFiles[0]));
+                },
+              },
+            ]);
+          }}
+          style={{ height: `${rowHeight}px`, paddingLeft: `${indent}px` }}
+          title={row.node.path}
+          className="pr-2 flex items-center gap-1 cursor-pointer hover:bg-[#EDF5FC] text-[12px] text-[#000000]"
+        >
+          <span className="text-[#6E6E6E] shrink-0">
+            {row.isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          </span>
+          <IdeaFolderIcon size={14} open={row.isOpen} className="shrink-0" />
+          <span className="truncate">{row.node.name}</span>
+          <span className="text-[11px] text-[#787878] shrink-0 ml-1">
+            {row.node.fileCount} {row.node.fileCount === 1 ? "file" : "files"}
+          </span>
+        </div>
+      );
+    }
+
+    const fileOpts =
+      row.indentPx !== undefined || row.hideDir
+        ? { indentPx: row.indentPx, hideDir: row.hideDir }
+        : undefined;
+    return row.isConflict
+      ? renderConflictRow(row.entry, fileOpts)
+      : renderEntryRow(row.entry, fileOpts);
   };
+
+  const effectiveScrollTop = Math.max(0, scrollTop - LIST_PAD_Y);
+  const startIdx = Math.max(0, Math.floor(effectiveScrollTop / rowHeight) - OVERSCAN_ROWS);
+  const endIdx = Math.min(
+    flatRows.length,
+    Math.ceil((effectiveScrollTop + viewportHeight) / rowHeight) + OVERSCAN_ROWS,
+  );
+  const visibleRows = flatRows.slice(startIdx, endIdx);
 
   return (
     <div ref={containerRef} className="h-full flex min-h-0 overflow-hidden bg-[#F2F2F2]">
@@ -1432,7 +1743,9 @@ export function LocalChangesView() {
         )}
 
         <div
-          className="flex-1 min-h-0 overflow-y-auto py-0.5 select-none"
+          ref={listScrollRef}
+          onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+          className="flex-1 min-h-0 overflow-y-auto select-none"
           data-longpress
           onContextMenu={(e) => {
             if (e.defaultPrevented) return;
@@ -1461,90 +1774,18 @@ export function LocalChangesView() {
             ]);
           }}
         >
-          {/* Merge Conflicts */}
-          {conflictEntries.length > 0 && (
-            <div className="mb-0.5">
-              <div
-                onClick={() => setConflictsOpen((v) => !v)}
-                className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer bg-[#FDF2F2] hover:bg-[#FCE4E4] text-[12px]"
-              >
-                <span className="text-[#C7222D]">
-                  {conflictsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                </span>
-                <span className="font-semibold text-[#C7222D]">Merge Conflicts</span>
-                <span className="text-[11px] text-[#991B1B]">
-                  {conflictEntries.length} {conflictEntries.length === 1 ? "file" : "files"}
-                </span>
-              </div>
-              {conflictsOpen && renderGroupContent("conflicts:", conflictEntries, conflictTree, true)}
-            </div>
-          )}
-
-          {/* Staged Changes */}
-          {staged.length > 0 && (
-            <div>
-              <div
-                onClick={() => setStagedOpen((v) => !v)}
-                data-longpress
-                onContextMenu={(e) => openGroupContextMenu(e, "Staged", staged)}
-                className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
-              >
-                <span className="text-[#6E6E6E]">
-                  {stagedOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                </span>
-                <span className="font-semibold text-[#000000]">Staged</span>
-                <span className="text-[11px] text-[#787878]">
-                  {staged.length} {staged.length === 1 ? "file" : "files"}
-                </span>
-              </div>
-              {stagedOpen && renderGroupContent("staged:", staged, stagedTree)}
-            </div>
-          )}
-
-          {/* Changes (tracked modified/deleted/added) */}
-          <div>
+          <div style={{ height: `${totalHeight + LIST_PAD_Y * 2}px`, position: "relative" }}>
             <div
-              onClick={() => setChangesOpen((v) => !v)}
-              data-longpress
-              onContextMenu={(e) => openGroupContextMenu(e, "Changes", trackedUnstaged)}
-              className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
+              style={{
+                position: "absolute",
+                top: `${LIST_PAD_Y + startIdx * rowHeight}px`,
+                left: 0,
+                right: 0,
+              }}
             >
-              <span className="text-[#6E6E6E]">
-                {changesOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-              </span>
-              <span className="font-semibold text-[#000000]">Changes</span>
-              <span className="text-[11px] text-[#787878]">
-                {trackedUnstaged.length} {trackedUnstaged.length === 1 ? "file" : "files"}
-              </span>
+              {visibleRows.map(renderVirtualRow)}
             </div>
-            {changesOpen &&
-              (trackedUnstaged.length === 0 ? (
-                <div className="pl-7 py-1 text-[11px] text-[#787878]">No modified tracked files</div>
-              ) : (
-                renderGroupContent("changes:", trackedUnstaged, changesTree)
-              ))}
           </div>
-
-          {/* Unversioned Files (exact IntelliJ IDEA Classic grouping!) */}
-          {unversionedFiles.length > 0 && (
-            <div className="mt-0.5">
-              <div
-                onClick={() => setUnversionedOpen((v) => !v)}
-                data-longpress
-                onContextMenu={(e) => openGroupContextMenu(e, "Unversioned Files", unversionedFiles)}
-                className="h-[22px] px-2 flex items-center gap-1.5 cursor-pointer hover:bg-[#EDF5FC] text-[12px]"
-              >
-                <span className="text-[#6E6E6E]">
-                  {unversionedOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                </span>
-                <span className="font-semibold text-[#000000]">Unversioned Files</span>
-                <span className="text-[11px] text-[#787878]">
-                  {unversionedFiles.length} {unversionedFiles.length === 1 ? "file" : "files"}
-                </span>
-              </div>
-              {unversionedOpen && renderGroupContent("unversioned:", unversionedFiles, unversionedTree)}
-            </div>
-          )}
         </div>
 
         {/* 多选提示条 */}
@@ -1568,51 +1809,8 @@ export function LocalChangesView() {
           </div>
         )}
 
-        {/* 经典 Commit 框 */}
-        <div className="p-1.5 border-t border-[#D1D1D1] bg-[#F2F2F2] shrink-0">
-          <textarea
-            ref={msgInputRef}
-            rows={2}
-            value={commitMessage}
-            onChange={(e) => setCommitMessage(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                e.preventDefault();
-                void handleCommit(false);
-              }
-            }}
-            placeholder="Commit Message... (Ctrl+Enter)"
-            className="w-full px-2 py-1 text-[12px] leading-[1.35] bg-white text-[#000000] border border-[#C4C4C4] rounded-[2px] resize-none focus:outline-none focus:border-[#4F9EE3]"
-          />
-          <div className="mt-1 flex items-center justify-between text-[11px]">
-            <label className="inline-flex items-center gap-1.5 text-[#000000] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={amend}
-                onChange={(e) => void handleAmendToggle(e.target.checked)}
-                className="accent-[#3672B8]"
-              />
-              <span>Amend</span>
-            </label>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => void handleCommit(false)}
-                className="px-3 py-0.5 idea-btn-primary font-medium"
-              >
-                Commit
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCommit(true)}
-                className="px-2.5 py-0.5 idea-btn-default"
-              >
-                Commit and Push...
-              </button>
-            </div>
-          </div>
-        </div>
+        {/* 经典 Commit 框（独立状态隔离，打字不触发文件列表重渲染） */}
+        <CommitBox rootPath={rootPath} inputRef={msgInputRef} />
       </div>
 
       {/* 拖拽条 */}
@@ -1650,11 +1848,16 @@ export function LocalChangesView() {
                     cannot be undone.
                   </p>
                   <div className="max-h-36 overflow-y-auto border border-[#D1D1D1] bg-[#F7F7F7] px-2 py-1 text-[11px] font-mono text-[#333333] space-y-0.5">
-                    {uniquePaths(confirmRollback).map((p) => (
+                    {confirmRollbackPreview?.shown.map((p) => (
                       <div key={p} className="truncate" title={p}>
                         {p}
                       </div>
                     ))}
+                    {confirmRollbackPreview && confirmRollbackPreview.remaining > 0 && (
+                      <div className="text-[#787878] italic pt-0.5">
+                        ...and {confirmRollbackPreview.remaining} more files
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1705,11 +1908,16 @@ export function LocalChangesView() {
                     {isMobile ? "permanently?" : "to Recycle Bin?"}
                   </p>
                   <div className="max-h-36 overflow-y-auto border border-[#D1D1D1] bg-[#F7F7F7] px-2 py-1 text-[11px] font-mono text-[#333333] space-y-0.5">
-                    {uniquePaths(confirmDelete).map((p) => (
+                    {confirmDeletePreview?.shown.map((p) => (
                       <div key={p} className="truncate" title={p}>
                         {p}
                       </div>
                     ))}
+                    {confirmDeletePreview && confirmDeletePreview.remaining > 0 && (
+                      <div className="text-[#787878] italic pt-0.5">
+                        ...and {confirmDeletePreview.remaining} more files
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

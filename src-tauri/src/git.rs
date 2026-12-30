@@ -347,6 +347,48 @@ pub(crate) fn is_safe_relative_subpath(rel: &str) -> bool {
 
 const MAX_DIFF_PATHSPEC_COUNT: usize = 64;
 const MAX_DIFF_PATHSPEC_BYTES: usize = 4096;
+const MAX_CMD_PATH_COUNT: usize = 256;
+const MAX_CMD_PATH_BYTES: usize = 16 * 1024;
+
+pub(crate) fn chunk_paths(
+    paths: &[String],
+    max_count: usize,
+    max_bytes: usize,
+) -> Vec<&[String]> {
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    let mut chunks = Vec::new();
+    let mut start = 0;
+    let mut cur_bytes = 0usize;
+    for (idx, p) in paths.iter().enumerate() {
+        // Reserve ~1 byte for argument separator
+        let item_bytes = p.len().saturating_add(1);
+        let cur_count = idx - start;
+        if cur_count > 0 && (cur_count >= max_count || cur_bytes + item_bytes > max_bytes) {
+            chunks.push(&paths[start..idx]);
+            start = idx;
+            cur_bytes = 0;
+        }
+        cur_bytes += item_bytes;
+    }
+    if start < paths.len() {
+        chunks.push(&paths[start..]);
+    }
+    chunks
+}
+
+async fn run_git_chunked(root: &str, prefix_args: &[&str], paths: &[String]) -> Result<(), String> {
+    for chunk in chunk_paths(paths, MAX_CMD_PATH_COUNT, MAX_CMD_PATH_BYTES) {
+        let mut args: Vec<&str> = Vec::with_capacity(prefix_args.len() + chunk.len());
+        args.extend_from_slice(prefix_args);
+        for p in chunk {
+            args.push(p.as_str());
+        }
+        run_git(root, &args).await?;
+    }
+    Ok(())
+}
 
 pub fn parse_porcelain_v2_z(bytes: &[u8]) -> GitStatusPayload {
     parse_porcelain_v2_z_with_candidates(bytes).0
@@ -537,6 +579,24 @@ async fn list_real_unstaged_diff_paths(
     let use_pathspecs =
         candidates.len() <= MAX_DIFF_PATHSPEC_COUNT && total_bytes <= MAX_DIFF_PATHSPEC_BYTES;
 
+    if !use_pathspecs {
+        // Skip the expensive full-worktree `git diff` scan when core.autocrlf
+        // is disabled/unset (the common case when renaming/editing thousands of files).
+        if let Ok(cfg_bytes) = run_git(
+            root,
+            &["config", "--get", "--default", "false", "core.autocrlf"],
+        )
+        .await
+        {
+            let val = String::from_utf8_lossy(&cfg_bytes)
+                .trim()
+                .to_ascii_lowercase();
+            if val != "true" && val != "input" {
+                return Ok(candidates.iter().cloned().collect());
+            }
+        }
+    }
+
     let mut args: Vec<&str> = vec![
         "--no-optional-locks",
         "--literal-pathspecs",
@@ -644,14 +704,18 @@ pub async fn git_init(root: String) -> Result<(), String> {
 }
 
 async fn detect_operation_state(root: &str) -> String {
-    let git_dir_raw = match run_git(root, &["rev-parse", "--git-dir"]).await {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_string(),
-        Err(_) => return "none".to_string(),
-    };
-    if git_dir_raw.is_empty() {
-        return "none".to_string();
-    }
-    let git_dir = {
+    // Fast path: standard repo where `.git` is a directory (avoids spawning `git rev-parse`).
+    let dot_git = Path::new(root).join(".git");
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else {
+        let git_dir_raw = match run_git(root, &["rev-parse", "--git-dir"]).await {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_string(),
+            Err(_) => return "none".to_string(),
+        };
+        if git_dir_raw.is_empty() {
+            return "none".to_string();
+        }
         let p = PathBuf::from(&git_dir_raw);
         if p.is_absolute() {
             p
@@ -686,9 +750,28 @@ async fn list_unmerged_files(root: &str) -> Vec<String> {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tauri::command]
 pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
-    match run_git(&root, &["rev-parse", "--is-inside-work-tree"]).await {
-        Ok(out) => {
-            if String::from_utf8_lossy(&out).trim() != "true" {
+    let bytes = match run_git(
+        &root,
+        &[
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--untracked-files=all",
+            "-z",
+        ],
+    )
+    .await
+    {
+        Ok(b) => b,
+        Err(err) => {
+            // Locale-independent non-repo classification: only pay the extra
+            // `rev-parse` spawn when `git status` actually fails.
+            let is_work_tree = matches!(
+                run_git(&root, &["rev-parse", "--is-inside-work-tree"]).await,
+                Ok(out) if String::from_utf8_lossy(&out).trim() == "true"
+            );
+            if !is_work_tree {
                 return Ok(GitStatusPayload {
                     is_repo: false,
                     branch: String::new(),
@@ -700,33 +783,9 @@ pub async fn git_status(root: String) -> Result<GitStatusPayload, String> {
                     conflicts: vec![],
                 });
             }
+            return Err(err);
         }
-        Err(_) => {
-            return Ok(GitStatusPayload {
-                is_repo: false,
-                branch: String::new(),
-                ahead: 0,
-                behind: 0,
-                staged: vec![],
-                unstaged: vec![],
-                operation_state: "none".to_string(),
-                conflicts: vec![],
-            });
-        }
-    }
-
-    let bytes = run_git(
-        &root,
-        &[
-            "--no-optional-locks",
-            "status",
-            "--porcelain=v2",
-            "--branch",
-            "--untracked-files=all",
-            "-z",
-        ],
-    )
-    .await?;
+    };
     let (mut payload, phantom_candidates) = parse_porcelain_v2_z_with_candidates(&bytes);
     if !phantom_candidates.is_empty() {
         if let Ok(real_diff_paths) =
@@ -891,12 +950,7 @@ pub async fn git_stage(root: String, paths: Vec<String>) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());
     }
-    let mut args: Vec<&str> = vec!["add", "--"];
-    for p in &paths {
-        args.push(p.as_str());
-    }
-    run_git(&root, &args).await?;
-    Ok(())
+    run_git_chunked(&root, &["add", "--"], &paths).await
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -905,19 +959,15 @@ pub async fn git_unstage(root: String, paths: Vec<String>) -> Result<(), String>
     if paths.is_empty() {
         return Ok(());
     }
-    let mut args: Vec<&str> = vec!["reset", "HEAD", "--"];
-    for p in &paths {
-        args.push(p.as_str());
+    // Check HEAD once so unborn repos go straight to `git rm --cached` per chunk.
+    let has_head = run_git(&root, &["rev-parse", "--verify", "HEAD"])
+        .await
+        .is_ok();
+    if has_head {
+        run_git_chunked(&root, &["reset", "HEAD", "--"], &paths).await
+    } else {
+        run_git_chunked(&root, &["rm", "--cached", "--"], &paths).await
     }
-    // Fallback to git rm --cached if repo has no HEAD commit yet
-    if run_git(&root, &args).await.is_err() {
-        let mut rm_args: Vec<&str> = vec!["rm", "--cached", "--"];
-        for p in &paths {
-            rm_args.push(p.as_str());
-        }
-        run_git(&root, &rm_args).await?;
-    }
-    Ok(())
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -928,11 +978,7 @@ pub async fn git_rollback(
     untracked_paths: Vec<String>,
 ) -> Result<(), String> {
     if !paths.is_empty() {
-        let mut args: Vec<&str> = vec!["checkout", "--"];
-        for p in &paths {
-            args.push(p.as_str());
-        }
-        run_git(&root, &args).await?;
+        run_git_chunked(&root, &["checkout", "--"], &paths).await?;
     }
     for u in untracked_paths {
         if !is_safe_relative_subpath(&u) {
@@ -3136,5 +3182,27 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chunk_paths_respects_count_and_byte_limits() {
+        assert!(chunk_paths(&[], 2, 10).is_empty());
+
+        let many: Vec<String> = (0..5).map(|i| format!("f{i}.rs")).collect();
+        let by_count = chunk_paths(&many, 2, 1024);
+        assert_eq!(by_count.len(), 3);
+        assert_eq!(by_count[0].len(), 2);
+        assert_eq!(by_count[1].len(), 2);
+        assert_eq!(by_count[2].len(), 1);
+
+        let long_paths = vec!["a/".repeat(10), "b/".repeat(10), "c/".repeat(10)];
+        let by_bytes = chunk_paths(&long_paths, 100, 25);
+        assert_eq!(by_bytes.len(), 3);
+
+        // A single path exceeding max_bytes still forms a valid 1-item chunk
+        let huge = vec!["x".repeat(50)];
+        let single = chunk_paths(&huge, 10, 10);
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].len(), 1);
     }
 }

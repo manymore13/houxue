@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, FileSearch, Maximize2, Minimize2 } from "lucide-react";
 import type { FileNode } from "../../types/models";
 import { backend } from "../../services/backend";
@@ -98,6 +98,16 @@ export function BreadcrumbToolbar() {
     }
   };
 
+  const statusByRel = useMemo(() => {
+    const map = new Map<string, { status: "M" | "A" | "D" | "R" | "U" | "C" | ""; untracked?: boolean }>();
+    for (const f of staged) map.set(f.path.replace(/\\/g, "/"), { status: f.status });
+    for (const f of unstaged) map.set(f.path.replace(/\\/g, "/"), { status: f.status, untracked: f.untracked });
+    return map;
+  }, [staged, unstaged]);
+
+  const activeRelNorm = activeTab?.relativePath.replace(/\\/g, "/");
+  const activeGitEntry = activeRelNorm ? statusByRel.get(activeRelNorm) : undefined;
+
   return (
     <div className="h-[30px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between px-2 text-[12px] shrink-0 select-none">
       {/* 左侧导航面包屑 (wx-card > AGENTS.md) */}
@@ -133,12 +143,6 @@ export function BreadcrumbToolbar() {
 
         {relSegments.map((seg, idx) => {
           const isLast = idx === relSegments.length - 1;
-          const activeRelNorm = activeTab?.relativePath.replace(/\\/g, "/");
-          const activeGitEntry =
-            isLast && activeRelNorm
-              ? unstaged.find((f) => f.path.replace(/\\/g, "/") === activeRelNorm) ??
-                staged.find((f) => f.path.replace(/\\/g, "/") === activeRelNorm)
-              : undefined;
           return (
             <div key={`${seg}-${idx}`} className="relative flex items-center">
               <ChevronRight size={12} strokeWidth={1.6} className="text-[#787878] mx-0.5" />
