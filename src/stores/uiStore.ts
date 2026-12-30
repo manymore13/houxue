@@ -230,7 +230,7 @@ export const DEFAULT_BOTTOM_HEIGHT = 300;
 export function clampLeftWidth(width: number): number {
   if (typeof window === "undefined") return width;
   const maxW = Math.min(480, Math.max(240, Math.floor(window.innerWidth * 0.45)));
-  return Math.min(maxW, Math.max(160, Math.round(width)));
+  return Math.min(maxW, Math.max(180, Math.round(width)));
 }
 
 export function clampBottomHeight(height: number): number {

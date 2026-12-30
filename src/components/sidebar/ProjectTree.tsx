@@ -921,27 +921,30 @@ export function ProjectTree() {
       className="idea-tree h-full flex flex-col bg-[#FFFFFF] focus:outline-none select-none relative"
     >
       {/* 顶部栏 Project ▾ + 经典 IntelliJ 操作图标 */}
-      <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#000000]">
-          <IdeaFolderIcon size={14} />
-          <span>{t("tree.title")}</span>
-          <ChevronDown size={11} className="text-[#6E6E6E]" />
+      <div className="h-[26px] px-1 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between gap-0.5 shrink-0 overflow-hidden">
+        <div
+          className="flex items-center gap-0.5 min-w-0 whitespace-nowrap text-[12px] font-medium text-[#000000]"
+          title={t("tree.title")}
+        >
+          <IdeaFolderIcon size={14} className="shrink-0" />
+          <span className="whitespace-nowrap truncate">{t("tree.title")}</span>
+          <ChevronDown size={11} className="text-[#6E6E6E] shrink-0" />
         </div>
-        <div className="flex items-center gap-0.5 text-[#6E6E6E]">
+        <div className="flex items-center gap-0 text-[#6E6E6E] shrink-0">
           <button
             type="button"
             onClick={() => {
               if (activeTabPath) void revealPathInTree(activeTabPath);
             }}
-            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
             title={t("tree.selectOpened")}
           >
-            <IdeaLocateIcon size={14} />
+            <IdeaLocateIcon size={13} />
           </button>
           <button
             type="button"
             onClick={() => void expandLoadedDirs()}
-            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
             title={t("tree.expandAll")}
           >
             <ChevronsUpDown size={13} strokeWidth={1.6} />
@@ -949,7 +952,7 @@ export function ProjectTree() {
           <button
             type="button"
             onClick={collapseAllDirs}
-            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
             title={t("tree.collapseAll")}
           >
             <ChevronsDownUp size={13} strokeWidth={1.6} />
@@ -957,7 +960,7 @@ export function ProjectTree() {
           <button
             type="button"
             onClick={() => void refreshExpandedDirs()}
-            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
             title={t("tree.reload")}
           >
             <IdeaRefreshIcon size={13} />
@@ -969,7 +972,7 @@ export function ProjectTree() {
                 setInlineEdit({ mode: "new-file", parentDir: rootPath, value: "" });
               }
             }}
-            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
             title={t("tree.newFile")}
           >
             <FilePlus size={13} strokeWidth={1.6} />
@@ -977,7 +980,7 @@ export function ProjectTree() {
           <button
             type="button"
             onClick={() => setLeftOpen(false)}
-            className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
             title={t("tree.hide")}
           >
             <Minus size={13} strokeWidth={1.6} />
