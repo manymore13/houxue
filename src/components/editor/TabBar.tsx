@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Copy,
   FolderOpen,
@@ -114,9 +114,12 @@ export function TabBar() {
     ]);
   };
 
-  const statusByRel = new Map<string, { status: "M" | "A" | "D" | "R" | "U" | "C" | ""; untracked?: boolean }>();
-  for (const f of staged) statusByRel.set(f.path.replace(/\\/g, "/"), { status: f.status });
-  for (const f of unstaged) statusByRel.set(f.path.replace(/\\/g, "/"), { status: f.status, untracked: f.untracked });
+  const statusByRel = useMemo(() => {
+    const map = new Map<string, { status: "M" | "A" | "D" | "R" | "U" | "C" | ""; untracked?: boolean }>();
+    for (const f of staged) map.set(f.path.replace(/\\/g, "/"), { status: f.status });
+    for (const f of unstaged) map.set(f.path.replace(/\\/g, "/"), { status: f.status, untracked: f.untracked });
+    return map;
+  }, [staged, unstaged]);
 
   return (
     <div className="h-[28px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0 select-none">

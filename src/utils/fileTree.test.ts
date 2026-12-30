@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildGroupedFileTree,
+  collectNodeFiles,
   collectTreeDirKeys,
   flattenVisibleTreeFiles,
 } from "./fileTree.ts";
@@ -30,7 +31,7 @@ describe("buildGroupedFileTree", () => {
     assert.ok(tree.every((n) => !n.isDir && n.fileCount === 1));
   });
 
-  it("groups nested files, sorts directories before files, and aggregates counts and files", () => {
+  it("groups nested files, sorts directories before files, and aggregates counts lazily", () => {
     const files: TestFile[] = [
       { path: "Cargo.toml", name: "Cargo.toml" },
       { path: "docs/guide.md", name: "guide.md" },
@@ -43,7 +44,7 @@ describe("buildGroupedFileTree", () => {
       ["D:crates(2)", "D:docs(1)", "F:Cargo.toml(1)"],
     );
     assert.deepEqual(
-      tree[0].files.map((f) => f.path),
+      collectNodeFiles(tree[0]).map((f) => f.path),
       ["crates/a.rs", "crates/b.rs"],
     );
   });
@@ -77,6 +78,29 @@ describe("buildGroupedFileTree", () => {
     assert.equal(tree[0].fileCount, 2);
     assert.equal(tree[0].children[0].name, "src");
     assert.equal(tree[0].children[1].name, "Cargo.toml");
+  });
+
+  it("builds and flattens 5,000 nested entries accurately", () => {
+    const files: TestFile[] = [];
+    for (let i = 0; i < 5000; i++) {
+      const top = `pkg-${i % 10}`;
+      const sub = `mod-${Math.floor(i / 10) % 25}`;
+      const name = `file_${String(i).padStart(4, "0")}.ts`;
+      files.push({ path: `${top}/src/${sub}/${name}`, name });
+    }
+
+    const tree = buildGroupedFileTree(files);
+    assert.equal(tree.length, 10);
+    assert.equal(
+      tree.reduce((sum, n) => sum + n.fileCount, 0),
+      5000,
+    );
+    assert.equal(tree[0].name, "pkg-0/src");
+    assert.equal(collectNodeFiles(tree[0]).length, 500);
+
+    const collapsed = { "changes:dir:pkg-0/src": true };
+    const visible = flattenVisibleTreeFiles(tree, collapsed, "changes:");
+    assert.equal(visible.length, 4500);
   });
 });
 

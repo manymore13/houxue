@@ -132,6 +132,9 @@ const LOG_PAGE_SIZE = 50;
 let workspaceSyncSeq = 0;
 let logLoadSeq = 0;
 let commitSelectSeq = 0;
+let statusRequestSeq = 0;
+let statusInFlight: { root: string; seq: number; promise: Promise<void> } | null = null;
+let statusPending: { root: string; promise: Promise<void>; resolve: () => void } | null = null;
 
 export const useGitStore = create<GitState>((set, get) => ({
   isRepo: true,
@@ -176,6 +179,13 @@ export const useGitStore = create<GitState>((set, get) => ({
 
   syncWorkspace: async (root) => {
     const seq = ++workspaceSyncSeq;
+    statusRequestSeq++;
+    statusInFlight = null;
+    if (statusPending) {
+      const stale = statusPending;
+      statusPending = null;
+      stale.resolve();
+    }
     set({
       isRepo: Boolean(root),
       branch: "",
@@ -215,59 +225,103 @@ export const useGitStore = create<GitState>((set, get) => ({
     await get().loadLog(root, true);
   },
 
-  refreshStatus: async (root) => {
-    if (!root) return;
-    const seq = workspaceSyncSeq;
-    try {
-      const status = await backend.gitStatus(root);
-      if (seq !== workspaceSyncSeq) return;
-      const prevSelected = get().selectedChange;
-      const all = [...status.staged, ...status.unstaged];
-      const stillExists = prevSelected
-        ? all.find((f) => f.path === prevSelected.path && f.staged === prevSelected.staged) ??
-          all.find((f) => f.path === prevSelected.path)
-        : null;
-      const nextSelected = stillExists ?? status.unstaged[0] ?? status.staged[0] ?? null;
+  refreshStatus: (root) => {
+    if (!root) return Promise.resolve();
 
-      set({
-        isRepo: status.isRepo,
-        branch: status.branch,
-        ahead: status.ahead,
-        behind: status.behind,
-        staged: status.staged,
-        unstaged: status.unstaged,
-        operationState: status.operationState ?? "none",
-        conflicts: status.conflicts ?? [],
-        selectedChange: nextSelected,
-      });
-
-      const sameFile = Boolean(
-        prevSelected &&
-          nextSelected &&
-          prevSelected.path === nextSelected.path &&
-          prevSelected.staged === nextSelected.staged,
-      );
-
-      if (status.isRepo && nextSelected && get().subTab === "changes") {
-        await get().selectChangeFile(root, nextSelected, sameFile);
-      } else if (!nextSelected && get().subTab === "changes") {
-        set({ selectedDiff: null });
+    // Coalesce concurrent refreshes for the same root so callers awaiting
+    // refreshStatus() (e.g. stageFiles/unstageFiles/rollbackFiles) actually
+    // wait until the trailing post-mutation refresh settles.
+    if (statusInFlight && statusInFlight.root === root) {
+      if (!statusPending || statusPending.root !== root) {
+        let resolvePending!: () => void;
+        const promise = new Promise<void>((resolve) => {
+          resolvePending = resolve;
+        });
+        statusPending = { root, promise, resolve: resolvePending };
       }
-    } catch {
-      if (seq !== workspaceSyncSeq) return;
-      set({
-        isRepo: false,
-        branch: "",
-        ahead: 0,
-        behind: 0,
-        staged: [],
-        unstaged: [],
-        operationState: "none",
-        conflicts: [],
-        selectedChange: null,
-        selectedDiff: null,
-      });
+      return statusPending.promise;
     }
+
+    const runRefresh = (targetRoot: string, onDone?: () => void): Promise<void> => {
+      const wsSeq = workspaceSyncSeq;
+      const myStatusSeq = ++statusRequestSeq;
+
+      const task = (async () => {
+        try {
+          const status = await backend.gitStatus(targetRoot);
+          if (wsSeq !== workspaceSyncSeq) return;
+          const prevSelected = get().selectedChange;
+          const all = [...status.staged, ...status.unstaged];
+          const stillExists = prevSelected
+            ? all.find((f) => f.path === prevSelected.path && f.staged === prevSelected.staged) ??
+              all.find((f) => f.path === prevSelected.path)
+            : null;
+          const nextSelected = stillExists ?? status.unstaged[0] ?? status.staged[0] ?? null;
+
+          set({
+            isRepo: status.isRepo,
+            branch: status.branch,
+            ahead: status.ahead,
+            behind: status.behind,
+            staged: status.staged,
+            unstaged: status.unstaged,
+            operationState: status.operationState ?? "none",
+            conflicts: status.conflicts ?? [],
+            selectedChange: nextSelected,
+          });
+
+          const sameFile = Boolean(
+            prevSelected &&
+              nextSelected &&
+              prevSelected.path === nextSelected.path &&
+              prevSelected.staged === nextSelected.staged,
+          );
+
+          if (status.isRepo && nextSelected && get().subTab === "changes") {
+            await get().selectChangeFile(targetRoot, nextSelected, sameFile);
+          } else if (!nextSelected && get().subTab === "changes") {
+            set({ selectedDiff: null });
+          }
+        } catch {
+          if (wsSeq !== workspaceSyncSeq) return;
+          set({
+            isRepo: false,
+            branch: "",
+            ahead: 0,
+            behind: 0,
+            staged: [],
+            unstaged: [],
+            operationState: "none",
+            conflicts: [],
+            selectedChange: null,
+            selectedDiff: null,
+          });
+        }
+      })();
+
+      // Assign statusInFlight synchronously before any await so callers entering
+      // during a chained refresh coalesce onto the new run.
+      statusInFlight = { root: targetRoot, seq: myStatusSeq, promise: task };
+
+      return task.finally(() => {
+        if (statusInFlight?.seq === myStatusSeq) {
+          statusInFlight = null;
+        }
+        if (statusPending && statusPending.root === targetRoot && wsSeq === workspaceSyncSeq) {
+          const next = statusPending;
+          statusPending = null;
+          // Start chained refresh synchronously (sets statusInFlight before await)
+          void runRefresh(targetRoot, () => {
+            next.resolve();
+            onDone?.();
+          });
+          return;
+        }
+        onDone?.();
+      });
+    };
+
+    return runRefresh(root);
   },
 
   refreshBranches: async (root) => {
