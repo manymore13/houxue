@@ -1,6 +1,8 @@
 import { create } from "zustand";
+import { translate } from "../i18n/messages";
 import type {
   BottomToolTab,
+  LanguageId,
   LeftToolTab,
   LocalChangesViewMode,
   MarkdownViewMode,
@@ -14,6 +16,7 @@ import type {
 
 export interface IdeSettings {
   theme: ThemeId;
+  language: LanguageId;
   uiFontFamily: string;
   uiFontSize: number;
   editorFontFamily: string;
@@ -36,6 +39,7 @@ export interface IdeSettings {
 
 export const DEFAULT_IDE_SETTINGS: IdeSettings = {
   theme: "intellij-light",
+  language: "en",
   uiFontFamily: "System UI",
   uiFontSize: 12.0,
   editorFontFamily: "JetBrains Mono",
@@ -140,6 +144,7 @@ interface UiState {
 
   // IDE Settings
   theme: ThemeId;
+  language: LanguageId;
   uiFontFamily: string;
   uiFontSize: number;
   editorFontFamily: string;
@@ -423,6 +428,10 @@ export const useUiStore = create<UiState>((set, get) => ({
   updateSettings: (patch) =>
     set((s) => ({
       theme: patch.theme ?? s.theme,
+      language:
+        patch.language === "en" || patch.language === "zh-CN"
+          ? patch.language
+          : s.language,
       uiFontFamily:
         patch.uiFontFamily !== undefined && patch.uiFontFamily.trim()
           ? patch.uiFontFamily.trim()
@@ -482,25 +491,32 @@ export const useUiStore = create<UiState>((set, get) => ({
       const next = Math.min(20, Math.max(10, Math.round((s.uiFontSize + delta) * 2) / 2));
       return {
         uiFontSize: next,
-        statusMessage: `UI Font Size: ${next}px (${Math.round((next / 12) * 100)}%)`,
+        statusMessage: translate(s.language, "status.uiFontSize", {
+          size: next,
+          percent: Math.round((next / 12) * 100),
+        }),
       };
     }),
 
   resetUiFontSize: () =>
-    set({
+    set((s) => ({
       uiFontSize: DEFAULT_IDE_SETTINGS.uiFontSize,
-      statusMessage: `UI Font Size reset to ${DEFAULT_IDE_SETTINGS.uiFontSize}px (100%)`,
-    }),
+      statusMessage: translate(s.language, "status.uiFontSizeReset", {
+        size: DEFAULT_IDE_SETTINGS.uiFontSize,
+      }),
+    })),
 
   resetSettings: () => set({ ...DEFAULT_IDE_SETTINGS, keybindings: {} }),
 
   togglePowerSaveMode: () => {
     const next = !get().powerSaveMode;
+    const lang = get().language;
     set({
       powerSaveMode: next,
-      statusMessage: next
-        ? "Power Save Mode enabled (auto-save & background refresh paused)"
-        : "Power Save Mode disabled",
+      statusMessage: translate(
+        lang,
+        next ? "status.powerSaveOn" : "status.powerSaveOff",
+      ),
     });
   },
 
@@ -515,6 +531,10 @@ export const useUiStore = create<UiState>((set, get) => ({
       bottomTab: patch.bottomTab ?? s.bottomTab,
       previewCentered: patch.previewCentered ?? s.previewCentered,
       theme: patch.theme ?? s.theme,
+      language:
+        patch.language === "en" || patch.language === "zh-CN"
+          ? patch.language
+          : s.language,
       uiFontFamily: patch.uiFontFamily ?? s.uiFontFamily,
       uiFontSize:
         patch.uiFontSize !== undefined && !Number.isNaN(patch.uiFontSize)

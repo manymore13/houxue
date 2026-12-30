@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Archive, RefreshCw, Trash2, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 export function GitStashModal() {
+  const t = useT();
   const open = useUiStore((s) => s.gitStashModalOpen);
   const setOpen = useUiStore((s) => s.setGitStashModalOpen);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -57,7 +59,7 @@ export function GitStashModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-1.5 font-semibold">
             <Archive size={13} className="text-[#2675BF]" strokeWidth={1.8} />
-            <span>Stash / Unstash Changes</span>
+            <span>{t("modal.gitStash.title")}</span>
             {currentBranch && (
               <span className="font-mono text-[11px] font-normal text-[#595959]">
                 ({currentBranch})
@@ -70,7 +72,7 @@ export function GitStashModal() {
               disabled={isBusy || stashesLoading}
               onClick={() => void refreshStashes(rootPath)}
               className="w-5 h-5 flex items-center justify-center rounded-[2px] hover:bg-[#DFDFDF] text-[#595959] disabled:opacity-45"
-              title="Refresh Stash List"
+              title={t("modal.gitStash.refreshTitle")}
             >
               <RefreshCw size={12} className={stashesLoading ? "animate-spin" : ""} />
             </button>
@@ -88,9 +90,9 @@ export function GitStashModal() {
         {/* Stash current changes form */}
         <form onSubmit={(e) => void handleStash(e)} className="p-3 bg-white border-b border-[#D1D1D1] space-y-2 shrink-0">
           <div className="flex items-center justify-between">
-            <span className="font-semibold text-[#000000]">Stash Current Changes</span>
+            <span className="font-semibold text-[#000000]">{t("modal.gitStash.currentTitle")}</span>
             <span className="text-[11px] text-[#787878]">
-              {staged.length + unstaged.length} changed file{staged.length + unstaged.length === 1 ? "" : "s"}
+              {t("modal.gitStash.changedCount", { count: staged.length + unstaged.length })}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -99,7 +101,7 @@ export function GitStashModal() {
               value={message}
               disabled={isBusy}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="Optional stash message (e.g. WIP before switching branch)"
+              placeholder={t("modal.gitStash.msgPlaceholder")}
               className="flex-1 min-w-0 h-[25px] px-2 bg-white border border-[#C4C4C4] rounded-[2px] text-[12px] text-[#000000] focus:outline-none focus:border-[#4F9EE3]"
             />
             <button
@@ -107,7 +109,7 @@ export function GitStashModal() {
               disabled={!hasChangesToStash || isBusy}
               className="px-3 h-[25px] idea-btn-primary disabled:opacity-45 shrink-0"
             >
-              {busyAction === "Stashing changes..." ? "Stashing..." : "Stash"}
+              {busyAction === "Stashing changes..." ? t("modal.gitStash.stashing") : t("modal.gitStash.stash")}
             </button>
           </div>
           <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#333333] cursor-pointer">
@@ -118,22 +120,22 @@ export function GitStashModal() {
               onChange={(e) => setIncludeUntracked(e.target.checked)}
               className="accent-[#3672B8]"
             />
-            <span>Include untracked files (-u)</span>
+            <span>{t("modal.gitStash.includeUntracked")}</span>
           </label>
         </form>
 
         {/* Saved stashes list */}
         <div className="flex-1 min-h-[160px] max-h-[340px] overflow-y-auto bg-white">
           <div className="px-3 py-1.5 bg-[#F7F7F7] border-b border-[#E5E5E5] text-[11px] font-semibold text-[#595959] flex items-center justify-between">
-            <span>Saved Stashes ({stashes.length})</span>
+            <span>{t("modal.gitStash.savedTitle", { count: stashes.length })}</span>
             {busyAction && <span className="font-normal text-[#2675BF]">{busyAction}</span>}
           </div>
 
           {stashesLoading && stashes.length === 0 ? (
-            <div className="p-6 text-center text-[#787878] text-[12px]">Loading stashes...</div>
+            <div className="p-6 text-center text-[#787878] text-[12px]">{t("modal.gitStash.loading")}</div>
           ) : stashes.length === 0 ? (
             <div className="p-6 text-center text-[#787878] text-[12px]">
-              No saved stashes in this repository.
+              {t("modal.gitStash.empty")}
             </div>
           ) : (
             <div className="divide-y divide-[#F0F0F0]">
@@ -157,7 +159,7 @@ export function GitStashModal() {
                       )}
                     </div>
                     <div className="text-[12px] text-[#000000] truncate" title={s.message}>
-                      {s.message || "(no message)"}
+                      {s.message || t("modal.gitStash.noMessage")}
                     </div>
                   </div>
 
@@ -167,25 +169,25 @@ export function GitStashModal() {
                       disabled={isBusy}
                       onClick={() => void stashApply(rootPath, s.index, true)}
                       className="px-2 py-0.5 text-[11px] idea-btn-primary disabled:opacity-45"
-                      title="Apply stash and remove it from the list (git stash pop)"
+                      title={t("modal.gitStash.popTitle")}
                     >
-                      Pop
+                      {t("modal.gitStash.pop")}
                     </button>
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => void stashApply(rootPath, s.index, false)}
                       className="px-2 py-0.5 text-[11px] idea-btn-default disabled:opacity-45"
-                      title="Apply stash and keep it in the list (git stash apply)"
+                      title={t("modal.gitStash.applyTitle")}
                     >
-                      Apply
+                      {t("common.apply")}
                     </button>
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => void stashDrop(rootPath, s.index)}
                       className="w-[22px] h-[22px] rounded-[2px] hover:bg-[#FFEBE9] text-[#787878] hover:text-[#C7222D] disabled:opacity-45 flex items-center justify-center"
-                      title={`Drop ${s.reference}`}
+                      title={t("modal.gitStash.dropTitle", { ref: s.reference })}
                     >
                       <Trash2 size={12} />
                     </button>
@@ -204,7 +206,7 @@ export function GitStashModal() {
             onClick={() => setOpen(false)}
             className="px-3 py-1 idea-btn-default"
           >
-            Close
+            {t("common.close")}
           </button>
         </div>
       </div>

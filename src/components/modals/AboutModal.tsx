@@ -1,9 +1,11 @@
 import { RefreshCw, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { useUiStore } from "../../stores/uiStore";
 import { useUpdateStore } from "../../stores/updateStore";
 import { HouxueLogoIcon } from "../icons/IdeaIcons";
 
 export function AboutModal() {
+  const t = useT();
   const visible = useUiStore((s) => s.aboutModalVisible);
   const setVisible = useUiStore((s) => s.setAboutModalVisible);
   const checkForUpdates = useUpdateStore((s) => s.checkForUpdates);
@@ -20,7 +22,7 @@ export function AboutModal() {
     >
       <div className="w-[430px] max-w-[92vw] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl text-[12px] text-[#000000]">
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
-          <span className="font-semibold">About Houxue</span>
+          <span className="font-semibold">{t("modal.about.title")}</span>
           <button
             type="button"
             onClick={() => setVisible(false)}
@@ -39,13 +41,13 @@ export function AboutModal() {
               Houxue
             </div>
             <div className="text-[12px] text-[#595959]">
-              Version {__APP_VERSION__} · Classic Desktop Workbench
+              {t("modal.about.version", { version: __APP_VERSION__ })}
             </div>
             <div className="pt-1 text-[11px] text-[#6E6E6E] space-y-0.5">
-              <div>Runtime: Tauri 2 + Rust + Native WebView</div>
-              <div>Editor: CodeMirror 6 + @codemirror/merge</div>
-              <div>Markdown: markdown-it + KaTeX + Mermaid</div>
-              <div>License: Apache-2.0 · github.com/manymore13/houxue</div>
+              <div>{t("modal.about.runtime")}</div>
+              <div>{t("modal.about.editor")}</div>
+              <div>{t("modal.about.markdown")}</div>
+              <div>{t("modal.about.license")}</div>
             </div>
           </div>
         </div>
@@ -61,14 +63,14 @@ export function AboutModal() {
             className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-[#B5B5B5] text-[#1D1D1D] rounded-[3px] hover:bg-[#EAEAEA] disabled:opacity-50"
           >
             <RefreshCw size={11} className={updateStatus === "checking" ? "animate-spin" : ""} />
-            <span>Check for Updates...</span>
+            <span>{t("modal.about.checkUpdates")}</span>
           </button>
           <button
             type="button"
             onClick={() => setVisible(false)}
             className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] font-medium"
           >
-            Close
+            {t("common.close")}
           </button>
         </div>
       </div>

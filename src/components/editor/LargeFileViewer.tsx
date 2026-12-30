@@ -8,6 +8,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -36,6 +37,7 @@ interface Props {
 }
 
 export function LargeFileViewer({ tab }: Props) {
+  const t = useT();
   const editorFontFamily = useUiStore((s) => s.editorFontFamily);
   const editorFontSize = useUiStore((s) => s.editorFontSize);
   const editorLineHeight = useUiStore((s) => s.editorLineHeight);
@@ -374,14 +376,14 @@ export function LargeFileViewer({ tab }: Props) {
             : "bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]"
         }`}
       >
-        <span className="font-semibold">Large File Mode (Read-Only)</span>
+        <span className="font-semibold">{t("large.banner")}</span>
         <span className="opacity-80">{formatFileSize(info?.size ?? tab.size)}</span>
         <span className="opacity-80">
           {info
             ? info.indexed
-              ? `${info.totalLines.toLocaleString()} lines`
-              : `~${info.totalLines.toLocaleString()} lines (Indexing ${indexPct}%)`
-            : "Opening..."}
+              ? t("large.lines", { count: info.totalLines.toLocaleString() })
+              : t("large.indexing", { count: info.totalLines.toLocaleString(), percent: indexPct })
+            : t("large.opening")}
         </span>
 
         <div className="ml-auto flex items-center gap-1.5">
@@ -402,7 +404,7 @@ export function LargeFileViewer({ tab }: Props) {
               ref={jumpInputRef}
               value={jumpInput}
               onChange={(e) => setJumpInput(e.target.value)}
-              placeholder="Line (Ctrl+G)"
+              placeholder={t("large.linePlaceholder")}
               className={`w-[88px] h-[20px] px-1.5 text-[11px] rounded-[2px] border focus:outline-none ${
                 isDark
                   ? "bg-[#2B2B2B] border-[#646464] text-[#BBBBBB]"
@@ -426,10 +428,10 @@ export function LargeFileViewer({ tab }: Props) {
                   ? "border-[#646464] hover:bg-[#4E5254] text-[#BBBBBB]"
                   : "border-[#D1D1D1] bg-white/80 hover:bg-white text-[#1D1D1D]"
             }`}
-            title="Auto-follow newly appended lines (Tail mode)"
+            title={t("large.tailTitle")}
           >
             <ArrowDownToLine size={11} />
-            <span>Tail</span>
+            <span>{t("large.tail")}</span>
           </button>
 
           {/* Find in Large File */}
@@ -446,10 +448,10 @@ export function LargeFileViewer({ tab }: Props) {
                   ? "border-[#646464] hover:bg-[#4E5254] text-[#BBBBBB]"
                   : "border-[#D1D1D1] bg-white/80 hover:bg-white text-[#1D1D1D]"
             }`}
-            title="Stream Search (Ctrl+F)"
+            title={t("large.findTitle")}
           >
             <Search size={11} />
-            <span>Find</span>
+            <span>{t("large.find")}</span>
           </button>
 
           <button
@@ -460,7 +462,7 @@ export function LargeFileViewer({ tab }: Props) {
                 ? "border-[#646464] hover:bg-[#4E5254] text-[#BBBBBB]"
                 : "border-[#D1D1D1] bg-white/80 hover:bg-white text-[#1D1D1D]"
             }`}
-            title="Reveal in Explorer"
+            title={t("large.reveal")}
           >
             <FolderOpen size={11} />
           </button>
@@ -489,7 +491,7 @@ export function LargeFileViewer({ tab }: Props) {
                 setSearchOpen(false);
               }
             }}
-            placeholder="Stream search in large file..."
+            placeholder={t("large.searchPlaceholder")}
             className={`w-[260px] h-[22px] px-2 text-[12px] rounded-[2px] border focus:outline-none ${
               isDark
                 ? "bg-[#2B2B2B] border-[#646464] text-[#A9B7C6]"
@@ -504,7 +506,7 @@ export function LargeFileViewer({ tab }: Props) {
                 ? "bg-[#2675BF] border-[#2675BF] text-white"
                 : "border-transparent hover:bg-black/10"
             }`}
-            title="Match Case"
+            title={t("large.matchCase")}
           >
             Aa
           </button>
@@ -516,7 +518,7 @@ export function LargeFileViewer({ tab }: Props) {
                 ? "bg-[#2675BF] border-[#2675BF] text-white"
                 : "border-transparent hover:bg-black/10"
             }`}
-            title="Regex"
+            title={t("large.regex")}
           >
             .*
           </button>
@@ -524,11 +526,11 @@ export function LargeFileViewer({ tab }: Props) {
             {searchError
               ? searchError
               : searching
-                ? "Searching..."
+                ? t("large.searching")
                 : matches.length > 0
                   ? `${matchIdx + 1} / ${matches.length}${hasMoreMatches ? "+" : ""}`
                   : searchQuery.trim()
-                    ? "0 matches"
+                    ? t("large.zeroMatches")
                     : ""}
           </span>
           <button
@@ -536,7 +538,7 @@ export function LargeFileViewer({ tab }: Props) {
             disabled={matches.length === 0}
             onClick={() => stepMatch(-1)}
             className="w-[22px] h-[22px] rounded-[2px] hover:bg-black/10 disabled:opacity-35 flex items-center justify-center"
-            title="Previous Match (Shift+Enter)"
+            title={t("large.prevMatch")}
           >
             <ChevronUp size={13} />
           </button>
@@ -545,7 +547,7 @@ export function LargeFileViewer({ tab }: Props) {
             disabled={matches.length === 0}
             onClick={() => stepMatch(1)}
             className="w-[22px] h-[22px] rounded-[2px] hover:bg-black/10 disabled:opacity-35 flex items-center justify-center"
-            title="Next Match (Enter)"
+            title={t("large.nextMatch")}
           >
             <ChevronDown size={13} />
           </button>
@@ -553,7 +555,7 @@ export function LargeFileViewer({ tab }: Props) {
             type="button"
             onClick={() => setSearchOpen(false)}
             className="ml-auto w-[22px] h-[22px] rounded-[2px] hover:bg-black/10 flex items-center justify-center"
-            title="Close (Esc)"
+            title={t("common.closeEsc")}
           >
             <X size={13} />
           </button>
@@ -562,7 +564,7 @@ export function LargeFileViewer({ tab }: Props) {
 
       {error ? (
         <div className="flex-1 flex items-center justify-center text-[12px] text-[#D51010] p-6">
-          Failed to open large file: {error}
+          {t("large.openFailed", { error })}
         </div>
       ) : (
         <div
@@ -638,7 +640,7 @@ export function LargeFileViewer({ tab }: Props) {
                       )}
                       {line.truncated && (
                         <span className="ml-2 text-[10px] opacity-60 italic select-none">
-                          [8 KB slice continued on next row]
+                          {t("large.truncatedSlice")}
                         </span>
                       )}
                     </span>

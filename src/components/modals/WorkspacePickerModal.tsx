@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, FolderPlus, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { usePlatform } from "../../hooks/usePlatform";
 import { useEditorStore } from "../../stores/editorStore";
@@ -16,6 +17,7 @@ import type { FileNode } from "../../types/models";
  * inside the app-managed workspace directory. Desktop never opens this dialog.
  */
 export function WorkspacePickerModal() {
+  const t = useT();
   const open = useUiStore((s) => s.workspacePickerOpen);
   const setOpen = useUiStore((s) => s.setWorkspacePickerOpen);
   const setNewWorkspaceModalOpen = useUiStore((s) => s.setNewWorkspaceModalOpen);
@@ -39,7 +41,7 @@ export function WorkspacePickerModal() {
 
     const load = async () => {
       if (!baseDir) {
-        setError("This platform does not expose a managed workspace directory.");
+        setError(t("modal.newWs.noDir"));
         setEntries([]);
         setLoading(false);
         return;
@@ -85,7 +87,7 @@ export function WorkspacePickerModal() {
       useEditorStore.getState().clearTabs();
       setOpen(false);
       await openWorkspace(node.path);
-      useUiStore.getState().setStatusMessage(`Opened workspace ${node.name}`);
+      useUiStore.getState().setStatusMessage(t("modal.wsPicker.opened", { name: node.name }));
     } catch (err) {
       pushToast("error", String(err));
     }
@@ -102,7 +104,7 @@ export function WorkspacePickerModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-1.5 font-semibold">
             <FolderOpen size={14} className="text-[#2675BF]" />
-            <span>Open Workspace</span>
+            <span>{t("modal.wsPicker.title")}</span>
           </div>
           <button
             type="button"
@@ -119,13 +121,13 @@ export function WorkspacePickerModal() {
 
         <div className="flex-1 min-h-0 overflow-y-auto bg-white">
           {loading && (
-            <div className="px-3 py-4 text-[11px] text-[#6E6E6E]">Reading…</div>
+            <div className="px-3 py-4 text-[11px] text-[#6E6E6E]">{t("modal.wsPicker.reading")}</div>
           )}
           {!loading && entries.length === 0 && (
             <div className="px-3 py-4 text-[11px] text-[#6E6E6E] leading-relaxed">
-              No workspaces yet.
+              {t("modal.wsPicker.emptyLine1")}
               <br />
-              Clone a repository, or create an empty one, to get started.
+              {t("modal.wsPicker.emptyLine2")}
             </div>
           )}
           {!loading &&
@@ -141,7 +143,7 @@ export function WorkspacePickerModal() {
                 <FolderOpen size={13} strokeWidth={1.6} className="text-[#6E6E6E]" />
                 <span className="font-mono truncate">{node.name}</span>
                 {currentPath === node.path && (
-                  <span className="ml-auto text-[10px] text-[#2675BF]">current</span>
+                  <span className="ml-auto text-[10px] text-[#2675BF]">{t("modal.wsPicker.current")}</span>
                 )}
               </button>
             ))}
@@ -163,14 +165,14 @@ export function WorkspacePickerModal() {
             className="px-2.5 py-1 flex items-center gap-1.5 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
           >
             <FolderPlus size={12} strokeWidth={1.6} />
-            New Workspace…
+            {t("modal.wsPicker.newWorkspace")}
           </button>
           <button
             type="button"
             onClick={() => setOpen(false)}
             className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
         </div>
       </div>

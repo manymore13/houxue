@@ -9,6 +9,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import type { CommitEntry, CommitFileEntry, GitPushPreview, GitPushTagMode } from "../../types/models";
 import { useGitStore } from "../../stores/gitStore";
@@ -61,6 +62,7 @@ function extractCommitTags(refs?: string): string[] {
 }
 
 export function GitPushModal() {
+  const t = useT();
   const open = useUiStore((s) => s.gitPushModalOpen);
   const setOpen = useUiStore((s) => s.setGitPushModalOpen);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -228,7 +230,7 @@ export function GitPushModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-1.5 font-semibold">
             <Upload size={13} className="text-[#389FD6]" strokeWidth={1.8} />
-            <span>Push Commits to {repoName}</span>
+            <span>{t("modal.gitPush.title", { repo: repoName })}</span>
           </div>
           <div className="flex items-center gap-1">
             <button
@@ -236,7 +238,7 @@ export function GitPushModal() {
               disabled={loading || pushing}
               onClick={() => void refreshPreview()}
               className="w-5 h-5 flex items-center justify-center rounded-[2px] hover:bg-[#DFDFDF] text-[#595959]"
-              title="Refresh outgoing commits"
+              title={t("modal.gitPush.refreshTitle")}
             >
               <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
             </button>
@@ -258,7 +260,7 @@ export function GitPushModal() {
             {/* 分支映射头 */}
             <div className="px-2.5 py-2 bg-[#F7F7F7] border-b border-[#E0E0E0] shrink-0">
               {loading && !preview ? (
-                <div className="text-[#6E6E6E]">Loading push preview...</div>
+                <div className="text-[#6E6E6E]">{t("modal.gitPush.loadingPreview")}</div>
               ) : loadError ? (
                 <div className="text-[#C7222D] truncate" title={loadError}>
                   {loadError}
@@ -275,18 +277,18 @@ export function GitPushModal() {
                       </span>
                       {!preview.hasUpstream && (
                         <span className="px-1 py-[0.5px] rounded-[2px] bg-[#E6F4EA] text-[#1E7E34] border border-[#A8D5B5] text-[10px]">
-                          new
+                          {t("modal.gitPush.newUpstream")}
                         </span>
                       )}
                     </>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-[#B45309]">
                       <AlertTriangle size={12} />
-                      No remote configured
+                      {t("modal.gitPush.noRemote")}
                     </span>
                   )}
                   <span className="ml-auto text-[11px] text-[#6E6E6E]">
-                    {outgoingCount} {outgoingCount === 1 ? "commit" : "commits"}
+                    {t("modal.gitPush.commitCount", { count: outgoingCount })}
                   </span>
                 </div>
               ) : null}
@@ -296,13 +298,16 @@ export function GitPushModal() {
             <div className="flex-1 min-h-0 overflow-y-auto py-1">
               {!loading && preview && preview.commits.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center px-4 text-center text-[#787878]">
-                  <p className="text-[12px]">No outgoing commits to push</p>
+                  <p className="text-[12px]">{t("modal.gitPush.noOutgoing")}</p>
                   <p className="text-[11px] mt-1">
                     {tagPref.enabled && remoteTagsStatus === "loading"
-                      ? `Checking remote tags on ${preview.remote || "remote"}...`
+                      ? t("modal.gitPush.checkingRemoteTags", { remote: preview.remote || "remote" })
                       : tagPref.enabled && unpushedTags.length > 0
-                        ? `Will push ${unpushedTags.length} new tag(s) to ${preview.remote || "remote"}.`
-                        : "Branch is up to date with remote. Check \"Push tags\" below if you want to push new tags."}
+                        ? t("modal.gitPush.willPushTags", {
+                            count: unpushedTags.length,
+                            remote: preview.remote || "remote",
+                          })
+                        : t("modal.gitPush.upToDate")}
                   </p>
                 </div>
               ) : (
@@ -353,36 +358,43 @@ export function GitPushModal() {
                 <div className="flex items-center gap-1.5 text-[11px] text-[#595959] mb-1.5">
                   <Tag size={11} className="text-[#92400E]" />
                   <span>
-                    Tags to push ({tagPref.scope === "all" ? "All" : "Current Branch"}
-                    {remoteTagsStatus === "ready" ? ` · ${unpushedTags.length}` : ""}):
+                    {t("modal.gitPush.tagsToPush", {
+                      scope: `${
+                        tagPref.scope === "all"
+                          ? t("modal.gitPush.scopeAll")
+                          : t("modal.gitPush.scopeCurrent")
+                      }${remoteTagsStatus === "ready" ? ` · ${unpushedTags.length}` : ""}`,
+                    })}
                   </span>
                 </div>
                 {localCandidateTags.length === 0 ? (
                   <div className="text-[11px] text-[#787878]">
-                    No local tags {tagPref.scope === "current" ? "on current branch" : "found"}
+                    {tagPref.scope === "current"
+                      ? t("modal.gitPush.noLocalTagsCurrent")
+                      : t("modal.gitPush.noLocalTagsAll")}
                   </div>
                 ) : !preview.hasRemote ? (
-                  <div className="text-[11px] text-[#787878]">No remote configured</div>
+                  <div className="text-[11px] text-[#787878]">{t("modal.gitPush.noRemote")}</div>
                 ) : remoteTagsStatus === "loading" || remoteTagsStatus === "idle" ? (
                   <div className="text-[11px] text-[#787878]">
-                    Checking remote tags on {preview.remote}...
+                    {t("modal.gitPush.checkingRemoteTags", { remote: preview.remote })}
                   </div>
                 ) : remoteTagsStatus === "error" ? (
                   <div className="text-[11px] text-[#787878]">
-                    Could not reach {preview.remote} to check tags — Git will skip existing tags on push
+                    {t("modal.gitPush.remoteTagsError", { remote: preview.remote })}
                   </div>
                 ) : unpushedTags.length === 0 ? (
                   <div className="text-[11px] text-[#787878]">
-                    All tags are already on {preview.remote}
+                    {t("modal.gitPush.allTagsPushed", { remote: preview.remote })}
                   </div>
                 ) : (
                   <div className="flex flex-wrap gap-1">
-                    {unpushedTags.map((t) => (
+                    {unpushedTags.map((tg) => (
                       <span
-                        key={t}
+                        key={tg}
                         className="px-1.5 py-[0.5px] rounded-[2px] bg-[#FEF3C7] text-[#92400E] border border-[#E7C675] font-mono text-[10.5px]"
                       >
-                        {t}
+                        {tg}
                       </span>
                     ))}
                   </div>
@@ -396,12 +408,14 @@ export function GitPushModal() {
             <div className="px-2.5 py-2 bg-[#F7F7F7] border-b border-[#E0E0E0] flex items-center justify-between shrink-0 text-[11.5px]">
               <span className="font-medium text-[#333333] truncate">
                 {selectedCommit
-                  ? `Changed Files (${selectedCommit.shortHash})`
-                  : "Changed Files"}
+                  ? t("modal.gitPush.changedFilesHash", { hash: selectedCommit.shortHash })
+                  : t("modal.gitPush.changedFiles")}
               </span>
               {selectedCommit && (
                 <span className="text-[11px] text-[#6E6E6E] shrink-0">
-                  {commitFiles.length} {commitFiles.length === 1 ? "file" : "files"}
+                  {commitFiles.length === 1
+                    ? t("git.changes.fileOne", { count: commitFiles.length })
+                    : t("git.changes.filesCount", { count: commitFiles.length })}
                 </span>
               )}
             </div>
@@ -409,12 +423,12 @@ export function GitPushModal() {
             <div className="flex-1 min-h-0 overflow-y-auto py-1">
               {!selectedCommit ? (
                 <div className="h-full flex items-center justify-center text-[#787878] text-[11.5px] px-4 text-center">
-                  Select a commit on the left to inspect its changed files
+                  {t("modal.gitPush.selectCommitHint")}
                 </div>
               ) : filesLoading ? (
-                <div className="p-3 text-[#787878] text-[11.5px]">Loading changed files...</div>
+                <div className="p-3 text-[#787878] text-[11.5px]">{t("modal.gitPush.loadingFiles")}</div>
               ) : commitFiles.length === 0 ? (
-                <div className="p-3 text-[#787878] text-[11.5px]">No changed files</div>
+                <div className="p-3 text-[#787878] text-[11.5px]">{t("modal.gitPush.noChangedFiles")}</div>
               ) : (
                 commitFiles.map((f) => (
                   <div
@@ -445,7 +459,7 @@ export function GitPushModal() {
                 onChange={(e) => updateTagPref({ ...tagPref, enabled: e.target.checked })}
                 className="accent-[#3672B8]"
               />
-              <span>Push tags:</span>
+              <span>{t("modal.gitPush.pushTags")}</span>
             </label>
             <select
               value={tagPref.scope}
@@ -458,8 +472,8 @@ export function GitPushModal() {
               }
               className="h-[22px] px-1.5 bg-white border border-[#C4C4C4] rounded-[2px] text-[11.5px] text-[#000000] disabled:opacity-50 focus:outline-none focus:border-[#4F9EE3]"
             >
-              <option value="current">Current Branch</option>
-              <option value="all">All</option>
+              <option value="current">{t("modal.gitPush.scopeCurrent")}</option>
+              <option value="all">{t("modal.gitPush.scopeAll")}</option>
             </select>
           </div>
 
@@ -471,7 +485,7 @@ export function GitPushModal() {
               onClick={() => setOpen(false)}
               className="px-3 py-1 idea-btn-default"
             >
-              Cancel
+              {t("common.cancel")}
             </button>
 
             <div ref={splitMenuRef} className="relative inline-flex">
@@ -481,14 +495,14 @@ export function GitPushModal() {
                 onClick={() => void handlePush(false)}
                 className="px-3 py-1 idea-btn-primary rounded-r-none disabled:opacity-50"
               >
-                {pushing ? "Pushing..." : "Push"}
+                {pushing ? t("modal.gitPush.pushing") : t("modal.gitPush.push")}
               </button>
               <button
                 type="button"
                 disabled={pushing || loading || !preview?.hasRemote}
                 onClick={() => setSplitMenuOpen((v) => !v)}
                 className="px-1.5 py-1 idea-btn-primary rounded-l-none border-l border-white/25 disabled:opacity-50 flex items-center"
-                title="More Push Actions"
+                title={t("modal.gitPush.moreActions")}
               >
                 <ChevronDown size={12} />
               </button>
@@ -500,14 +514,14 @@ export function GitPushModal() {
                     onClick={() => void handlePush(false)}
                     className="w-full px-3 py-1.5 text-left text-[12px] hover:bg-[#2675BF] hover:text-white flex items-center justify-between"
                   >
-                    <span>Push</span>
+                    <span>{t("modal.gitPush.push")}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => void handlePush(true)}
                     className="w-full px-3 py-1.5 text-left text-[12px] hover:bg-[#2675BF] hover:text-white flex items-center justify-between"
                   >
-                    <span>Force Push</span>
+                    <span>{t("modal.gitPush.forcePush")}</span>
                     <span className="text-[10px] opacity-75">--force-with-lease</span>
                   </button>
                 </div>

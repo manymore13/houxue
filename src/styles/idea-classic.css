@@ -67,6 +67,13 @@
   background-color: #CFCFCF;
   color: #000000;
 }
+:root[lang="zh-CN"] .tool-rail-tab {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  transform: none;
+  letter-spacing: 0.12em;
+  padding: 10px 0;
+}
 
 /* IntelliJ Classic 焦点感知树形选中态：聚焦时 #2675BF 白字，失焦时跟随主题变量 */
 .idea-tree-row.selected {

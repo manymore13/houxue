@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { useT } from "../../i18n";
 import { useUiStore, type ToastKind } from "../../stores/uiStore";
 
 const KIND_STYLES: Record<ToastKind, { border: string; accent: string; badge: string }> = {
@@ -25,6 +26,7 @@ const KIND_STYLES: Record<ToastKind, { border: string; accent: string; badge: st
 };
 
 export function ToastContainer() {
+  const t = useT();
   const toasts = useUiStore((s) => s.toasts);
   const dismissToast = useUiStore((s) => s.dismissToast);
 
@@ -35,31 +37,31 @@ export function ToastContainer() {
       aria-live="polite"
       className="fixed right-7 bottom-12 z-50 flex flex-col gap-1.5 max-w-[360px] pointer-events-none select-none"
     >
-      {toasts.map((t) => {
-        const style = KIND_STYLES[t.kind];
+      {toasts.map((item) => {
+        const style = KIND_STYLES[item.kind];
         return (
           <div
-            key={t.id}
+            key={item.id}
             className={`pointer-events-auto flex items-stretch bg-[#FFFFFF] border ${style.border} shadow-md rounded-[2px] overflow-hidden text-[12px] text-[#000000]`}
           >
             <div className={`w-[3px] shrink-0 ${style.accent}`} />
             <div className="flex-1 px-2.5 py-1.5 leading-[1.4] break-words">
               <span className={`font-semibold mr-1.5 ${style.badge}`}>
-                {t.kind === "error"
-                  ? "Error"
-                  : t.kind === "warning"
-                    ? "Warning"
-                    : t.kind === "success"
-                      ? "Done"
-                      : "Info"}
+                {item.kind === "error"
+                  ? t("common.toast.error")
+                  : item.kind === "warning"
+                    ? t("common.toast.warning")
+                    : item.kind === "success"
+                      ? t("common.toast.success")
+                      : t("common.toast.info")}
               </span>
-              <span>{t.message}</span>
+              <span>{item.message}</span>
             </div>
             <button
               type="button"
-              onClick={() => dismissToast(t.id)}
+              onClick={() => dismissToast(item.id)}
               className="px-1.5 text-[#787878] hover:text-[#000000] hover:bg-[#F2F2F2] flex items-center justify-center shrink-0"
-              title="Dismiss"
+              title={t("common.dismiss")}
             >
               <X size={12} strokeWidth={1.6} />
             </button>

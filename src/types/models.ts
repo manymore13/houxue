@@ -8,6 +8,7 @@ export type TerminalShell = "powershell" | "cmd";
 export type SettingsTab = "appearance" | "editor" | "markdown" | "git" | "keymap";
 export type NewEntryMode = "file" | "markdown" | "directory";
 export type ThemeId = "intellij-light" | "darcula" | "high-contrast-light";
+export type LanguageId = "en" | "zh-CN";
 
 export type GitFileStatusKind = "M" | "A" | "D" | "R" | "U" | "C" | "";
 
@@ -264,6 +265,7 @@ export interface SessionState {
   htmlPreviewMode?: MarkdownViewMode;
   previewCentered: boolean;
   theme?: ThemeId;
+  language?: LanguageId;
   uiFontFamily?: string;
   uiFontSize?: number;
   editorFontFamily?: string;

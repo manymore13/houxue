@@ -20,6 +20,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import type { CommitFileEntry } from "../../types/models";
 import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
@@ -102,7 +103,11 @@ function formatYMD(d: Date): string {
 }
 
 /** Format commit timestamp like IntelliJ IDEA: "Today 15:19", "Yesterday 15:19", or "2026/12/5 21:17" */
-function formatIdeaLogDate(timestamp?: number, fallback?: string): string {
+function formatIdeaLogDate(
+  timestamp?: number,
+  fallback?: string,
+  t?: ReturnType<typeof useT>,
+): string {
   if (!timestamp || !Number.isFinite(timestamp)) return fallback || "";
   const d = new Date(timestamp * 1000);
   const now = new Date();
@@ -110,16 +115,22 @@ function formatIdeaLogDate(timestamp?: number, fallback?: string): string {
   const startOfTarget = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const diffDays = Math.round((startOfToday - startOfTarget) / 86400000);
   const hm = formatTimeHM(d);
-  if (diffDays === 0) return `Today ${hm}`;
-  if (diffDays === 1) return `Yesterday ${hm}`;
+  if (diffDays === 0) return t ? t("git.log.dateToday", { time: hm }) : `Today ${hm}`;
+  if (diffDays === 1) return t ? t("git.log.dateYesterday", { time: hm }) : `Yesterday ${hm}`;
   return `${formatYMD(d)} ${hm}`;
 }
 
 /** Format detail pane timestamp like IntelliJ IDEA: "2026/12/5 at 21:17" */
-function formatIdeaDetailDate(timestamp?: number, fallback?: string): string {
+function formatIdeaDetailDate(
+  timestamp?: number,
+  fallback?: string,
+  t?: ReturnType<typeof useT>,
+): string {
   if (!timestamp || !Number.isFinite(timestamp)) return fallback || "";
   const d = new Date(timestamp * 1000);
-  return `${formatYMD(d)} at ${formatTimeHM(d)}`;
+  const date = formatYMD(d);
+  const time = formatTimeHM(d);
+  return t ? t("git.log.detailDate", { date, time }) : `${date} at ${time}`;
 }
 
 const REF_TAG_COLORS: Record<CommitRefKind, { fill: string; stroke: string }> = {
@@ -350,6 +361,7 @@ function collectDirKeys(nodes: ChangedFileTreeNode[]): string[] {
 
 export function LogView() {
   const rootPath = useWorkspaceStore((s) => s.rootPath);
+  const t = useT();
   const commits = useGitStore((s) => s.commits);
   const branches = useGitStore((s) => s.branches);
   const logHasMore = useGitStore((s) => s.logHasMore);
@@ -618,7 +630,9 @@ export function LogView() {
               <IdeaFolderIcon size={14} open={isOpen} className="shrink-0" />
               <span className="truncate">{node.name}</span>
               <span className="text-[11px] text-[#787878] shrink-0 ml-1">
-                {node.fileCount} {node.fileCount === 1 ? "file" : "files"}
+                {node.fileCount === 1
+                  ? t("git.changes.fileOne", { count: node.fileCount })
+                  : t("git.changes.filesCount", { count: node.fileCount })}
               </span>
             </div>
             {isOpen && renderTreeNodes(node.children, depth + 1)}
@@ -689,7 +703,7 @@ export function LogView() {
             ]);
           }}
           style={{ paddingLeft: `${indent + 14}px` }}
-          title={`${f.path} · Double-click to view diff`}
+          title={t("git.log.doubleClickDiff", { path: f.path })}
           className={`idea-tree-row h-[22px] pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
             active ? "selected" : "hover:bg-[#EDF5FC]"
           }`}
@@ -744,7 +758,7 @@ export function LogView() {
                 ? "bg-[#DFDFDF] text-[#000000]"
                 : "text-[#6E6E6E] hover:bg-[#DFDFDF]"
             }`}
-            title={branchesVisible ? "Hide Branches Panel" : "Show Branches Panel"}
+            title={branchesVisible ? t("git.log.hideBranches") : t("git.log.showBranches")}
           >
             <GitBranch size={12} strokeWidth={1.7} />
           </button>
@@ -757,7 +771,7 @@ export function LogView() {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && rootPath) void loadLog(rootPath, true);
               }}
-              placeholder="Text or hash"
+              placeholder={t("git.log.filterPlaceholder")}
               className="flex-1 min-w-0 bg-transparent text-[11.5px] text-[#000000] focus:outline-none"
             />
             {logFilter && (
@@ -768,7 +782,7 @@ export function LogView() {
                   if (rootPath) void loadLog(rootPath, true);
                 }}
                 className="text-[#6E6E6E] hover:text-[#000000]"
-                title="Clear search"
+                title={t("git.log.clearSearch")}
               >
                 <X size={11} />
               </button>
@@ -778,14 +792,14 @@ export function LogView() {
           {activeBranchLabel && (
             <span
               className="inline-flex items-center gap-1 px-1.5 h-[20px] bg-[#E3ECF7] border border-[#B8D0EB] rounded-[2px] text-[11px] text-[#0032A0] shrink-0 max-w-[150px]"
-              title={`Filtering by branch: ${activeBranchLabel}`}
+              title={t("git.log.branchFilterTitle", { branch: activeBranchLabel })}
             >
-              <span className="truncate">Branch: {activeBranchLabel}</span>
+              <span className="truncate">{t("git.log.branchBadge", { branch: activeBranchLabel })}</span>
               <button
                 type="button"
                 onClick={() => rootPath && void setLogBranch(rootPath, null)}
                 className="hover:bg-[#C9DCF2] rounded-[2px] p-0.5 shrink-0"
-                title="Clear branch filter (show all)"
+                title={t("git.log.clearBranchFilter")}
               >
                 <X size={10} />
               </button>
@@ -802,7 +816,7 @@ export function LogView() {
                 void loadLog(rootPath, true);
               }}
               className="w-[20px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center shrink-0"
-              title="Refresh Log & Branches"
+              title={t("git.log.refreshTitle")}
             >
               <IdeaRefreshIcon size={12} />
             </button>
@@ -817,7 +831,7 @@ export function LogView() {
           className="idea-tool-surface flex-1 overflow-y-auto select-none bg-[#FFFFFF]"
         >
           {commits.length === 0 ? (
-            <div className="p-4 text-[12px] text-[#787878] text-center">No commits found</div>
+            <div className="p-4 text-[12px] text-[#787878] text-center">{t("git.log.empty")}</div>
           ) : (
             commits.map((c, idx) => {
               const active = selectedCommit?.hash === c.hash;
@@ -825,7 +839,7 @@ export function LogView() {
               const refs = parseCommitRefs(c.refs, branchSets);
               const compactRefs = compactCommitRefs(refs);
               const shortHash = formatIdeaShortHash(c.hash, c.shortHash);
-              const dateLabel = formatIdeaLogDate(c.timestamp, c.date);
+              const dateLabel = formatIdeaLogDate(c.timestamp, c.date, t);
 
               return (
                 <div
@@ -839,7 +853,7 @@ export function LogView() {
                     const commitTags = refs.filter((b) => b.kind === "tag").map((b) => b.label);
                     const tagItems: ContextMenuItem[] = [
                       {
-                        label: "New Tag...",
+                        label: t("git.log.newTag"),
                         icon: <Tag size={13} strokeWidth={1.6} />,
                         disabled: !rootPath,
                         onClick: () => {
@@ -852,49 +866,49 @@ export function LogView() {
                       },
                     ];
                     if (commitTags.length === 1) {
-                      const t = commitTags[0];
+                      const tg = commitTags[0];
                       tagItems.push(
                         {
-                          label: `Push Tag '${t}'`,
+                          label: t("git.log.pushTagNamed", { tag: tg }),
                           icon: <Upload size={13} strokeWidth={1.6} />,
                           disabled: !rootPath,
                           onClick: () => {
-                            if (rootPath) void useGitStore.getState().pushTag(rootPath, t);
+                            if (rootPath) void useGitStore.getState().pushTag(rootPath, tg);
                           },
                         },
                         {
-                          label: `Delete Tag '${t}'...`,
+                          label: t("git.log.deleteTagNamed", { tag: tg }),
                           icon: <Trash2 size={13} strokeWidth={1.6} />,
                           danger: true,
                           disabled: !rootPath,
                           onClick: () => {
-                            useUiStore.getState().setGitDeleteTagName(t);
+                            useUiStore.getState().setGitDeleteTagName(tg);
                           },
                         },
                       );
                     } else if (commitTags.length > 1) {
                       tagItems.push(
                         {
-                          label: "Push Tag",
+                          label: t("git.log.pushTag"),
                           icon: <Upload size={13} strokeWidth={1.6} />,
                           disabled: !rootPath,
-                          children: commitTags.map((t) => ({
-                            label: t,
+                          children: commitTags.map((tg) => ({
+                            label: tg,
                             onClick: () => {
-                              if (rootPath) void useGitStore.getState().pushTag(rootPath, t);
+                              if (rootPath) void useGitStore.getState().pushTag(rootPath, tg);
                             },
                           })),
                         },
                         {
-                          label: "Delete Tag",
+                          label: t("git.log.deleteTag"),
                           icon: <Trash2 size={13} strokeWidth={1.6} />,
                           danger: true,
                           disabled: !rootPath,
-                          children: commitTags.map((t) => ({
-                            label: `${t}...`,
+                          children: commitTags.map((tg) => ({
+                            label: `${tg}...`,
                             danger: true,
                             onClick: () => {
-                              useUiStore.getState().setGitDeleteTagName(t);
+                              useUiStore.getState().setGitDeleteTagName(tg);
                             },
                           })),
                         },
@@ -908,7 +922,7 @@ export function LogView() {
 
                     openContextMenu(e.clientX, e.clientY, [
                       {
-                        label: "Cherry-Pick",
+                        label: t("git.log.cherryPick"),
                         icon: <GitCommitHorizontal size={13} strokeWidth={1.6} />,
                         disabled: commitOpDisabled,
                         onClick: () => {
@@ -916,7 +930,7 @@ export function LogView() {
                         },
                       },
                       {
-                        label: "Revert Commit",
+                        label: t("git.log.revertCommit"),
                         icon: <Undo2 size={13} strokeWidth={1.6} />,
                         disabled: commitOpDisabled,
                         onClick: () => {
@@ -924,7 +938,7 @@ export function LogView() {
                         },
                       },
                       {
-                        label: "Reset Current Branch to Here...",
+                        label: t("git.log.resetHere"),
                         icon: <RotateCcw size={13} strokeWidth={1.6} />,
                         disabled: !rootPath || operationState !== "none" || busyAction !== null,
                         onClick: () => {
@@ -938,7 +952,7 @@ export function LogView() {
                       },
                       { divider: true },
                       {
-                        label: "New Branch...",
+                        label: t("git.log.newBranch"),
                         icon: <GitBranch size={13} strokeWidth={1.6} />,
                         disabled: !rootPath,
                         onClick: () => {
@@ -952,30 +966,30 @@ export function LogView() {
                       ...tagItems,
                       { divider: true },
                       {
-                        label: "Copy Revision Hash",
+                        label: t("git.log.copyHash"),
                         icon: <Copy size={13} strokeWidth={1.6} />,
                         onClick: () => {
                           void navigator.clipboard?.writeText(c.hash);
-                          useUiStore.getState().setStatusMessage(`Copied commit hash: ${shortHash}`);
+                          useUiStore.getState().setStatusMessage(t("git.log.copiedHash", { hash: shortHash }));
                         },
                       },
                       {
-                        label: `Copy Short Hash (${shortHash})`,
+                        label: t("git.log.copyShortHash", { hash: shortHash }),
                         onClick: () => {
                           void navigator.clipboard?.writeText(shortHash);
-                          useUiStore.getState().setStatusMessage(`Copied short hash: ${shortHash}`);
+                          useUiStore.getState().setStatusMessage(t("git.log.copiedShortHash", { hash: shortHash }));
                         },
                       },
                       {
-                        label: "Copy Commit Message",
+                        label: t("git.log.copyMessage"),
                         onClick: () => {
                           void navigator.clipboard?.writeText(c.message);
-                          useUiStore.getState().setStatusMessage("Copied commit message");
+                          useUiStore.getState().setStatusMessage(t("git.log.copiedMessage"));
                         },
                       },
                       { divider: true },
                       {
-                        label: `Filter by Author '${c.author}'`,
+                        label: t("git.log.filterAuthor", { author: c.author }),
                         icon: <Filter size={13} strokeWidth={1.6} />,
                         onClick: () => {
                           setLogFilter(c.author);
@@ -983,7 +997,7 @@ export function LogView() {
                         },
                       },
                       {
-                        label: "Refresh Log",
+                        label: t("git.log.refreshLog"),
                         icon: <RefreshCw size={13} strokeWidth={1.6} />,
                         onClick: () => {
                           if (!rootPath) return;
@@ -1053,7 +1067,7 @@ export function LogView() {
                           setLayout((p) => ({ ...p, authorWidth: DEFAULT_AUTHOR_WIDTH }));
                         }}
                         className="absolute left-[-3px] top-0 bottom-0 w-[6px] cursor-col-resize z-10"
-                        title="Drag to resize Author column"
+                        title={t("git.log.resizeAuthor")}
                       />
                       <span className="truncate">{c.author}</span>
                     </div>
@@ -1063,7 +1077,7 @@ export function LogView() {
                   <div
                     style={{ width: `${DEFAULT_DATE_WIDTH}px` }}
                     className="h-full px-2 flex items-center shrink-0 border-l border-[#EBEBEB] text-[11.5px] text-[#595959] tabular-nums"
-                    title={formatIdeaDetailDate(c.timestamp, c.date)}
+                    title={formatIdeaDetailDate(c.timestamp, c.date, t)}
                   >
                     <span className="truncate">{dateLabel}</span>
                   </div>
@@ -1077,7 +1091,7 @@ export function LogView() {
               onClick={() => rootPath && void loadLog(rootPath, false)}
               className="w-full py-1.5 text-[11px] text-[#589DF6] hover:bg-[#EDF5FC]"
             >
-              Load more commits...
+              {t("git.log.loadMore")}
             </button>
           )}
         </div>
@@ -1088,7 +1102,7 @@ export function LogView() {
         onPointerDown={startResizeCol("right")}
         onDoubleClick={() => setLayout((p) => ({ ...p, rightWidth: DEFAULT_RIGHT_WIDTH }))}
         className={`houxue-splitter-v ${draggingPane === "right" ? "dragging" : ""}`}
-        title="Drag to resize commit details panel, double-click to reset"
+        title={t("git.log.resizeDetailsPanel")}
       />
 
       {/* 右栏：上下两个窗口（上：变更文件树；下：提交详情） */}
@@ -1113,7 +1127,7 @@ export function LogView() {
                     ? "text-[#333333] hover:bg-[#DFDFDF]"
                     : "text-[#A0A0A0] opacity-50 cursor-default"
                 }`}
-                title="Show Diff (Double-click file)"
+                title={t("git.log.showDiffTitle")}
               >
                 <FileDiff size={13} strokeWidth={1.7} />
               </button>
@@ -1125,7 +1139,7 @@ export function LogView() {
                     ? "bg-[#DFDFDF] text-[#000000]"
                     : "text-[#6E6E6E] hover:bg-[#DFDFDF]"
                 }`}
-                title={groupByDir ? "Group by Directory (Active)" : "Show Flat File List"}
+                title={groupByDir ? t("git.changes.groupByDir") : t("git.changes.showFlat")}
               >
                 <FolderTree size={12.5} strokeWidth={1.7} />
               </button>
@@ -1138,7 +1152,7 @@ export function LogView() {
                     type="button"
                     onClick={expandAllDirs}
                     className="w-[20px] h-[20px] rounded-[3px] text-[#6E6E6E] hover:bg-[#DFDFDF] flex items-center justify-center"
-                    title="Expand All"
+                    title={t("git.changes.expandAll")}
                   >
                     <ChevronsUpDown size={12.5} strokeWidth={1.7} />
                   </button>
@@ -1146,7 +1160,7 @@ export function LogView() {
                     type="button"
                     onClick={collapseAllDirs}
                     className="w-[20px] h-[20px] rounded-[3px] text-[#6E6E6E] hover:bg-[#DFDFDF] flex items-center justify-center"
-                    title="Collapse All"
+                    title={t("git.changes.collapseAll")}
                   >
                     <ChevronsDownUp size={12.5} strokeWidth={1.7} />
                   </button>
@@ -1158,7 +1172,7 @@ export function LogView() {
           <div className="flex-1 overflow-y-auto py-0.5 select-none">
             {commitFiles.length === 0 ? (
               <div className="p-3 text-[11.5px] text-[#787878]">
-                {selectedCommit ? "No changed files" : "Select a commit"}
+                {selectedCommit ? t("git.log.noChangedFiles") : t("git.log.selectCommit")}
               </div>
             ) : groupByDir ? (
               <div>
@@ -1172,7 +1186,9 @@ export function LogView() {
                   <IdeaFolderIcon size={14} open={rootExpanded} className="shrink-0" />
                   <span className="truncate font-medium">{repoLabel}</span>
                   <span className="text-[11px] text-[#787878] shrink-0 ml-1">
-                    {commitFiles.length} {commitFiles.length === 1 ? "file" : "files"}
+                    {commitFiles.length === 1
+                      ? t("git.changes.fileOne", { count: commitFiles.length })
+                      : t("git.changes.filesCount", { count: commitFiles.length })}
                   </span>
                 </div>
                 {rootExpanded && renderTreeNodes(fileTree, 1)}
@@ -1192,12 +1208,12 @@ export function LogView() {
                       if (rootPath) void selectCommitFile(rootPath, f);
                       openContextMenu(e.clientX, e.clientY, [
                         {
-                          label: "Show Diff",
+                          label: t("git.log.showDiff"),
                           icon: <FileDiff size={13} strokeWidth={1.6} />,
                           onClick: () => openFileDiff(f),
                         },
                         {
-                          label: "Jump to Source",
+                          label: t("git.log.jumpToSource"),
                           icon: <FileText size={13} strokeWidth={1.6} />,
                           disabled: !rootPath || f.status === "D",
                           onClick: () => {
@@ -1206,41 +1222,41 @@ export function LogView() {
                         },
                         { divider: true },
                         {
-                          label: "Copy Path/Reference",
+                          label: t("tree.ctx.copyPathRef"),
                           icon: <Copy size={13} strokeWidth={1.6} />,
                           children: [
                             {
-                              label: "Path From Content Root",
+                              label: t("tree.ctx.relativePath"),
                               onClick: () => {
                                 void navigator.clipboard?.writeText(f.path);
-                                useUiStore.getState().setStatusMessage(`Copied relative path: ${f.path}`);
+                                useUiStore.getState().setStatusMessage(t("status.copiedRelativePath", { path: f.path }));
                               },
                             },
                             {
-                              label: "Absolute Path",
+                              label: t("tree.ctx.absolutePath"),
                               onClick: () => {
                                 void navigator.clipboard?.writeText(fullPath);
-                                useUiStore.getState().setStatusMessage(`Copied path: ${fullPath}`);
+                                useUiStore.getState().setStatusMessage(t("status.copiedPath", { path: fullPath }));
                               },
                             },
                             {
-                              label: "File Name",
+                              label: t("tree.ctx.fileName"),
                               onClick: () => {
                                 void navigator.clipboard?.writeText(f.name);
-                                useUiStore.getState().setStatusMessage(`Copied file name: ${f.name}`);
+                                useUiStore.getState().setStatusMessage(t("tree.status.copiedName", { name: f.name }));
                               },
                             },
                           ],
                         },
                         {
-                          label: "Open In Explorer",
+                          label: t("tree.ctx.openInExplorer"),
                           icon: <FolderOpen size={13} strokeWidth={1.6} />,
                           disabled: !rootPath || f.status === "D",
                           onClick: () => void backend.revealInExplorer(fullPath),
                         },
                       ]);
                     }}
-                    title={`${f.path} · Double-click to view diff`}
+                    title={t("git.log.doubleClickDiff", { path: f.path })}
                     className={`idea-tree-row h-[22px] px-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
                       active ? "selected" : "hover:bg-[#EDF5FC]"
                     }`}
@@ -1262,7 +1278,7 @@ export function LogView() {
           onPointerDown={startResizeDetails}
           onDoubleClick={() => setLayout((p) => ({ ...p, detailsHeight: DEFAULT_DETAILS_HEIGHT }))}
           className={`houxue-splitter-h ${draggingPane === "details" ? "dragging" : ""}`}
-          title="Drag to resize commit details, double-click to reset"
+          title={t("git.log.resizeDetails")}
         />
 
         {/* 右下窗口：Commit 详情（消息、哈希、作者邮箱、时间、所属分支） */}
@@ -1288,13 +1304,13 @@ export function LogView() {
                     type="button"
                     onClick={copyHash}
                     className="font-mono text-[#595959] hover:text-[#2675BF] hover:underline mr-1"
-                    title="Click to copy full commit hash"
+                    title={t("git.log.copyHashTitle")}
                   >
                     {selectedShortHash}
                   </button>
                   <span>{selectedCommit.author}</span>
                   {selectedCommit.email && <span> {`<${selectedCommit.email}>`}</span>}
-                  <span> on {formatIdeaDetailDate(selectedCommit.timestamp, selectedCommit.date)}</span>
+                  <span>{" "}{t("git.log.authoredOn", { date: formatIdeaDetailDate(selectedCommit.timestamp, selectedCommit.date, t) })}</span>
                 </div>
 
                 {selectedCommitRefs.length > 0 && (
@@ -1313,14 +1329,15 @@ export function LogView() {
 
                 {commitBranches.length > 0 && (
                   <div className="mt-1.5 text-[11.5px] text-[#787878] leading-[1.5] break-words">
-                    In {commitBranches.length}{" "}
-                    {commitBranches.length === 1 ? "branch" : "branches"}:{" "}
-                    {commitBranches.join(", ")}
+                    {t("git.log.inBranches", {
+                      count: commitBranches.length,
+                      branches: commitBranches.join(", "),
+                    })}
                   </div>
                 )}
               </>
             ) : (
-              <div className="text-[11.5px] text-[#787878]">Select a commit to view details</div>
+              <div className="text-[11.5px] text-[#787878]">{t("git.log.selectCommitDetails")}</div>
             )}
           </div>
         </div>
@@ -1350,7 +1367,7 @@ export function LogView() {
                 type="button"
                 onClick={() => setDiffModalOpen(false)}
                 className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center shrink-0"
-                title="Close (Esc)"
+                title={t("common.closeEsc")}
               >
                 <X size={13} />
               </button>
@@ -1359,7 +1376,7 @@ export function LogView() {
               <DiffViewer
                 diff={commitDiff}
                 loading={commitDiffLoading}
-                oldLabel={`${selectedShortHash}^ (Parent)`}
+                oldLabel={t("git.log.parentLabel", { hash: selectedShortHash })}
                 newLabel={`${selectedShortHash} (${selectedCommit.author})`}
               />
             </div>

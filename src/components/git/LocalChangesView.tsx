@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import type { GitFileEntry, LocalChangesViewMode } from "../../types/models";
 import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
@@ -129,6 +130,7 @@ const CommitBox = memo(function CommitBox({
   rootPath: string | null;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
 }) {
+  const t = useT();
   const commitFocusTrigger = useUiStore((s) => s.commitFocusTrigger);
   const [commitMessage, setCommitMessage] = useState("");
   const [amend, setAmend] = useState(false);
@@ -180,7 +182,7 @@ const CommitBox = memo(function CommitBox({
             void handleCommit(false);
           }
         }}
-        placeholder="Commit Message... (Ctrl+Enter)"
+        placeholder={t("git.changes.commitPlaceholder")}
         className="w-full px-2 py-1 text-[12px] leading-[1.35] bg-white text-[#000000] border border-[#C4C4C4] rounded-[2px] resize-none focus:outline-none focus:border-[#4F9EE3]"
       />
       <div className="mt-1 flex items-center justify-between text-[11px]">
@@ -191,7 +193,7 @@ const CommitBox = memo(function CommitBox({
             onChange={(e) => void handleAmendToggle(e.target.checked)}
             className="accent-[#3672B8]"
           />
-          <span>Amend</span>
+          <span>{t("git.changes.amend")}</span>
         </label>
 
         <div className="flex items-center gap-1.5">
@@ -200,14 +202,14 @@ const CommitBox = memo(function CommitBox({
             onClick={() => void handleCommit(false)}
             className="px-3 py-0.5 idea-btn-primary font-medium"
           >
-            Commit
+            {t("git.changes.commit")}
           </button>
           <button
             type="button"
             onClick={() => void handleCommit(true)}
             className="px-2.5 py-0.5 idea-btn-default"
           >
-            Commit and Push...
+            {t("git.changes.commitAndPush")}
           </button>
         </div>
       </div>
@@ -216,6 +218,7 @@ const CommitBox = memo(function CommitBox({
 });
 
 export function LocalChangesView() {
+  const t = useT();
   const { isMobile } = usePlatform();
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const staged = useGitStore((s) => s.staged);
@@ -415,22 +418,35 @@ export function LocalChangesView() {
     };
 
     if (conflictEntries.length > 0) {
-      pushSection("conflicts", "Merge Conflicts", conflictEntries, conflictTree, conflictsOpen, true);
+      pushSection(
+        "conflicts",
+        t("git.changes.groupConflicts"),
+        conflictEntries,
+        conflictTree,
+        conflictsOpen,
+        true,
+      );
     }
     if (staged.length > 0) {
-      pushSection("staged", "Staged", staged, stagedTree, stagedOpen);
+      pushSection("staged", t("git.changes.groupStaged"), staged, stagedTree, stagedOpen);
     }
     pushSection(
       "changes",
-      "Changes",
+      t("git.changes.groupChanges"),
       trackedUnstaged,
       changesTree,
       changesOpen,
       false,
-      "No modified tracked files",
+      t("git.changes.noTrackedChanges"),
     );
     if (unversionedFiles.length > 0) {
-      pushSection("unversioned", "Unversioned Files", unversionedFiles, unversionedTree, unversionedOpen);
+      pushSection(
+        "unversioned",
+        t("git.changes.groupUnversioned"),
+        unversionedFiles,
+        unversionedTree,
+        unversionedOpen,
+      );
     }
 
     return {
@@ -440,6 +456,7 @@ export function LocalChangesView() {
       rowIndexByEntryKey: rowIdxMap,
     };
   }, [
+    t,
     viewMode,
     collapsedDirs,
     conflictEntries,
@@ -1439,7 +1456,9 @@ export function LocalChangesView() {
             {row.label}
           </span>
           <span className={`text-[11px] ${row.isConflict ? "text-[#991B1B]" : "text-[#787878]"}`}>
-            {row.count} {row.count === 1 ? "file" : "files"}
+            {row.count === 1
+              ? t("git.changes.fileOne", { count: row.count })
+              : t("git.changes.filesCount", { count: row.count })}
           </span>
         </div>
       );
@@ -1473,7 +1492,7 @@ export function LocalChangesView() {
             if (folderFiles.length > 0) setAnchorKey(entryKey(folderFiles[0]));
             openEntriesContextMenu(e.clientX, e.clientY, folderFiles, folderFiles[0], [
               {
-                label: `Select All in "${row.node.name}" (${row.node.fileCount})`,
+                label: t("git.changes.selectAllIn", { name: row.node.name, count: row.node.fileCount }),
                 icon: <CheckSquare size={13} strokeWidth={1.6} />,
                 onClick: () => {
                   setSelectedKeys(folderKeys);
@@ -1492,7 +1511,9 @@ export function LocalChangesView() {
           <IdeaFolderIcon size={14} open={row.isOpen} className="shrink-0" />
           <span className="truncate">{row.node.name}</span>
           <span className="text-[11px] text-[#787878] shrink-0 ml-1">
-            {row.node.fileCount} {row.node.fileCount === 1 ? "file" : "files"}
+            {row.node.fileCount === 1
+              ? t("git.changes.fileOne", { count: row.node.fileCount })
+              : t("git.changes.filesCount", { count: row.node.fileCount })}
           </span>
         </div>
       );
@@ -1523,7 +1544,7 @@ export function LocalChangesView() {
           type="button"
           onClick={() => rootPath && void refreshStatus(rootPath)}
           className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-          title="Refresh"
+          title={t("git.changes.refresh")}
         >
           <IdeaRefreshIcon size={14} blue />
         </button>
@@ -1531,7 +1552,7 @@ export function LocalChangesView() {
           type="button"
           onClick={() => msgInputRef.current?.focus()}
           className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-          title="Commit (Ctrl+K)"
+          title={t("git.changes.commitShortcut")}
         >
           <IdeaGitCommitIcon size={15} />
         </button>
@@ -1548,7 +1569,7 @@ export function LocalChangesView() {
             }
           }}
           className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-          title="Rollback Selected (Ctrl+Alt+Z)"
+          title={t("git.changes.rollbackSelected")}
         >
           <IdeaRollbackIcon size={14} />
         </button>
@@ -1565,7 +1586,7 @@ export function LocalChangesView() {
             }
           }}
           className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000] disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[#595959] flex items-center justify-center"
-          title="Stage All"
+          title={t("git.changes.stageAll")}
         >
           <Plus size={13} strokeWidth={1.7} />
         </button>
@@ -1581,7 +1602,7 @@ export function LocalChangesView() {
             }
           }}
           className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000] disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[#595959] flex items-center justify-center"
-          title="Unstage All"
+          title={t("git.changes.unstageAll")}
         >
           <Minus size={13} strokeWidth={1.7} />
         </button>
@@ -1591,7 +1612,11 @@ export function LocalChangesView() {
           disabled={!rootPath || busyAction !== null}
           onClick={() => rootPath && void remoteOp(rootPath, "fetch")}
           className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
-          title={fetchShortcut ? `Fetch All & Prune (${fetchShortcut})` : "Fetch All & Prune"}
+          title={
+            fetchShortcut
+              ? `${t("git.panel.fetchTitle")} (${fetchShortcut})`
+              : t("git.panel.fetchTitle")
+          }
         >
           <IdeaGitFetchIcon
             size={14}
@@ -1603,7 +1628,7 @@ export function LocalChangesView() {
           disabled={!rootPath}
           onClick={() => setGitStashModalOpen(true)}
           className="w-[22px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] hover:text-[#000000] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
-          title="Stash / Unstash Changes..."
+          title={t("git.changes.stashTitle")}
         >
           <Archive size={13} strokeWidth={1.7} />
         </button>
@@ -1618,10 +1643,10 @@ export function LocalChangesView() {
           }`}
           title={
             viewMode === "tree"
-              ? "Group by Directory (Active) — Click for Flat List"
-              : "Group by Directory"
+              ? t("git.changes.groupByDirActive")
+              : t("git.changes.groupByDir")
           }
-          aria-label={viewMode === "tree" ? "Show Flat File List" : "Group by Directory"}
+          aria-label={viewMode === "tree" ? t("git.changes.showFlat") : t("git.changes.groupByDir")}
           aria-pressed={viewMode === "tree"}
         >
           <FolderTree size={13} strokeWidth={1.7} />
@@ -1633,8 +1658,8 @@ export function LocalChangesView() {
               disabled={allTreeDirKeys.length === 0}
               onClick={expandAllTreeDirs}
               className="w-[22px] h-[22px] rounded-[3px] text-[#6E6E6E] hover:bg-[#DFDFDF] disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
-              title="Expand All"
-              aria-label="Expand All Directories"
+              title={t("git.changes.expandAll")}
+              aria-label={t("git.changes.expandAll")}
             >
               <ChevronsUpDown size={13} strokeWidth={1.7} />
             </button>
@@ -1643,8 +1668,8 @@ export function LocalChangesView() {
               disabled={allTreeDirKeys.length === 0}
               onClick={collapseAllTreeDirs}
               className="w-[22px] h-[22px] rounded-[3px] text-[#6E6E6E] hover:bg-[#DFDFDF] disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
-              title="Collapse All"
-              aria-label="Collapse All Directories"
+              title={t("git.changes.collapseAll")}
+              aria-label={t("git.changes.collapseAll")}
             >
               <ChevronsDownUp size={13} strokeWidth={1.7} />
             </button>
@@ -1667,17 +1692,17 @@ export function LocalChangesView() {
               <AlertTriangle size={13} className="shrink-0 text-[#D97706]" strokeWidth={2} />
               <span className="truncate">
                 {operationState === "merging"
-                  ? "Merge in progress"
+                  ? t("git.changes.merging")
                   : operationState === "rebasing"
-                    ? "Rebase in progress"
+                    ? t("git.changes.rebasing")
                     : operationState === "cherry-picking"
-                      ? "Cherry-Pick in progress"
-                      : "Revert in progress"}
+                      ? t("git.changes.cherryPicking")
+                      : t("git.changes.reverting")}
               </span>
               <span className="ml-auto text-[10.5px] font-normal text-[#785315] shrink-0">
                 {conflictEntries.length > 0
-                  ? `${conflictEntries.length} conflict${conflictEntries.length === 1 ? "" : "s"}`
-                  : "Ready"}
+                  ? t("git.changes.conflictsCount", { count: conflictEntries.length })
+                  : t("common.ready")}
               </span>
             </div>
             <div className="flex items-center gap-1 flex-wrap">
@@ -1698,12 +1723,12 @@ export function LocalChangesView() {
                 }}
                 title={
                   conflictEntries.length > 0
-                    ? "Resolve all conflicts before continuing"
-                    : "Continue operation"
+                    ? t("git.changes.resolveBeforeContinue")
+                    : t("git.changes.continueOp")
                 }
                 className="px-2 py-0.5 text-[11px] idea-btn-primary disabled:opacity-45"
               >
-                Continue
+                {t("git.changes.continue")}
               </button>
               {operationState === "rebasing" && (
                 <button
@@ -1713,9 +1738,9 @@ export function LocalChangesView() {
                     if (rootPath) void rebaseAction(rootPath, "skip");
                   }}
                   className="px-2 py-0.5 text-[11px] idea-btn-default disabled:opacity-45"
-                  title="Skip current commit"
+                  title={t("git.changes.skipTitle")}
                 >
-                  Skip
+                  {t("git.changes.skip")}
                 </button>
               )}
               <button
@@ -1734,9 +1759,9 @@ export function LocalChangesView() {
                   }
                 }}
                 className="px-2 py-0.5 text-[11px] rounded-[2px] border border-[#D98282] bg-white hover:bg-[#FDF2F2] text-[#B91C1C] disabled:opacity-45 ml-auto"
-                title="Abort and restore pre-operation state"
+                title={t("git.changes.abortTitle")}
               >
-                Abort
+                {t("git.changes.abort")}
               </button>
             </div>
           </div>
@@ -1753,7 +1778,7 @@ export function LocalChangesView() {
             e.stopPropagation();
             openContextMenu(e.clientX, e.clientY, [
               {
-                label: "Select All",
+                label: t("git.changes.selectAll"),
                 shortcut: "Ctrl+A",
                 icon: <CheckSquare size={13} strokeWidth={1.6} />,
                 disabled: visibleEntries.length === 0,
@@ -1764,7 +1789,7 @@ export function LocalChangesView() {
               },
               { divider: true },
               {
-                label: "Refresh",
+                label: t("git.changes.refresh"),
                 icon: <RefreshCw size={13} strokeWidth={1.6} />,
                 disabled: !rootPath,
                 onClick: () => {
@@ -1791,7 +1816,7 @@ export function LocalChangesView() {
         {/* 多选提示条 */}
         {selectedEntries.length > 1 && (
           <div className="h-[20px] px-2 border-t border-[#E5E5E5] bg-[#F7F7F7] flex items-center justify-between text-[11px] text-[#595959] shrink-0 select-none">
-            <span>{selectedEntries.length} files selected</span>
+            <span>{t("git.changes.selectedCount", { count: selectedEntries.length })}</span>
             <button
               type="button"
               onClick={() => {
@@ -1804,7 +1829,7 @@ export function LocalChangesView() {
               }}
               className="text-[#2675BF] hover:underline"
             >
-              Clear
+              {t("git.changes.clear")}
             </button>
           </div>
         )}
@@ -1818,7 +1843,7 @@ export function LocalChangesView() {
         onPointerDown={startResize}
         onDoubleClick={() => setLeftWidth(340)}
         className={`houxue-splitter-v ${draggingSplit ? "dragging" : ""}`}
-        title="Drag to resize, double-click to reset"
+        title={t("git.changes.resizeTitle")}
       />
 
       {/* 右栏：Diff 对比视图 */}
@@ -1831,21 +1856,19 @@ export function LocalChangesView() {
         <div className="fixed inset-0 z-50 bg-black/20 flex items-center justify-center">
           <div className="w-[380px] max-w-[92vw] bg-[#F2F2F2] border border-[#C4C4C4] shadow-lg overflow-hidden text-[12px]">
             <div className="px-3 py-2 bg-[#F2F2F2] border-b border-[#D1D1D1] font-semibold text-[#000000]">
-              Rollback Changes
+              {t("git.changes.rollbackTitle")}
             </div>
             <div className="p-4 bg-white">
               {confirmRollback.length === 1 ? (
                 <p className="text-[#1D1D1D] mb-4 break-all">
-                  Discard local changes in{" "}
-                  <span className="font-semibold">{confirmRollback[0].path}</span>? This cannot be
-                  undone.
+                  {t("git.changes.rollbackSingle")}{" "}
+                  <span className="font-semibold">{confirmRollback[0].path}</span>?{" "}
+                  {t("git.changes.rollbackUndoHint")}
                 </p>
               ) : (
                 <div className="mb-4">
                   <p className="text-[#1D1D1D] mb-2">
-                    Discard local changes in{" "}
-                    <span className="font-semibold">{confirmRollback.length} files</span>? This
-                    cannot be undone.
+                    {t("git.changes.rollbackMany", { count: confirmRollback.length })}
                   </p>
                   <div className="max-h-36 overflow-y-auto border border-[#D1D1D1] bg-[#F7F7F7] px-2 py-1 text-[11px] font-mono text-[#333333] space-y-0.5">
                     {confirmRollbackPreview?.shown.map((p) => (
@@ -1855,7 +1878,7 @@ export function LocalChangesView() {
                     ))}
                     {confirmRollbackPreview && confirmRollbackPreview.remaining > 0 && (
                       <div className="text-[#787878] italic pt-0.5">
-                        ...and {confirmRollbackPreview.remaining} more files
+                        {t("git.changes.moreFiles", { count: confirmRollbackPreview.remaining })}
                       </div>
                     )}
                   </div>
@@ -1867,7 +1890,7 @@ export function LocalChangesView() {
                   onClick={() => setConfirmRollback(null)}
                   className="px-3 py-1 idea-btn-default"
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="button"
@@ -1878,7 +1901,7 @@ export function LocalChangesView() {
                   }}
                   className="px-3 py-1 idea-btn-primary"
                 >
-                  Rollback
+                  {t("git.changes.rollbackBtn")}
                 </button>
               </div>
             </div>
@@ -1891,21 +1914,25 @@ export function LocalChangesView() {
         <div className="fixed inset-0 z-50 bg-black/20 flex items-center justify-center">
           <div className="w-[380px] max-w-[92vw] bg-[#F2F2F2] border border-[#C4C4C4] shadow-lg overflow-hidden text-[12px]">
             <div className="px-3 py-2 bg-[#F2F2F2] border-b border-[#D1D1D1] font-semibold text-[#000000]">
-              Delete {confirmDelete.length === 1 ? "File" : `${confirmDelete.length} Files`}
+              {confirmDelete.length === 1
+                ? t("git.changes.deleteFileTitle")
+                : t("git.changes.deleteFilesTitle", { count: confirmDelete.length })}
             </div>
             <div className="p-4 bg-white">
               {confirmDelete.length === 1 ? (
                 <p className="text-[#1D1D1D] mb-4 break-all">
-                  {isMobile ? "Delete" : "Move"}{" "}
+                  {isMobile ? t("git.changes.deleteVerb") : t("git.changes.moveVerb")}{" "}
                   <span className="font-semibold">{confirmDelete[0].path}</span>{" "}
-                  {isMobile ? "permanently?" : "to Recycle Bin?"}
+                  {isMobile ? t("git.changes.deletePermanent") : t("git.changes.deleteRecycle")}
                 </p>
               ) : (
                 <div className="mb-4">
                   <p className="text-[#1D1D1D] mb-2">
-                    {isMobile ? "Delete" : "Move"}{" "}
-                    <span className="font-semibold">{confirmDelete.length} files</span>{" "}
-                    {isMobile ? "permanently?" : "to Recycle Bin?"}
+                    {isMobile ? t("git.changes.deleteVerb") : t("git.changes.moveVerb")}{" "}
+                    <span className="font-semibold">
+                      {t("git.changes.filesCount", { count: confirmDelete.length })}
+                    </span>{" "}
+                    {isMobile ? t("git.changes.deletePermanent") : t("git.changes.deleteRecycle")}
                   </p>
                   <div className="max-h-36 overflow-y-auto border border-[#D1D1D1] bg-[#F7F7F7] px-2 py-1 text-[11px] font-mono text-[#333333] space-y-0.5">
                     {confirmDeletePreview?.shown.map((p) => (
@@ -1915,7 +1942,7 @@ export function LocalChangesView() {
                     ))}
                     {confirmDeletePreview && confirmDeletePreview.remaining > 0 && (
                       <div className="text-[#787878] italic pt-0.5">
-                        ...and {confirmDeletePreview.remaining} more files
+                        {t("git.changes.moreFiles", { count: confirmDeletePreview.remaining })}
                       </div>
                     )}
                   </div>
@@ -1927,7 +1954,7 @@ export function LocalChangesView() {
                   onClick={() => setConfirmDelete(null)}
                   className="px-3 py-1 idea-btn-default"
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="button"
@@ -1938,7 +1965,7 @@ export function LocalChangesView() {
                   }}
                   className="px-3 py-1 idea-btn-primary"
                 >
-                  Delete
+                  {t("common.delete")}
                 </button>
               </div>
             </div>

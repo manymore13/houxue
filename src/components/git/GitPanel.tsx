@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Minus, Plus, ChevronDown } from "lucide-react";
+import { useT } from "../../i18n";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
@@ -9,6 +10,7 @@ import { LogView } from "./LogView";
 import { IdeaGitFetchIcon, IdeaRefreshIcon, IdeaToolGitIcon } from "../icons/IdeaIcons";
 
 export function GitPanel() {
+  const t = useT();
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const isRepo = useGitStore((s) => s.isRepo);
   const subTab = useGitStore((s) => s.subTab);
@@ -50,15 +52,17 @@ export function GitPanel() {
   };
 
   const logTabLabel = logBranch
-    ? `Log: ${logBranch === "HEAD" ? currentBranch || "HEAD" : logBranch}`
-    : "Log";
+    ? t("git.panel.logBranch", {
+        branch: logBranch === "HEAD" ? currentBranch || "HEAD" : logBranch,
+      })
+    : t("git.panel.log");
 
   return (
     <div className="h-full flex flex-col bg-[#F2F2F2]">
       {/* 顶部经典 Git: Local Changes | Log 标签栏 */}
       <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0 select-none">
         <div className="flex items-center gap-0.5 h-full text-[12px]">
-          <span className="text-[#000000] mr-2 pl-0.5">Git:</span>
+          <span className="text-[#000000] mr-2 pl-0.5">{t("git.panel.prefix")}</span>
           <button
             type="button"
             onClick={() => setSubTab("changes")}
@@ -68,7 +72,7 @@ export function GitPanel() {
                 : "text-[#1D1D1D] hover:bg-[#E5E5E5]"
             }`}
           >
-            Local Changes
+            {t("git.panel.localChanges")}
             {subTab === "changes" && (
               <span className="absolute left-0 right-0 bottom-0 h-[3px] bg-[#4083C9]" />
             )}
@@ -96,7 +100,7 @@ export function GitPanel() {
               if (rootPath) void loadLog(rootPath, true);
             }}
             className="w-[22px] h-[20px] ml-1 rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] flex items-center justify-center"
-            title="New Log Tab"
+            title={t("git.panel.newLogTab")}
           >
             <Plus size={12} strokeWidth={1.6} />
           </button>
@@ -110,7 +114,7 @@ export function GitPanel() {
               }
             }}
             className="w-[18px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] flex items-center justify-center"
-            title="Switch Git View"
+            title={t("git.panel.switchView")}
           >
             <ChevronDown size={11} strokeWidth={1.6} />
           </button>
@@ -123,7 +127,11 @@ export function GitPanel() {
               disabled={!rootPath || busyAction !== null}
               onClick={() => rootPath && void remoteOp(rootPath, "fetch")}
               className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
-              title={fetchShortcut ? `Fetch All & Prune (${fetchShortcut})` : "Fetch All & Prune"}
+              title={
+                fetchShortcut
+                  ? `${t("git.panel.fetchTitle")} (${fetchShortcut})`
+                  : t("git.panel.fetchTitle")
+              }
             >
               <IdeaGitFetchIcon
                 size={13}
@@ -141,7 +149,7 @@ export function GitPanel() {
               if (subTab === "log") void loadLog(rootPath, true);
             }}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-            title="Refresh Git Status"
+            title={t("git.panel.refreshTitle")}
           >
             <IdeaRefreshIcon size={13} />
           </button>
@@ -149,7 +157,7 @@ export function GitPanel() {
             type="button"
             onClick={() => setBottomOpen(false)}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-            title="Hide (Shift+Esc)"
+            title={t("git.panel.hideTitle")}
           >
             <Minus size={13} strokeWidth={1.6} />
           </button>
@@ -163,8 +171,8 @@ export function GitPanel() {
             <IdeaToolGitIcon size={26} className="mb-2" />
             <p className="mb-3">
               {rootPath
-                ? "No Git repository found in current workspace"
-                : "Open a workspace folder to use Git integration"}
+                ? t("git.panel.noRepo")
+                : t("git.panel.openWorkspaceHint")}
             </p>
             {rootPath && (
               <button
@@ -172,7 +180,7 @@ export function GitPanel() {
                 onClick={() => void initRepo(rootPath)}
                 className="px-3 py-1 idea-btn-primary text-[12px]"
               >
-                Initialize Git Repository
+                {t("git.panel.initRepo")}
               </button>
             )}
           </div>

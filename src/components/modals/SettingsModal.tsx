@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Minus, Plus, RotateCcw, Search, X } from "lucide-react";
+import { LANGUAGE_OPTIONS, translate, useT, type LanguageId, type MessageKey } from "../../i18n";
 import { DEFAULT_IDE_SETTINGS, type IdeSettings, useUiStore } from "../../stores/uiStore";
 import { useUpdateStore } from "../../stores/updateStore";
 import { GitCredentialsSection } from "./GitCredentialsSection";
@@ -20,18 +21,18 @@ import {
   UI_FONT_SIZE_PRESETS,
 } from "../../utils/uiFont";
 
-const NAV_ITEMS: Array<{ id: SettingsTab; label: string }> = [
-  { id: "appearance", label: "Appearance & Behavior" },
-  { id: "editor", label: "Editor" },
-  { id: "markdown", label: "Markdown" },
-  { id: "git", label: "Git" },
-  { id: "keymap", label: "Keymap" },
+const NAV_ITEMS: Array<{ id: SettingsTab; labelKey: MessageKey }> = [
+  { id: "appearance", labelKey: "settings.nav.appearance" },
+  { id: "editor", labelKey: "settings.nav.editor" },
+  { id: "markdown", labelKey: "settings.nav.markdown" },
+  { id: "git", labelKey: "settings.nav.git" },
+  { id: "keymap", labelKey: "settings.nav.keymap" },
 ];
 
 const THEME_OPTIONS: Array<{
   id: ThemeId;
   label: string;
-  desc: string;
+  descKey: MessageKey;
   chrome: string;
   editor: string;
   accent: string;
@@ -39,7 +40,7 @@ const THEME_OPTIONS: Array<{
   {
     id: "intellij-light",
     label: "IntelliJ Light",
-    desc: "Classic Light UI",
+    descKey: "settings.appearance.themeLightDesc",
     chrome: "#F2F2F2",
     editor: "#FFFFFF",
     accent: "#2675BF",
@@ -47,7 +48,7 @@ const THEME_OPTIONS: Array<{
   {
     id: "darcula",
     label: "Darcula",
-    desc: "Classic Dark UI",
+    descKey: "settings.appearance.themeDarkDesc",
     chrome: "#3C3F41",
     editor: "#2B2B2B",
     accent: "#4B6EAF",
@@ -55,7 +56,7 @@ const THEME_OPTIONS: Array<{
   {
     id: "high-contrast-light",
     label: "High Contrast Light",
-    desc: "Crisp High Contrast",
+    descKey: "settings.appearance.themeHcDesc",
     chrome: "#FFFFFF",
     editor: "#FFFFFF",
     accent: "#0044AA",
@@ -73,6 +74,7 @@ const FONT_FAMILIES = [
 ];
 
 export function SettingsModal() {
+  const t = useT();
   const activeTab = useUiStore((s) => s.settingsModalTab);
   const setActiveTab = useUiStore((s) => s.setSettingsModalTab);
   const updateSettings = useUiStore((s) => s.updateSettings);
@@ -93,6 +95,7 @@ export function SettingsModal() {
       const s = useUiStore.getState();
       setDraft({
         theme: s.theme,
+        language: s.language,
         uiFontFamily: s.uiFontFamily,
         uiFontSize: s.uiFontSize,
         editorFontFamily: s.editorFontFamily,
@@ -157,13 +160,17 @@ export function SettingsModal() {
     if (!q) return KEYMAP_ACTIONS;
     return KEYMAP_ACTIONS.filter((row) => {
       const sc = getActiveShortcut(row.id, draft.keybindings);
+      const label = t(row.labelKey as MessageKey);
+      const category = t(row.categoryKey as MessageKey);
       return (
         row.label.toLowerCase().includes(q) ||
         row.category.toLowerCase().includes(q) ||
+        label.toLowerCase().includes(q) ||
+        category.toLowerCase().includes(q) ||
         sc.toLowerCase().includes(q)
       );
     });
-  }, [keymapQuery, draft.keybindings]);
+  }, [keymapQuery, draft.keybindings, t]);
 
   // Detect duplicate shortcuts across actions
   const conflictCounts = useMemo(() => {
@@ -186,7 +193,7 @@ export function SettingsModal() {
       togglePreviewCentered();
     }
     void persistSessionNow();
-    setStatusMessage("Settings saved");
+    setStatusMessage(translate(draft.language, "status.settingsSaved"));
   };
 
   const handleOk = () => {
@@ -224,10 +231,15 @@ export function SettingsModal() {
       }}
       className="fixed inset-0 z-50 bg-black/25 flex items-center justify-center p-4 select-none"
     >
-      <div className="w-[740px] max-w-[95vw] h-[560px] max-h-[88vh] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl flex flex-col text-[12px] text-[#000000]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("settings.title")}
+        className="w-[740px] max-w-[95vw] h-[560px] max-h-[88vh] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl flex flex-col text-[12px] text-[#000000]"
+      >
         {/* Title Bar */}
         <div className="h-[30px] px-3 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
-          <span className="font-semibold text-[12px]">Settings</span>
+          <span className="font-semibold text-[12px]">{t("settings.title")}</span>
           <button
             type="button"
             onClick={() => {
@@ -235,7 +247,7 @@ export function SettingsModal() {
               setActiveTab(null);
             }}
             className="w-5 h-5 flex items-center justify-center rounded-[2px] hover:bg-[#DFDFDF] text-[#595959]"
-            title="Close (Esc)"
+            title={t("common.closeEsc")}
           >
             <X size={13} />
           </button>
@@ -261,7 +273,7 @@ export function SettingsModal() {
                       : "text-[#1D1D1D] hover:bg-[#DADADA]"
                   }`}
                 >
-                  {item.label}
+                  {t(item.labelKey)}
                 </button>
               );
             })}
@@ -272,13 +284,40 @@ export function SettingsModal() {
             {activeTab === "appearance" && (
               <div className="space-y-4">
                 <h3 className="text-[13px] font-semibold pb-1.5 border-b border-[#E5E5E5]">
-                  Appearance &amp; Behavior
+                  {t("settings.appearance.heading")}
                 </h3>
 
-                {/* Theme Selector */}
-                <div className="space-y-2">
+                {/* Language Selector */}
+                <div className="space-y-1">
                   <div className="flex items-center gap-3">
-                    <label className="w-[90px] text-[#333333] shrink-0">Theme:</label>
+                    <label className="w-[90px] text-[#333333] shrink-0">
+                      {t("settings.appearance.language")}
+                    </label>
+                    <select
+                      value={draft.language}
+                      onChange={(e) =>
+                        setDraft((d) => ({ ...d, language: e.target.value as LanguageId }))
+                      }
+                      className="w-56 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
+                    >
+                      {LANGUAGE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.nativeLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="text-[11px] text-[#787878] pl-[102px]">
+                    {t("settings.appearance.languageHint")}
+                  </p>
+                </div>
+
+                {/* Theme Selector */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center gap-3">
+                    <label className="w-[90px] text-[#333333] shrink-0">
+                      {t("settings.appearance.theme")}
+                    </label>
                     <select
                       value={draft.theme}
                       onChange={(e) =>
@@ -286,22 +325,22 @@ export function SettingsModal() {
                       }
                       className="w-56 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
                     >
-                      {THEME_OPTIONS.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.label}
+                      {THEME_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2.5 pt-1">
-                    {THEME_OPTIONS.map((t) => {
-                      const active = draft.theme === t.id;
+                    {THEME_OPTIONS.map((themeOpt) => {
+                      const active = draft.theme === themeOpt.id;
                       return (
                         <button
-                          key={t.id}
+                          key={themeOpt.id}
                           type="button"
-                          onClick={() => setDraft((d) => ({ ...d, theme: t.id }))}
+                          onClick={() => setDraft((d) => ({ ...d, theme: themeOpt.id }))}
                           className={`p-2 rounded-[3px] border text-left transition-colors ${
                             active
                               ? "border-[#2675BF] ring-1 ring-[#2675BF]"
@@ -309,19 +348,19 @@ export function SettingsModal() {
                           }`}
                         >
                           <div className="h-8 rounded-[2px] border border-[#C4C4C4] overflow-hidden flex mb-1.5">
-                            <div style={{ backgroundColor: t.chrome }} className="w-1/3 h-full" />
+                            <div style={{ backgroundColor: themeOpt.chrome }} className="w-1/3 h-full" />
                             <div
-                              style={{ backgroundColor: t.editor }}
+                              style={{ backgroundColor: themeOpt.editor }}
                               className="flex-1 h-full flex items-center justify-center"
                             >
                               <span
-                                style={{ backgroundColor: t.accent }}
+                                style={{ backgroundColor: themeOpt.accent }}
                                 className="w-6 h-1.5 rounded-[1px]"
                               />
                             </div>
                           </div>
-                          <div className="font-medium text-[11px] truncate">{t.label}</div>
-                          <div className="text-[10px] text-[#787878] truncate">{t.desc}</div>
+                          <div className="font-medium text-[11px] truncate">{themeOpt.label}</div>
+                          <div className="text-[10px] text-[#787878] truncate">{t(themeOpt.descKey)}</div>
                         </button>
                       );
                     })}
@@ -332,16 +371,18 @@ export function SettingsModal() {
                 <div className="pt-3 border-t border-[#EEEEEE] space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-[12px] text-[#1D1D1D]">
-                      IDE UI Font
+                      {t("settings.appearance.uiFontTitle")}
                     </span>
                     <span className="text-[11px] text-[#787878]">
-                      Scale: {previewUiPercent}% (Default 12px)
+                      {t("settings.appearance.uiFontScale", { percent: previewUiPercent })}
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                     <div className="flex items-center gap-2.5">
-                      <label className="w-[70px] text-[#333333] shrink-0">UI Font:</label>
+                      <label className="w-[70px] text-[#333333] shrink-0">
+                        {t("settings.appearance.uiFontLabel")}
+                      </label>
                       <select
                         value={draft.uiFontFamily}
                         onChange={(e) =>
@@ -358,7 +399,9 @@ export function SettingsModal() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <label className="text-[#333333] shrink-0">Size:</label>
+                      <label className="text-[#333333] shrink-0">
+                        {t("settings.appearance.sizeLabel")}
+                      </label>
                       <div className="inline-flex items-center border border-[#C4C4C4] rounded-[2px] overflow-hidden bg-white">
                         <button
                           type="button"
@@ -373,7 +416,7 @@ export function SettingsModal() {
                           }
                           disabled={draft.uiFontSize <= UI_FONT_SIZE_MIN}
                           className="px-1.5 py-1 hover:bg-[#EAEAEA] disabled:opacity-40 text-[#333333] border-r border-[#D9D9D9]"
-                          title="Decrease UI font size (-1px)"
+                          title={t("settings.appearance.decreaseUiFont")}
                         >
                           <Minus size={11} />
                         </button>
@@ -405,7 +448,7 @@ export function SettingsModal() {
                           }
                           disabled={draft.uiFontSize >= UI_FONT_SIZE_MAX}
                           className="px-1.5 py-1 hover:bg-[#EAEAEA] disabled:opacity-40 text-[#333333] border-l border-[#D9D9D9]"
-                          title="Increase UI font size (+1px)"
+                          title={t("settings.appearance.increaseUiFont")}
                         >
                           <Plus size={11} />
                         </button>
@@ -431,7 +474,9 @@ export function SettingsModal() {
                               : "bg-white border-[#C4C4C4] text-[#333333] hover:bg-[#EAEAEA]"
                           }`}
                         >
-                          {preset.label}
+                          {preset.size === UI_FONT_SIZE_DEFAULT
+                            ? t("settings.appearance.defaultSizeSuffix", { size: preset.size })
+                            : preset.label}
                         </button>
                       );
                     })}
@@ -454,16 +499,16 @@ export function SettingsModal() {
                       }}
                       className="px-2.5 py-1 border-b flex items-center gap-3 overflow-hidden whitespace-nowrap"
                     >
-                      <span>File</span>
-                      <span>Edit</span>
-                      <span>View</span>
-                      <span>Navigate</span>
-                      <span>Git</span>
+                      <span>{t("menu.file")}</span>
+                      <span>{t("menu.edit")}</span>
+                      <span>{t("menu.view")}</span>
+                      <span>{t("menu.navigate")}</span>
+                      <span>{t("menu.git")}</span>
                       <span
                         style={{ color: previewIsDark ? "#9A9A9A" : "#787878" }}
                         className="ml-auto"
                       >
-                        Houxue · 界面文字预览
+                        {t("settings.appearance.previewTag")}
                       </span>
                     </div>
                     <div
@@ -480,13 +525,13 @@ export function SettingsModal() {
                           color: previewIsDark ? "#9A9A9A" : "#595959",
                         }}
                       >
-                        Ready · UTF-8 · LF
+                        {t("common.ready")} · UTF-8 · LF
                       </span>
                     </div>
                   </div>
 
                   <p className="text-[11px] text-[#787878]">
-                    Adjusts text across menus, toolbars, Project tree, tabs, Git panel, and status bar. Editor code font is configured separately under Editor.
+                    {t("settings.appearance.uiFontHint")}
                   </p>
                 </div>
 
@@ -499,11 +544,13 @@ export function SettingsModal() {
                         setDraft((d) => ({ ...d, autoSaveOnBlur: e.target.checked }))
                       }
                     />
-                    <span>Save files automatically on window focus loss</span>
+                    <span>{t("settings.appearance.autoSaveOnBlur")}</span>
                   </label>
 
                   <div className="flex items-center gap-3">
-                    <label className="w-[175px] text-[#333333]">Auto-save delay (ms):</label>
+                    <label className="w-[175px] text-[#333333]">
+                      {t("settings.appearance.autoSaveDelay")}
+                    </label>
                     <input
                       type="number"
                       min={300}
@@ -524,13 +571,15 @@ export function SettingsModal() {
                   {/* Project Opening */}
                   <div className="pt-2.5 border-t border-[#EEEEEE] space-y-1.5">
                     <div className="flex items-center gap-3 flex-wrap">
-                      <label className="w-[175px] text-[#333333]">Open project in:</label>
+                      <label className="w-[175px] text-[#333333]">
+                        {t("settings.appearance.openProjectIn")}
+                      </label>
                       <div className="flex items-center gap-4">
                         {(
                           [
-                            { value: "ask", label: "Ask" },
-                            { value: "this-window", label: "This Window" },
-                            { value: "new-window", label: "New Window" },
+                            { value: "ask", labelKey: "settings.appearance.openAsk" },
+                            { value: "this-window", labelKey: "settings.appearance.openThisWindow" },
+                            { value: "new-window", labelKey: "settings.appearance.openNewWindow" },
                           ] as const
                         ).map((opt) => (
                           <label
@@ -546,13 +595,13 @@ export function SettingsModal() {
                               }
                               className="accent-[#3672B8]"
                             />
-                            <span>{opt.label}</span>
+                            <span>{t(opt.labelKey)}</span>
                           </label>
                         ))}
                       </div>
                     </div>
                     <p className="text-[11px] text-[#787878]">
-                      Controls whether opening another project while one is already open prompts you to choose This Window or New Window.
+                      {t("settings.appearance.openProjectHint")}
                     </p>
                   </div>
 
@@ -565,16 +614,16 @@ export function SettingsModal() {
                           setDraft((d) => ({ ...d, powerSaveMode: e.target.checked }))
                         }
                       />
-                      <span>Enable Power Save Mode</span>
+                      <span>{t("settings.appearance.powerSave")}</span>
                     </label>
                     <p className="text-[11px] text-[#787878] ml-5 mt-0.5">
-                      Pauses background file watcher refreshes, scheduled auto-save, and automatic startup update checks to conserve CPU and battery.
+                      {t("settings.appearance.powerSaveHint")}
                     </p>
                   </div>
 
                   <div className="pt-3 border-t border-[#EEEEEE] space-y-2.5">
                     <div className="text-[12px] font-semibold text-[#1D1D1D]">
-                      Software Updates (OTA)
+                      {t("settings.appearance.updatesTitle")}
                     </div>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
@@ -584,13 +633,13 @@ export function SettingsModal() {
                           setDraft((d) => ({ ...d, autoCheckUpdates: e.target.checked }))
                         }
                       />
-                      <span>Automatically check for updates on startup (Stable channel)</span>
+                      <span>{t("settings.appearance.autoCheckUpdates")}</span>
                     </label>
 
                     <div className="space-y-1">
                       <div className="flex items-center gap-3">
                         <label className="w-[175px] text-[#333333] shrink-0">
-                          Mirror / proxy prefix:
+                          {t("settings.appearance.mirrorPrefix")}
                         </label>
                         <input
                           type="text"
@@ -598,7 +647,7 @@ export function SettingsModal() {
                           onChange={(e) =>
                             setDraft((d) => ({ ...d, updateMirrorPrefix: e.target.value }))
                           }
-                          placeholder="Optional, e.g. https://ghfast.top/"
+                          placeholder={t("settings.appearance.mirrorPlaceholder")}
                           className="flex-1 min-w-0 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF] font-mono text-[11px]"
                         />
                         <button
@@ -614,11 +663,11 @@ export function SettingsModal() {
                           }}
                           className="px-2.5 py-1 bg-white border border-[#B5B5B5] text-[#1D1D1D] rounded-[3px] hover:bg-[#EAEAEA] shrink-0"
                         >
-                          Check Now
+                          {t("settings.appearance.checkNow")}
                         </button>
                       </div>
                       <p className="text-[11px] text-[#787878] ml-[187px]">
-                        Leave empty to use GitHub Releases directly. Minisign signature verification is always enforced even when a mirror prefix is set.
+                        {t("settings.appearance.mirrorHint")}
                       </p>
                     </div>
                   </div>
@@ -629,13 +678,15 @@ export function SettingsModal() {
             {activeTab === "editor" && (
               <div className="space-y-4">
                 <h3 className="text-[13px] font-semibold pb-1.5 border-b border-[#E5E5E5]">
-                  Editor · Font
+                  {t("settings.editor.heading")}
                 </h3>
 
                 {/* IntelliJ IDEA Classic Font / Size / Line height layout */}
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2.5">
-                    <label className="w-[52px] text-[#333333] shrink-0">Font:</label>
+                    <label className="w-[52px] text-[#333333] shrink-0">
+                      {t("settings.editor.font")}
+                    </label>
                     <select
                       value={draft.editorFontFamily}
                       onChange={(e) =>
@@ -653,7 +704,9 @@ export function SettingsModal() {
 
                   <div className="flex items-center gap-5">
                     <div className="flex items-center gap-2.5">
-                      <label className="w-[52px] text-[#333333] shrink-0">Size:</label>
+                      <label className="w-[52px] text-[#333333] shrink-0">
+                        {t("settings.editor.size")}
+                      </label>
                       <input
                         type="number"
                         min={9}
@@ -671,7 +724,9 @@ export function SettingsModal() {
                     </div>
 
                     <div className="flex items-center gap-2.5">
-                      <label className="text-[#333333] shrink-0">Line height:</label>
+                      <label className="text-[#333333] shrink-0">
+                        {t("settings.editor.lineHeight")}
+                      </label>
                       <input
                         type="number"
                         min={1.0}
@@ -725,7 +780,9 @@ export function SettingsModal() {
                 {/* General Editor Options */}
                 <div className="pt-2 border-t border-[#EEEEEE] space-y-2.5">
                   <div className="flex items-center gap-3">
-                    <label className="w-[155px] text-[#333333]">Indent / Tab Size:</label>
+                    <label className="w-[155px] text-[#333333]">
+                      {t("settings.editor.indentSize")}
+                    </label>
                     <select
                       value={draft.tabSize}
                       onChange={(e) =>
@@ -733,13 +790,15 @@ export function SettingsModal() {
                       }
                       className="w-32 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
                     >
-                      <option value={2}>2 spaces</option>
-                      <option value={4}>4 spaces</option>
+                      <option value={2}>{t("settings.editor.spaces2")}</option>
+                      <option value={4}>{t("settings.editor.spaces4")}</option>
                     </select>
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <label className="w-[155px] text-[#333333]">Default Line Separator:</label>
+                    <label className="w-[155px] text-[#333333]">
+                      {t("settings.editor.defaultEol")}
+                    </label>
                     <select
                       value={draft.defaultEol}
                       onChange={(e) =>
@@ -748,10 +807,10 @@ export function SettingsModal() {
                           defaultEol: e.target.value === "CRLF" ? "CRLF" : "LF",
                         }))
                       }
-                      className="w-48 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
+                      className="w-60 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
                     >
-                      <option value="LF">LF — Unix and macOS (\n)</option>
-                      <option value="CRLF">CRLF — Windows (\r\n)</option>
+                      <option value="LF">{t("menu.file.eolLf")}</option>
+                      <option value="CRLF">{t("menu.file.eolCrlf")}</option>
                     </select>
                   </div>
 
@@ -764,7 +823,7 @@ export function SettingsModal() {
                           setDraft((d) => ({ ...d, wordWrap: e.target.checked }))
                         }
                       />
-                      <span>Soft-wrap long lines</span>
+                      <span>{t("settings.editor.wordWrap")}</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
@@ -774,7 +833,7 @@ export function SettingsModal() {
                           setDraft((d) => ({ ...d, showLineNumbers: e.target.checked }))
                         }
                       />
-                      <span>Show line numbers</span>
+                      <span>{t("settings.editor.lineNumbers")}</span>
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
@@ -784,7 +843,7 @@ export function SettingsModal() {
                           setDraft((d) => ({ ...d, highlightActiveLine: e.target.checked }))
                         }
                       />
-                      <span>Highlight current active line</span>
+                      <span>{t("settings.editor.highlightActiveLine")}</span>
                     </label>
                   </div>
                 </div>
@@ -794,20 +853,22 @@ export function SettingsModal() {
             {activeTab === "markdown" && (
               <div className="space-y-4">
                 <h3 className="text-[13px] font-semibold pb-1.5 border-b border-[#E5E5E5]">
-                  Markdown
+                  {t("settings.markdown.heading")}
                 </h3>
 
                 <div className="space-y-3">
                   <div className="flex items-center gap-3">
-                    <label className="w-[170px] text-[#333333]">Default Layout:</label>
+                    <label className="w-[170px] text-[#333333]">
+                      {t("settings.markdown.defaultLayout")}
+                    </label>
                     <select
                       value={draftMdMode}
                       onChange={(e) => setDraftMdMode(e.target.value as MarkdownViewMode)}
                       className="w-48 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF]"
                     >
-                      <option value="edit">Editor Only</option>
-                      <option value="split">Editor and Preview</option>
-                      <option value="preview">Preview Only</option>
+                      <option value="edit">{t("settings.markdown.editOnly")}</option>
+                      <option value="split">{t("settings.markdown.split")}</option>
+                      <option value="preview">{t("settings.markdown.previewOnly")}</option>
                     </select>
                   </div>
 
@@ -817,7 +878,7 @@ export function SettingsModal() {
                       checked={draftPreviewCentered}
                       onChange={(e) => setDraftPreviewCentered(e.target.checked)}
                     />
-                    <span>Center Markdown preview column (780px max width)</span>
+                    <span>{t("settings.markdown.centerPreview")}</span>
                   </label>
                 </div>
               </div>
@@ -827,15 +888,17 @@ export function SettingsModal() {
               <div className="space-y-4">
                 <div className="space-y-2.5">
                   <h3 className="text-[13px] font-semibold pb-1.5 border-b border-[#E5E5E5]">
-                    Local Changes
+                    {t("settings.git.localChangesHeading")}
                   </h3>
                   <div className="flex items-center gap-3 flex-wrap">
-                    <label className="w-[140px] text-[#333333] shrink-0">Default view:</label>
+                    <label className="w-[140px] text-[#333333] shrink-0">
+                      {t("settings.git.defaultView")}
+                    </label>
                     <div className="flex items-center gap-4">
                       {(
                         [
-                          { value: "flat", label: "Flat" },
-                          { value: "tree", label: "Directory Tree" },
+                          { value: "flat", labelKey: "settings.git.viewFlat" },
+                          { value: "tree", labelKey: "settings.git.viewTree" },
                         ] as const
                       ).map((opt) => (
                         <label
@@ -851,13 +914,13 @@ export function SettingsModal() {
                             }
                             className="accent-[#3672B8]"
                           />
-                          <span>{opt.label}</span>
+                          <span>{t(opt.labelKey)}</span>
                         </label>
                       ))}
                     </div>
                   </div>
                   <p className="text-[11px] text-[#787878]">
-                    Sets the default file list layout in Git → Local Changes. You can also toggle it anytime from the Local Changes toolbar. Applied when you click OK or Apply.
+                    {t("settings.git.defaultViewHint")}
                   </p>
                 </div>
                 <GitCredentialsSection />
@@ -868,9 +931,9 @@ export function SettingsModal() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#E5E5E5]">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-[13px] font-semibold">Keymap</h3>
+                    <h3 className="text-[13px] font-semibold">{t("settings.keymap.heading")}</h3>
                     <span className="text-[11px] text-[#787878]">
-                      Click a shortcut to rebind
+                      {t("settings.keymap.subtitle")}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -883,7 +946,7 @@ export function SettingsModal() {
                         type="text"
                         value={keymapQuery}
                         onChange={(e) => setKeymapQuery(e.target.value)}
-                        placeholder="Filter actions..."
+                        placeholder={t("settings.keymap.filterPlaceholder")}
                         className="pl-6 pr-2 py-0.5 w-40 text-[11px] border border-[#C4C4C4] rounded-[2px] focus:outline-none focus:border-[#2675BF]"
                       />
                     </div>
@@ -895,9 +958,9 @@ export function SettingsModal() {
                           setRecordingId(null);
                         }}
                         className="px-2 py-0.5 text-[11px] border border-[#C4C4C4] rounded-[2px] hover:bg-[#EAEAEA]"
-                        title="Reset all custom shortcuts"
+                        title={t("settings.keymap.resetAllTitle")}
                       >
-                        Reset All
+                        {t("settings.keymap.resetAll")}
                       </button>
                     )}
                   </div>
@@ -907,9 +970,15 @@ export function SettingsModal() {
                   <table className="w-full text-[11px] border-collapse">
                     <thead>
                       <tr className="bg-[#F2F2F2] border-b border-[#D9D9D9] text-[#595959]">
-                        <th className="py-1.5 px-2.5 text-left font-medium w-24">Category</th>
-                        <th className="py-1.5 px-2.5 text-left font-medium">Action</th>
-                        <th className="py-1.5 px-2.5 text-right font-medium w-44">Shortcut</th>
+                        <th className="py-1.5 px-2.5 text-left font-medium w-24">
+                          {t("settings.keymap.colCategory")}
+                        </th>
+                        <th className="py-1.5 px-2.5 text-left font-medium">
+                          {t("settings.keymap.colAction")}
+                        </th>
+                        <th className="py-1.5 px-2.5 text-right font-medium w-44">
+                          {t("settings.keymap.colShortcut")}
+                        </th>
                         <th className="py-1.5 px-1.5 w-7" />
                       </tr>
                     </thead>
@@ -927,15 +996,17 @@ export function SettingsModal() {
                             key={row.id}
                             className="border-b border-[#F0F0F0] last:border-b-0 hover:bg-[#EDF5FC]"
                           >
-                            <td className="py-1.5 px-2.5 text-[#787878]">{row.category}</td>
+                            <td className="py-1.5 px-2.5 text-[#787878]">
+                              {t(row.categoryKey as MessageKey)}
+                            </td>
                             <td className="py-1.5 px-2.5 text-[#000000]">
-                              <span>{row.label}</span>
+                              <span>{t(row.labelKey as MessageKey)}</span>
                               {hasConflict && (
                                 <span
                                   className="ml-1.5 text-[10px] text-[#C93B3B] font-medium"
-                                  title="This shortcut is assigned to multiple actions"
+                                  title={t("settings.keymap.conflictTitle")}
                                 >
-                                  (Conflict)
+                                  {t("settings.keymap.conflict")}
                                 </span>
                               )}
                             </td>
@@ -954,17 +1025,17 @@ export function SettingsModal() {
                                 }`}
                                 title={
                                   isRecording
-                                    ? "Press key combination, Backspace to clear, Esc to cancel"
-                                    : "Click to change shortcut"
+                                    ? t("settings.keymap.recordingTitle")
+                                    : t("settings.keymap.changeTitle")
                                 }
                               >
                                 {isRecording ? (
                                   <>
                                     <Keyboard size={11} />
-                                    <span>Press keys...</span>
+                                    <span>{t("settings.keymap.pressKeys")}</span>
                                   </>
                                 ) : (
-                                  <span>{activeShortcut || "Unassigned"}</span>
+                                  <span>{activeShortcut || t("settings.keymap.unassigned")}</span>
                                 )}
                               </button>
                             </td>
@@ -980,7 +1051,9 @@ export function SettingsModal() {
                                     });
                                   }}
                                   className="p-0.5 text-[#787878] hover:text-[#000000] rounded-[2px] hover:bg-[#DFDFDF]"
-                                  title={`Reset to default (${row.defaultShortcut})`}
+                                  title={t("settings.keymap.resetOneTitle", {
+                                    shortcut: row.defaultShortcut,
+                                  })}
                                 >
                                   <RotateCcw size={11} />
                                 </button>
@@ -992,7 +1065,7 @@ export function SettingsModal() {
                       {filteredKeymap.length === 0 && (
                         <tr>
                           <td colSpan={4} className="py-4 text-center text-[#787878]">
-                            No matching shortcuts
+                            {t("settings.keymap.noMatches")}
                           </td>
                         </tr>
                       )}
@@ -1000,7 +1073,7 @@ export function SettingsModal() {
                   </table>
                 </div>
                 <p className="text-[11px] text-[#787878]">
-                  Tip: Click any shortcut badge and press a new key combination (e.g. Ctrl+Alt+K). Press Backspace to unbind or Esc to cancel.
+                  {t("settings.keymap.tip")}
                 </p>
               </div>
             )}
@@ -1013,10 +1086,10 @@ export function SettingsModal() {
             type="button"
             onClick={handleReset}
             className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#595959] hover:text-[#000000] hover:bg-[#E2E2E2] rounded-[2px]"
-            title="Restore all settings to defaults"
+            title={t("settings.resetDefaultsTitle")}
           >
             <RotateCcw size={12} />
-            <span>Reset Defaults</span>
+            <span>{t("settings.resetDefaults")}</span>
           </button>
 
           <div className="flex items-center gap-2">
@@ -1025,7 +1098,7 @@ export function SettingsModal() {
               onClick={handleOk}
               className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] font-medium"
             >
-              OK
+              {t("common.ok")}
             </button>
             <button
               type="button"
@@ -1035,14 +1108,14 @@ export function SettingsModal() {
               }}
               className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
             >
-              Cancel
+              {t("common.cancel")}
             </button>
             <button
               type="button"
               onClick={applyChanges}
               className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
             >
-              Apply
+              {t("common.apply")}
             </button>
           </div>
         </div>

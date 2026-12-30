@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { BranchInfo } from "../../types/models";
+import { useT } from "../../i18n";
 import { openContextMenu } from "../../stores/contextMenuStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -87,6 +88,7 @@ function buildBranchTree(list: BranchInfo[]): BranchTreeNode[] {
 
 export function LogBranchTree({ width }: { width: number }) {
   const rootPath = useWorkspaceStore((s) => s.rootPath);
+  const t = useT();
   const branches = useGitStore((s) => s.branches);
   const tags = useGitStore((s) => s.tags);
   const currentBranch = useGitStore((s) => s.branch);
@@ -248,7 +250,7 @@ export function LogBranchTree({ width }: { width: number }) {
                       },
                     },
                     {
-                      label: `Reset Current Branch to '${b.name}'...`,
+                      label: t("git.branches.resetToNamed", { name: b.name }),
                       icon: <RotateCcw size={13} strokeWidth={1.6} />,
                       disabled: !rootPath || operationState !== "none",
                       onClick: () => {
@@ -259,7 +261,7 @@ export function LogBranchTree({ width }: { width: number }) {
                       },
                     },
                     {
-                      label: `Delete '${b.name}'...`,
+                      label: t("git.branches.deleteNamed", { name: b.name }),
                       icon: <Trash2 size={13} strokeWidth={1.6} />,
                       disabled: !rootPath || operationState !== "none",
                       onClick: () => {
@@ -273,17 +275,17 @@ export function LogBranchTree({ width }: { width: number }) {
                 : []),
               { divider: true },
               {
-                label: isSelected ? "Clear Log Filter" : "Filter Log by Branch",
+                label: isSelected ? t("git.branches.clearLogFilter") : t("git.branches.filterByBranch"),
                 icon: <Filter size={13} strokeWidth={1.6} />,
                 onClick: () => handleSelectRef(b.name),
               },
               { divider: true },
               {
-                label: "Copy Branch Name",
+                label: t("git.branches.copyBranchName"),
                 icon: <Copy size={13} strokeWidth={1.6} />,
                 onClick: () => {
                   void navigator.clipboard?.writeText(b.name);
-                  useUiStore.getState().setStatusMessage(`Copied branch name: ${b.name}`);
+                  useUiStore.getState().setStatusMessage(t("git.branches.copiedBranchName", { name: b.name }));
                 },
               },
             ]);
@@ -291,8 +293,8 @@ export function LogBranchTree({ width }: { width: number }) {
           style={{ paddingLeft: `${indent + 14}px` }}
           title={
             b.current
-              ? `${b.name} (current branch) · Click to filter log`
-              : `${b.name} · Click to filter log, double-click to checkout`
+              ? t("git.branches.currentTitle", { name: b.name })
+              : t("git.branches.otherTitle", { name: b.name })
           }
           className={`idea-tree-row group h-[22px] pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
             isSelected ? "selected" : "hover:bg-[#EDF5FC] text-[#000000]"
@@ -332,9 +334,9 @@ export function LogBranchTree({ width }: { width: number }) {
                 if (rootPath) void checkoutBranch(rootPath, b.name);
               }}
               className="idea-row-action hidden group-hover:inline-flex ml-auto px-1 text-[10px] text-[#2675BF] hover:bg-[#DFDFDF] rounded-[2px] shrink-0"
-              title={`Checkout ${b.name}`}
+              title={t("git.branches.checkoutTitle", { name: b.name })}
             >
-              Checkout
+              {t("git.branches.checkout")}
             </button>
           )}
         </div>
@@ -356,7 +358,7 @@ export function LogBranchTree({ width }: { width: number }) {
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search branches..."
+          placeholder={t("git.branches.searchPlaceholder")}
           className="flex-1 min-w-0 bg-transparent text-[12px] text-[#000000] focus:outline-none"
         />
         {query && (
@@ -364,7 +366,7 @@ export function LogBranchTree({ width }: { width: number }) {
             type="button"
             onClick={() => setQuery("")}
             className="p-0.5 rounded-[2px] hover:bg-[#DFDFDF] text-[#6E6E6E]"
-            title="Clear filter"
+            title={t("git.branches.clearFilter")}
           >
             <X size={11} />
           </button>
@@ -377,12 +379,12 @@ export function LogBranchTree({ width }: { width: number }) {
         {(!normQuery || "head current branch".includes(normQuery) || currentBranch.toLowerCase().includes(normQuery)) && (
           <div
             onClick={() => handleSelectRef("HEAD")}
-            title={`Filter by HEAD (${currentBranch || "Current Branch"})`}
+            title={t("git.branches.headTitle", { branch: currentBranch || "HEAD" })}
             className={`idea-tree-row h-[22px] pl-4 pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
               headSelected ? "selected" : "hover:bg-[#EDF5FC] text-[#000000]"
             }`}
           >
-            <span className="truncate">HEAD (Current Branch)</span>
+            <span className="truncate">{t("git.branches.head")}</span>
           </div>
         )}
 
@@ -395,14 +397,14 @@ export function LogBranchTree({ width }: { width: number }) {
             <span className="text-[#6E6E6E] shrink-0">
               {localOpen || normQuery ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             </span>
-            <span className="truncate">Local</span>
+            <span className="truncate">{t("git.branches.local")}</span>
             {localCount > 0 && (
               <span className="text-[10.5px] text-[#787878] ml-auto">{localCount}</span>
             )}
           </div>
           {(localOpen || normQuery) &&
             (localTree.length === 0 ? (
-              <div className="pl-7 py-0.5 text-[11px] text-[#787878]">No local branches</div>
+              <div className="pl-7 py-0.5 text-[11px] text-[#787878]">{t("git.branches.noLocal")}</div>
             ) : (
               renderBranchNodes(localTree, "local", 1)
             ))}
@@ -417,14 +419,14 @@ export function LogBranchTree({ width }: { width: number }) {
             <span className="text-[#6E6E6E] shrink-0">
               {remoteOpen || normQuery ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             </span>
-            <span className="truncate">Remote</span>
+            <span className="truncate">{t("git.branches.remote")}</span>
             {remoteCount > 0 && (
               <span className="text-[10.5px] text-[#787878] ml-auto">{remoteCount}</span>
             )}
           </div>
           {(remoteOpen || normQuery) &&
             (remoteTree.length === 0 ? (
-              <div className="pl-7 py-0.5 text-[11px] text-[#787878]">No remote branches</div>
+              <div className="pl-7 py-0.5 text-[11px] text-[#787878]">{t("git.branches.noRemote")}</div>
             ) : (
               renderBranchNodes(remoteTree, "remote", 1)
             ))}
@@ -440,14 +442,14 @@ export function LogBranchTree({ width }: { width: number }) {
               <span className="text-[#6E6E6E] shrink-0">
                 {tagsOpen || normQuery ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               </span>
-              <span className="truncate">Tags</span>
+              <span className="truncate">{t("git.branches.tags")}</span>
               {filteredTags.length > 0 && (
                 <span className="text-[10.5px] text-[#787878] ml-auto">{filteredTags.length}</span>
               )}
             </div>
             {(tagsOpen || normQuery) &&
               (filteredTags.length === 0 ? (
-                <div className="pl-7 py-0.5 text-[11px] text-[#787878]">No tags</div>
+                <div className="pl-7 py-0.5 text-[11px] text-[#787878]">{t("git.branches.noTags")}</div>
               ) : (
                 filteredTags.map((tag) => {
                   const isSelected = logBranch === tag;
@@ -461,12 +463,12 @@ export function LogBranchTree({ width }: { width: number }) {
                         e.stopPropagation();
                         openContextMenu(e.clientX, e.clientY, [
                           {
-                            label: isSelected ? "Clear Log Filter" : "Filter Log by Tag",
+                            label: isSelected ? t("git.branches.clearLogFilter") : t("git.branches.filterByTag"),
                             icon: <Filter size={13} strokeWidth={1.6} />,
                             onClick: () => handleSelectRef(tag),
                           },
                           {
-                            label: `Push Tag '${tag}'`,
+                            label: t("git.log.pushTagNamed", { tag }),
                             icon: <Upload size={13} strokeWidth={1.6} />,
                             disabled: !rootPath,
                             onClick: () => {
@@ -475,16 +477,16 @@ export function LogBranchTree({ width }: { width: number }) {
                           },
                           { divider: true },
                           {
-                            label: "Copy Tag Name",
+                            label: t("git.branches.copyTagName"),
                             icon: <Copy size={13} strokeWidth={1.6} />,
                             onClick: () => {
                               void navigator.clipboard?.writeText(tag);
-                              useUiStore.getState().setStatusMessage(`Copied tag: ${tag}`);
+                              useUiStore.getState().setStatusMessage(t("git.branches.copiedTagName", { name: tag }));
                             },
                           },
                           { divider: true },
                           {
-                            label: "Delete Tag...",
+                            label: t("git.log.deleteTag") + "...",
                             icon: <Trash2 size={13} strokeWidth={1.6} />,
                             danger: true,
                             disabled: !rootPath,
@@ -494,7 +496,7 @@ export function LogBranchTree({ width }: { width: number }) {
                           },
                         ]);
                       }}
-                      title={`Tag: ${tag} · Click to filter log`}
+                      title={t("git.branches.tagTitle", { name: tag })}
                       className={`idea-tree-row h-[22px] pl-7 pr-2 flex items-center gap-1.5 cursor-pointer text-[12px] ${
                         isSelected ? "selected" : "hover:bg-[#EDF5FC] text-[#000000]"
                       }`}

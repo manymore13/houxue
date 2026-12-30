@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, RotateCcw, X } from "lucide-react";
+import { useT, type MessageKey } from "../../i18n";
 import type { GitResetMode } from "../../types/models";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -7,27 +8,28 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 const RESET_MODES: {
   id: GitResetMode;
-  title: string;
-  desc: string;
+  titleKey: MessageKey;
+  descKey: MessageKey;
 }[] = [
   {
     id: "soft",
-    title: "Soft",
-    desc: "Files won't change; all differences stay staged for commit.",
+    titleKey: "modal.gitReset.soft",
+    descKey: "modal.gitReset.softDesc",
   },
   {
     id: "mixed",
-    title: "Mixed",
-    desc: "Changes are kept in working tree, but reset from the staging index.",
+    titleKey: "modal.gitReset.mixed",
+    descKey: "modal.gitReset.mixedDesc",
   },
   {
     id: "hard",
-    title: "Hard",
-    desc: "All uncommitted changes (staged & working tree) will be discarded.",
+    titleKey: "modal.gitReset.hard",
+    descKey: "modal.gitReset.hardDesc",
   },
 ];
 
 export function GitResetModal() {
+  const t = useT();
   const resetTarget = useUiStore((s) => s.gitResetTarget);
   const setResetTarget = useUiStore((s) => s.setGitResetTarget);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -76,7 +78,7 @@ export function GitResetModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-semibold">
             <RotateCcw size={13} className="text-[#2675BF]" strokeWidth={1.8} />
-            <span>Reset Current Branch</span>
+            <span>{t("modal.gitReset.title")}</span>
           </div>
           <button
             type="button"
@@ -92,9 +94,9 @@ export function GitResetModal() {
           {/* Target summary */}
           <div className="px-2.5 py-2 bg-[#F2F7FC] border border-[#CFE0F0] rounded-[2px] space-y-1">
             <div className="flex items-center gap-1.5 text-[12px]">
-              <span className="text-[#595959]">Reset</span>
+              <span className="text-[#595959]">{t("modal.gitReset.reset")}</span>
               <span className="font-semibold font-mono text-[#000000]">{branchLabel}</span>
-              <span className="text-[#595959]">to</span>
+              <span className="text-[#595959]">{t("modal.gitReset.to")}</span>
               <span className="font-semibold font-mono text-[#0032A0] truncate">
                 {resetTarget.label}
               </span>
@@ -140,9 +142,9 @@ export function GitResetModal() {
                         opt.id === "hard" ? "text-[#B91C1C]" : "text-[#000000]"
                       }`}
                     >
-                      {opt.title}
+                      {t(opt.titleKey)}
                     </div>
-                    <div className="text-[11px] text-[#595959] leading-[1.4]">{opt.desc}</div>
+                    <div className="text-[11px] text-[#595959] leading-[1.4]">{t(opt.descKey)}</div>
                   </div>
                 </label>
               );
@@ -154,7 +156,7 @@ export function GitResetModal() {
             <div className="px-2.5 py-2 bg-[#FFF5F5] border border-[#E8C4C4] rounded-[2px] space-y-1.5 text-[11.5px] text-[#991B1B]">
               <div className="flex items-center gap-1.5 font-semibold">
                 <AlertTriangle size={13} className="shrink-0 text-[#C7222D]" strokeWidth={2} />
-                <span>Destructive operation: uncommitted edits cannot be recovered by Git.</span>
+                <span>{t("modal.gitReset.hardWarn")}</span>
               </div>
               <label className="inline-flex items-center gap-1.5 cursor-pointer text-[#7F1D1D]">
                 <input
@@ -164,14 +166,14 @@ export function GitResetModal() {
                   onChange={(e) => setConfirmHard(e.target.checked)}
                   className="accent-[#C7222D]"
                 />
-                <span>I understand Hard Reset will permanently discard uncommitted changes</span>
+                <span>{t("modal.gitReset.hardConfirm")}</span>
               </label>
             </div>
           )}
 
           {/* Command preview */}
           <div className="flex items-center gap-2 text-[11px]">
-            <span className="w-[62px] shrink-0 text-[#595959]">Command:</span>
+            <span className="w-[62px] shrink-0 text-[#595959]">{t("modal.git.command")}</span>
             <code className="flex-1 min-w-0 truncate px-2 py-1 bg-[#F7F7F7] border border-[#E0E0E0] rounded-[2px] text-[#333333]">
               {`git reset --${mode} ${resetTarget.target}`}
             </code>
@@ -185,7 +187,7 @@ export function GitResetModal() {
             onClick={() => setResetTarget(null)}
             className="px-3 py-1 idea-btn-default"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
@@ -196,7 +198,7 @@ export function GitResetModal() {
                 : "idea-btn-primary"
             }`}
           >
-            {busy ? "Resetting..." : "Reset"}
+            {busy ? t("modal.gitReset.resetting") : t("common.reset")}
           </button>
         </div>
       </form>

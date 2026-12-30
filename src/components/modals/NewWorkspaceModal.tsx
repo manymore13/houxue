@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderPlus, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { usePlatform } from "../../hooks/usePlatform";
 import { useUiStore } from "../../stores/uiStore";
@@ -16,6 +17,7 @@ const INPUT_CLASS =
  * is the only way to get a working tree on the device without cloning.
  */
 export function NewWorkspaceModal() {
+  const t = useT();
   const open = useUiStore((s) => s.newWorkspaceModalOpen);
   const setOpen = useUiStore((s) => s.setNewWorkspaceModalOpen);
   const pushToast = useUiStore((s) => s.pushToast);
@@ -44,15 +46,15 @@ export function NewWorkspaceModal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!clean) {
-      setError("Workspace name is required.");
+      setError(t("modal.newWs.required"));
       return;
     }
     if (/[\\/]/.test(clean)) {
-      setError("Name cannot contain path separators.");
+      setError(t("modal.newWs.noSeparators"));
       return;
     }
     if (!baseDir) {
-      setError("This platform does not expose a managed workspace directory.");
+      setError(t("modal.newWs.noDir"));
       return;
     }
 
@@ -62,7 +64,7 @@ export function NewWorkspaceModal() {
       // libgit2's Repository::init creates the directory (and parents) itself,
       // so no separate mkdir is needed here.
       await backend.gitInit(target);
-      pushToast("success", `Created workspace ${clean}`);
+      pushToast("success", t("modal.newWs.created", { name: clean }));
       setOpen(false);
       await requestOpenProject(target, { title: "New Project" });
     } catch (err) {
@@ -85,7 +87,7 @@ export function NewWorkspaceModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-semibold">
             <FolderPlus size={14} className="text-[#2675BF]" />
-            <span>New Workspace</span>
+            <span>{t("modal.newWs.title")}</span>
           </div>
           <button
             type="button"
@@ -100,7 +102,7 @@ export function NewWorkspaceModal() {
         <div className="p-3.5 bg-white space-y-3">
           <div className="space-y-1">
             <div className="text-[11px] font-medium text-[#333333]">
-              Workspace Name
+              {t("modal.newWs.nameLabel")}
             </div>
             <input
               ref={inputRef}
@@ -118,13 +120,12 @@ export function NewWorkspaceModal() {
 
           {target && (
             <div className="text-[11px] text-[#6E6E6E] break-all">
-              Location: <span className="font-mono text-[#333333]">{target}</span>
+              {t("modal.newWs.location")} <span className="font-mono text-[#333333]">{target}</span>
             </div>
           )}
 
           <p className="text-[11px] text-[#787878]">
-            An empty Git repository is initialised here. Use the editor to add
-            Markdown files, then commit from the Git tool window.
+            {t("modal.newWs.hint")}
           </p>
 
           {error && (
@@ -140,7 +141,7 @@ export function NewWorkspaceModal() {
             disabled={busy}
             className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium"
           >
-            {busy ? "Creating…" : "Create"}
+            {busy ? t("modal.newWs.creating") : t("modal.newWs.create")}
           </button>
           <button
             type="button"
@@ -148,7 +149,7 @@ export function NewWorkspaceModal() {
             onClick={() => setOpen(false)}
             className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA] disabled:opacity-50"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
         </div>
       </form>

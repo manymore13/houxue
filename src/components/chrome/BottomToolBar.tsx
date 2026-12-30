@@ -1,3 +1,4 @@
+import { useT } from "../../i18n";
 import { useUiStore } from "../../stores/uiStore";
 import { usePlatform } from "../../hooks/usePlatform";
 import {
@@ -6,6 +7,7 @@ import {
 } from "../icons/IdeaIcons";
 
 export function BottomToolBar() {
+  const t = useT();
   const bottomOpen = useUiStore((s) => s.bottomOpen);
   const bottomTab = useUiStore((s) => s.bottomTab);
   const toggleBottomTab = useUiStore((s) => s.toggleBottomTab);
@@ -21,10 +23,10 @@ export function BottomToolBar() {
             ? "bg-[#CFCFCF] text-[#000000]"
             : "text-[#1D1D1D] hover:bg-[#E2E2E2]"
         }`}
-        title="Git (Alt+9)"
+        title={t("rail.gitTitle")}
       >
         <IdeaToolGitIcon size={12} />
-        <span>Git</span>
+        <span>{t("rail.git")}</span>
       </button>
 
       {supportsTerminal && (
@@ -36,10 +38,10 @@ export function BottomToolBar() {
             ? "bg-[#CFCFCF] text-[#000000]"
             : "text-[#1D1D1D] hover:bg-[#E2E2E2]"
         }`}
-        title="Terminal (Alt+F12)"
+        title={t("rail.terminalTitle")}
       >
         <IdeaToolTerminalIcon size={12} />
-        <span>Terminal</span>
+        <span>{t("rail.terminal")}</span>
       </button>
       )}
     </div>

@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 export function GitDeleteTagModal() {
+  const t = useT();
   const tagName = useUiStore((s) => s.gitDeleteTagName);
   const setTagName = useUiStore((s) => s.setGitDeleteTagName);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -42,7 +44,7 @@ export function GitDeleteTagModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-semibold">
             <Trash2 size={13} className="text-[#C7222D]" strokeWidth={1.7} />
-            <span>Delete Tag</span>
+            <span>{t("modal.gitDeleteTag.title")}</span>
           </div>
           <button
             type="button"
@@ -56,11 +58,11 @@ export function GitDeleteTagModal() {
 
         <div className="p-4 bg-white space-y-3">
           <p className="leading-[1.45]">
-            Delete tag{" "}
+            {t("modal.gitDeleteTag.body")}{" "}
             <span className="px-1.5 py-0.5 rounded-[2px] bg-[#FEF3C7] text-[#92400E] border border-[#E7C675] font-mono text-[11px]">
               {tagName}
             </span>{" "}
-            from local repository?
+            {t("modal.gitDeleteTag.fromLocal")}
           </p>
 
           <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#000000] cursor-pointer">
@@ -70,7 +72,7 @@ export function GitDeleteTagModal() {
               onChange={(e) => setDeleteRemote(e.target.checked)}
               className="accent-[#3672B8]"
             />
-            <span>Also delete tag from remote (origin)</span>
+            <span>{t("modal.gitDeleteTag.alsoRemote")}</span>
           </label>
         </div>
 
@@ -81,7 +83,7 @@ export function GitDeleteTagModal() {
             onClick={() => setTagName(null)}
             className="px-3 py-1 idea-btn-default"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -89,7 +91,7 @@ export function GitDeleteTagModal() {
             onClick={() => void handleConfirm()}
             className="px-3 py-1 idea-btn-primary disabled:opacity-50"
           >
-            {busy ? "Deleting..." : "Delete"}
+            {busy ? t("modal.gitDeleteTag.deleting") : t("common.delete")}
           </button>
         </div>
       </div>

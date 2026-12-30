@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { GitCommitHorizontal, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 export function GitRebaseModal() {
+  const t = useT();
   const open = useUiStore((s) => s.gitRebaseModalOpen);
   const setOpen = useUiStore((s) => s.setGitRebaseModalOpen);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -79,7 +81,7 @@ export function GitRebaseModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-semibold">
             <GitCommitHorizontal size={14} className="text-[#2675BF]" strokeWidth={1.8} />
-            <span>Rebase {currentBranch || "Current Branch"}</span>
+            <span>{t("modal.gitRebase.title", { branch: currentBranch || "HEAD" })}</span>
           </div>
           <button
             type="button"
@@ -95,15 +97,15 @@ export function GitRebaseModal() {
           {blocked && (
             <div className="px-2.5 py-1.5 bg-[#FFF7E6] border border-[#F0C674] text-[#8A5300] text-[11.5px] rounded-[2px]">
               {operationState !== "none"
-                ? `A ${operationState} operation is already in progress. Finish or abort it first.`
-                : "HEAD is detached. Checkout a local branch before rebasing."}
+                ? t("modal.git.opInProgress", { op: operationState })
+                : t("modal.git.detachedRebase")}
             </div>
           )}
 
           {/* Onto branch */}
           <div className="flex items-center gap-2">
             <label htmlFor="git-rebase-onto" className="w-[96px] shrink-0 text-[#000000]">
-              Onto branch:
+              {t("modal.gitRebase.ontoLabel")}
             </label>
             <select
               id="git-rebase-onto"
@@ -113,11 +115,11 @@ export function GitRebaseModal() {
               className="flex-1 min-w-0 h-[24px] px-2 bg-white border border-[#C4C4C4] rounded-[2px] font-mono text-[12px] text-[#000000] focus:outline-none focus:border-[#4F9EE3]"
             >
               {localCandidates.length === 0 && remoteCandidates.length === 0 ? (
-                <option value="">No other branches available</option>
+                <option value="">{t("modal.git.noOtherBranches")}</option>
               ) : (
                 <>
                   {localCandidates.length > 0 && (
-                    <optgroup label="Local Branches">
+                    <optgroup label={t("modal.git.localBranches")}>
                       {localCandidates.map((b) => (
                         <option key={b.name} value={b.name}>
                           {b.name}
@@ -126,7 +128,7 @@ export function GitRebaseModal() {
                     </optgroup>
                   )}
                   {remoteCandidates.length > 0 && (
-                    <optgroup label="Remote Branches">
+                    <optgroup label={t("modal.git.remoteBranches")}>
                       {remoteCandidates.map((b) => (
                         <option key={b.name} value={b.name}>
                           {b.name}
@@ -150,14 +152,14 @@ export function GitRebaseModal() {
                 className="accent-[#3672B8]"
               />
               <span>
-                <span className="font-mono">--autostash</span> (stash &amp; reapply local modifications)
+                <span className="font-mono">--autostash</span> {t("modal.gitRebase.autostash")}
               </span>
             </label>
           </div>
 
           {/* Command preview */}
           <div className="flex items-center gap-2 text-[11px]">
-            <span className="w-[96px] shrink-0 text-[#595959]">Command:</span>
+            <span className="w-[96px] shrink-0 text-[#595959]">{t("modal.git.command")}</span>
             <code className="flex-1 min-w-0 truncate px-2 py-1 bg-[#F7F7F7] border border-[#E0E0E0] rounded-[2px] text-[#333333]">
               {cmdPreview}
             </code>
@@ -171,14 +173,14 @@ export function GitRebaseModal() {
             onClick={() => setOpen(false)}
             className="px-3 py-1 idea-btn-default"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
             disabled={busy || blocked || !onto}
             className="px-3 py-1 idea-btn-primary disabled:opacity-50"
           >
-            {busy ? "Rebasing..." : "Rebase"}
+            {busy ? t("modal.gitRebase.rebasing") : t("modal.gitRebase.rebase")}
           </button>
         </div>
       </form>

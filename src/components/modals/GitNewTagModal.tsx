@@ -1,22 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { Tag, X } from "lucide-react";
+import { useT, type MessageKey } from "../../i18n";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 
-function validateTagName(raw: string): string | null {
+function validateTagName(raw: string): MessageKey | null {
   const name = raw.trim();
-  if (!name) return "Tag name cannot be empty";
+  if (!name) return "modal.gitNewTag.emptyErr";
   if (name.startsWith("-") || name.startsWith("/") || name.endsWith("/") || name.endsWith(".")) {
-    return "Invalid tag name format";
+    return "modal.gitNewTag.invalidFormatErr";
   }
   if (/[\s~^:?*[\]\\]/.test(name) || name.includes("..") || name.includes("@{") || name.endsWith(".lock")) {
-    return "Tag name contains invalid Git ref characters";
+    return "modal.gitNewTag.invalidCharsErr";
   }
   return null;
 }
 
 export function GitNewTagModal() {
+  const t = useT();
   const target = useUiStore((s) => s.gitNewTagTarget);
   const setTarget = useUiStore((s) => s.setGitNewTagTarget);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -50,11 +52,11 @@ export function GitNewTagModal() {
     e?.preventDefault();
     const validationErr = validateTagName(name);
     if (validationErr) {
-      setError(validationErr);
+      setError(t(validationErr));
       return;
     }
     if (alreadyExists && !force) {
-      setError(`Tag '${trimmedName}' already exists. Check "Force" to overwrite it.`);
+      setError(t("modal.gitNewTag.existsErr", { name: trimmedName }));
       return;
     }
 
@@ -87,7 +89,7 @@ export function GitNewTagModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-semibold">
             <Tag size={14} className="text-[#92400E]" strokeWidth={1.7} />
-            <span>Create New Tag</span>
+            <span>{t("modal.gitNewTag.title")}</span>
           </div>
           <button
             type="button"
@@ -102,7 +104,7 @@ export function GitNewTagModal() {
         <div className="p-3.5 bg-white space-y-3">
           {/* Target Commit */}
           <div className="flex items-center gap-2 text-[11.5px]">
-            <span className="w-[68px] shrink-0 text-[#595959]">Commit:</span>
+            <span className="w-[68px] shrink-0 text-[#595959]">{t("modal.gitNewTag.commit")}</span>
             <div className="flex-1 min-w-0 flex items-center gap-1.5 px-2 py-1 bg-[#F7F7F7] border border-[#E0E0E0] rounded-[2px]">
               <span className="font-mono text-[#0032A0] shrink-0">
                 {target.shortHash || target.hash?.slice(0, 7) || "HEAD"}
@@ -118,7 +120,7 @@ export function GitNewTagModal() {
           {/* Tag Name */}
           <div className="flex items-center gap-2">
             <label htmlFor="git-tag-name" className="w-[68px] shrink-0 text-[#000000]">
-              Tag name:
+              {t("modal.gitNewTag.tagName")}
             </label>
             <input
               id="git-tag-name"
@@ -137,7 +139,7 @@ export function GitNewTagModal() {
           {/* Optional Message (Annotated Tag) */}
           <div className="flex items-start gap-2">
             <label htmlFor="git-tag-message" className="w-[68px] shrink-0 pt-1 text-[#000000]">
-              Message:
+              {t("modal.gitNewTag.message")}
             </label>
             <div className="flex-1 min-w-0">
               <textarea
@@ -151,7 +153,7 @@ export function GitNewTagModal() {
                     void handleSubmit();
                   }
                 }}
-                placeholder="Optional (leave empty for lightweight tag, fill for annotated tag)"
+                placeholder={t("modal.gitNewTag.messagePlaceholder")}
                 className="w-full px-2 py-1.5 bg-white border border-[#C4C4C4] rounded-[2px] text-[12px] leading-[1.35] text-[#000000] resize-none focus:outline-none focus:border-[#4F9EE3]"
               />
             </div>
@@ -169,13 +171,13 @@ export function GitNewTagModal() {
                 }}
                 className="accent-[#3672B8]"
               />
-              <span>Force (overwrite existing tag if it already exists)</span>
+              <span>{t("modal.gitNewTag.force")}</span>
             </label>
           </div>
 
           {alreadyExists && !force && !error && (
             <div className="pl-[76px] text-[11px] text-[#B45309]">
-              Tag &apos;{trimmedName}&apos; already exists locally.
+              {t("modal.gitNewTag.exists", { name: trimmedName })}
             </div>
           )}
 
@@ -191,14 +193,14 @@ export function GitNewTagModal() {
             onClick={() => setTarget(null)}
             className="px-3 py-1 idea-btn-default"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
             disabled={busy || !trimmedName}
             className="px-3 py-1 idea-btn-primary disabled:opacity-50"
           >
-            {busy ? "Creating..." : "Create Tag"}
+            {busy ? t("modal.gitNewTag.creating") : t("modal.gitNewTag.create")}
           </button>
         </div>
       </form>

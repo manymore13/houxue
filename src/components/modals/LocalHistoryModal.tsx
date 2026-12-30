@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Clock, RotateCcw, Tag, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { useEditorStore } from "../../stores/editorStore";
 import { useLocalHistoryStore } from "../../stores/localHistoryStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -88,6 +89,7 @@ export function LocalHistoryModal() {
   const [viewMode, setViewMode] = useState<"diff" | "snapshot">("diff");
   const [labelText, setLabelText] = useState("");
   const labelInputRef = useRef<HTMLInputElement>(null);
+  const t = useT();
 
   useEffect(() => {
     if (visible) {
@@ -116,7 +118,7 @@ export function LocalHistoryModal() {
     if (!trimmed) return;
     putLabel(activeTab.path, activeTab.content, trimmed);
     setPutLabelVisible(false);
-    pushToast("success", `Local History label added: "${trimmed}"`);
+    pushToast("success", t("modal.history.labelAdded", { label: trimmed }));
   };
 
   return (
@@ -133,7 +135,7 @@ export function LocalHistoryModal() {
             <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-1.5 font-semibold truncate">
                 <Clock size={13} className="text-[#2675BF] shrink-0" />
-                <span className="truncate">Local History — {activeTab.name}</span>
+                <span className="truncate">{t("modal.history.title", { name: activeTab.name })}</span>
               </div>
               <button
                 type="button"
@@ -149,33 +151,33 @@ export function LocalHistoryModal() {
               {/* Left Revisions List */}
               <aside className="w-[240px] bg-[#FFFFFF] border-r border-[#D1D1D1] flex flex-col shrink-0">
                 <div className="px-2.5 py-1.5 bg-[#F7F7F7] border-b border-[#E5E5E5] text-[11px] font-medium text-[#595959] flex items-center justify-between">
-                  <span>Revisions ({entries.length})</span>
+                  <span>{t("modal.history.revisions", { count: entries.length })}</span>
                   <button
                     type="button"
                     onClick={() => setPutLabelVisible(true)}
                     className="inline-flex items-center gap-1 text-[#2675BF] hover:underline"
-                    title="Put Label on current version"
+                    title={t("modal.history.putLabelTitle")}
                   >
                     <Tag size={11} />
-                    <span>Put Label</span>
+                    <span>{t("modal.history.putLabel")}</span>
                   </button>
                 </div>
                 <div className="flex-1 overflow-y-auto divide-y divide-[#F0F0F0]">
                   {entries.length === 0 ? (
                     <div className="p-4 text-[11px] text-[#787878] text-center">
-                      No snapshots recorded yet. Edit and save the file to create history entries.
+                      {t("modal.history.empty")}
                     </div>
                   ) : (
                     entries.map((entry) => {
                       const isSel = selectedEntry?.id === entry.id;
                       const reasonLabel =
                         entry.reason === "open"
-                          ? "Opened"
+                          ? t("modal.history.reasonOpen")
                           : entry.reason === "save"
-                            ? "Saved"
+                            ? t("modal.history.reasonSave")
                             : entry.reason === "revert"
-                              ? "Reverted"
-                              : "Label";
+                              ? t("modal.history.reasonRevert")
+                              : t("modal.history.reasonLabel");
                       return (
                         <button
                           key={entry.id}
@@ -231,7 +233,7 @@ export function LocalHistoryModal() {
                           : "text-[#595959] hover:bg-[#E5E5E5]"
                       }`}
                     >
-                      Diff vs Current
+                      {t("modal.history.diffVsCurrent")}
                     </button>
                     <button
                       type="button"
@@ -242,12 +244,12 @@ export function LocalHistoryModal() {
                           : "text-[#595959] hover:bg-[#E5E5E5]"
                       }`}
                     >
-                      Snapshot Content
+                      {t("modal.history.snapshotContent")}
                     </button>
                   </div>
                   {selectedEntry && (
                     <span className="text-[#787878]">
-                      {selectedEntry.content.length} chars
+                      {t("modal.history.chars", { count: selectedEntry.content.length })}
                     </span>
                   )}
                 </div>
@@ -255,7 +257,7 @@ export function LocalHistoryModal() {
                 <div className="flex-1 overflow-auto font-mono text-[12px] leading-[1.5] p-2 select-text">
                   {!selectedEntry ? (
                     <div className="h-full flex items-center justify-center text-[#787878] font-sans">
-                      Select a revision on the left to inspect changes.
+                      {t("modal.history.selectRevision")}
                     </div>
                   ) : viewMode === "snapshot" ? (
                     <pre className="whitespace-pre-wrap break-words text-[#1D1D1D] m-0">
@@ -263,7 +265,7 @@ export function LocalHistoryModal() {
                     </pre>
                   ) : selectedEntry.content === activeTab.content ? (
                     <div className="h-full flex items-center justify-center text-[#787878] font-sans">
-                      Snapshot is identical to current content.
+                      {t("modal.history.identical")}
                     </div>
                   ) : (
                     <div className="space-y-0">
@@ -293,7 +295,7 @@ export function LocalHistoryModal() {
             {/* Footer */}
             <div className="h-[38px] px-3 bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between shrink-0">
               <span className="text-[11px] text-[#787878]">
-                Snapshots are captured automatically when files are opened or saved.
+                {t("modal.history.footerHint")}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -311,14 +313,14 @@ export function LocalHistoryModal() {
                   className="inline-flex items-center gap-1 px-3 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-45 font-medium"
                 >
                   <RotateCcw size={12} />
-                  <span>Revert</span>
+                  <span>{t("modal.history.revert")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setVisible(false)}
                   className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
                 >
-                  Close
+                  {t("common.close")}
                 </button>
               </div>
             </div>
@@ -341,7 +343,7 @@ export function LocalHistoryModal() {
             <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
               <div className="flex items-center gap-1.5 font-semibold">
                 <Tag size={13} className="text-[#2675BF]" />
-                <span>Put Local History Label</span>
+                <span>{t("modal.history.putLabelDialogTitle")}</span>
               </div>
               <button
                 type="button"
@@ -353,14 +355,14 @@ export function LocalHistoryModal() {
             </div>
             <div className="p-3.5 bg-white space-y-2">
               <div className="text-[11px] text-[#595959]">
-                Label current state of <span className="font-semibold text-[#000000]">{activeTab.name}</span>:
+                {t("modal.history.labelPrompt")} <span className="font-semibold text-[#000000]">{activeTab.name}</span>:
               </div>
               <input
                 ref={labelInputRef}
                 type="text"
                 value={labelText}
                 onChange={(e) => setLabelText(e.target.value)}
-                placeholder="e.g. Before refactor"
+                placeholder={t("modal.history.labelPlaceholder")}
                 className="w-full px-2.5 py-1.5 border border-[#C4C4C4] rounded-[2px] text-[12px] focus:outline-none focus:border-[#2675BF]"
               />
             </div>
@@ -370,14 +372,14 @@ export function LocalHistoryModal() {
                 disabled={!labelText.trim()}
                 className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-45 font-medium"
               >
-                OK
+                {t("common.ok")}
               </button>
               <button
                 type="button"
                 onClick={() => setPutLabelVisible(false)}
                 className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
               >
-                Cancel
+                {t("common.cancel")}
               </button>
             </div>
           </form>

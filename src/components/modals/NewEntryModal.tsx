@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FilePlus, FileText, FolderPlus, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -27,6 +28,7 @@ function resolveTargetParent(
 }
 
 export function NewEntryModal() {
+  const t = useT();
   const mode = useUiStore((s) => s.newEntryModalMode);
   const setMode = useUiStore((s) => s.setNewEntryModalMode);
   const pushToast = useUiStore((s) => s.pushToast);
@@ -63,10 +65,10 @@ export function NewEntryModal() {
 
   const title =
     mode === "directory"
-      ? "New Directory"
+      ? t("modal.newEntry.dirTitle")
       : mode === "markdown"
-        ? "New Markdown File"
-        : "New File";
+        ? t("modal.newEntry.mdTitle")
+        : t("modal.newEntry.fileTitle");
 
   const placeholder =
     mode === "directory"
@@ -79,7 +81,7 @@ export function NewEntryModal() {
     e.preventDefault();
     let finalName = name.trim();
     if (!finalName) {
-      setError("Name cannot be empty");
+      setError(t("modal.newEntry.emptyError"));
       return;
     }
     if (mode === "markdown" && !/\.(md|markdown)$/i.test(finalName)) {
@@ -98,7 +100,10 @@ export function NewEntryModal() {
       if (!isDir) {
         await openFile(createdPath, rootPath);
       }
-      pushToast("success", `Created ${isDir ? "directory" : "file"}: ${finalName}`);
+      pushToast(
+        "success",
+        t(isDir ? "modal.newEntry.createdDir" : "modal.newEntry.createdFile", { name: finalName }),
+      );
     } catch (err) {
       setError(String(err));
       setBusy(false);
@@ -138,7 +143,7 @@ export function NewEntryModal() {
 
         <div className="p-3.5 bg-white space-y-2.5">
           <div className="text-[11px] text-[#6E6E6E] truncate" title={targetDir}>
-            Location: <span className="font-mono text-[#333333]">{targetDir}</span>
+            {t("modal.newEntry.location")} <span className="font-mono text-[#333333]">{targetDir}</span>
           </div>
           <input
             ref={inputRef}
@@ -160,14 +165,14 @@ export function NewEntryModal() {
             disabled={busy}
             className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium"
           >
-            Create
+            {t("modal.newEntry.create")}
           </button>
           <button
             type="button"
             onClick={() => setMode(null)}
             className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
         </div>
       </form>

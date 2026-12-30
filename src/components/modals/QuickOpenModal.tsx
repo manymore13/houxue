@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import type { QuickOpenItem } from "../../types/models";
 import { useEditorStore } from "../../stores/editorStore";
@@ -9,6 +10,7 @@ import { FileTypeIcon } from "../../utils/fileIcons";
 import { joinPath } from "../../utils/pathUtils";
 
 export function QuickOpenModal() {
+  const t = useT();
   const visible = useUiStore((s) => s.quickOpenVisible);
   const setVisible = useUiStore((s) => s.setQuickOpenVisible);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -92,7 +94,7 @@ export function QuickOpenModal() {
                 void openTarget(items[selectedIdx].relativePath);
               }
             }}
-            placeholder="Search files (supports CamelCase, multi-word, file:line)..."
+            placeholder={t("modal.quickOpen.placeholder")}
             className="flex-1 bg-transparent text-[13px] text-ink focus:outline-none"
           />
           {jumpLine && (
@@ -105,10 +107,10 @@ export function QuickOpenModal() {
 
         <div className="max-h-[340px] overflow-y-auto py-1">
           {!rootPath ? (
-            <div className="px-4 py-6 text-center text-inkMuted">Open a workspace folder first (Ctrl+O)</div>
+            <div className="px-4 py-6 text-center text-inkMuted">{t("modal.quickOpen.openFirst")}</div>
           ) : items.length === 0 ? (
             <div className="px-4 py-6 text-center text-inkMuted">
-              {loading ? "Indexing workspace..." : "No matching workspace files"}
+              {loading ? t("modal.quickOpen.indexing") : t("modal.quickOpen.noMatches")}
             </div>
           ) : (
             items.map((item, idx) => {
@@ -161,10 +163,11 @@ export function QuickOpenModal() {
         {rootPath && (
           <div className="px-3 py-1 bg-[#F2F2F2] border-t border-[#D1D1D1] text-[10px] text-[#6E6E6E] flex items-center justify-between">
             <span>
-              {totalIndexed.toLocaleString()}
-              {truncated ? "+ (capped at 100k)" : ""} files indexed
+              {truncated
+                ? t("modal.quickOpen.indexedCapped", { count: totalIndexed.toLocaleString() })
+                : t("modal.quickOpen.indexed", { count: totalIndexed.toLocaleString() })}
             </span>
-            <span>Tip: type &ldquo;CME&rdquo; or &ldquo;file.ts:120&rdquo;</span>
+            <span>{t("modal.quickOpen.tip")}</span>
           </div>
         )}
       </div>

@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { FileNode, GitFileStatusKind } from "../../types/models";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
 import { useEditorStore } from "../../stores/editorStore";
@@ -112,6 +113,7 @@ function renderHighlightedName(name: string, query: string): React.ReactNode {
 
 export function ProjectTree() {
   const rootPath = useWorkspaceStore((s) => s.rootPath);
+  const t = useT();
   const projectName = useWorkspaceStore((s) => s.projectName);
   const expandedDirs = useWorkspaceStore((s) => s.expandedDirs);
   const dirChildren = useWorkspaceStore((s) => s.dirChildren);
@@ -290,7 +292,7 @@ export function ProjectTree() {
     const srcParent = dirname(srcPath);
     if (isSamePath(srcParent, destDir)) return false;
     if (isSamePath(srcPath, destDir) || isPathInside(srcPath, destDir)) {
-      pushToast("warning", "Cannot move a folder into itself or a subfolder");
+      pushToast("warning", t("tree.status.cannotMoveIntoSelf"));
       return false;
     }
     try {
@@ -303,12 +305,12 @@ export function ProjectTree() {
       }
       setSelectedPath(nextPath);
       await useGitStore.getState().refreshStatus(rootPath);
-      setStatusMessage(`Moved: ${srcName}`);
+      setStatusMessage(t("tree.status.moved", { name: srcName }));
       return true;
     } catch (err) {
       const msg = String(err);
-      pushToast("error", `Move failed: ${msg}`);
-      setStatusMessage(`Move failed: ${msg}`);
+      pushToast("error", t("tree.status.moveFailed", { error: msg }));
+      setStatusMessage(t("tree.status.moveFailed", { error: msg }));
       return false;
     }
   };
@@ -319,7 +321,9 @@ export function ProjectTree() {
     if (item.isDir && (isSamePath(item.path, destDir) || isPathInside(item.path, destDir))) {
       pushToast(
         "warning",
-        `Cannot ${item.mode === "cut" ? "move" : "copy"} a folder into itself or a subfolder`,
+        t("tree.status.cannotPasteIntoSelf", {
+          action: item.mode === "cut" ? t("tree.status.moveVerb") : t("tree.status.copyVerb"),
+        }),
       );
       return;
     }
@@ -345,11 +349,11 @@ export function ProjectTree() {
       await refreshDir(destDir);
       setSelectedPath(nextPath);
       await useGitStore.getState().refreshStatus(rootPath);
-      setStatusMessage(`Copied: ${item.name}`);
+      setStatusMessage(t("tree.status.copied", { name: item.name }));
     } catch (err) {
       const msg = String(err);
-      pushToast("error", `Copy failed: ${msg}`);
-      setStatusMessage(`Copy failed: ${msg}`);
+      pushToast("error", t("tree.status.copyFailed", { error: msg }));
+      setStatusMessage(t("tree.status.copyFailed", { error: msg }));
       const kind = await backend.pathKind(item.path).catch(() => "missing" as const);
       if (kind === "missing") setClipboard(null);
     }
@@ -499,7 +503,7 @@ export function ProjectTree() {
 
     if (node && !node.isDir) {
       items.push({
-        label: "Open",
+        label: t("tree.ctx.open"),
         icon: <FolderOpen size={13} strokeWidth={1.6} />,
         onClick: () => void openFile(node.path, rootPath),
       });
@@ -507,11 +511,11 @@ export function ProjectTree() {
     }
 
     items.push({
-      label: "New",
+      label: t("tree.ctx.new"),
       icon: <FilePlus size={13} strokeWidth={1.6} />,
       children: [
         {
-          label: "File",
+          label: t("tree.ctx.file"),
           icon: <FilePlus size={13} strokeWidth={1.6} />,
           onClick: async () => {
             await expandDir(targetDir);
@@ -519,7 +523,7 @@ export function ProjectTree() {
           },
         },
         {
-          label: "Directory",
+          label: t("tree.ctx.directory"),
           icon: <FolderPlus size={13} strokeWidth={1.6} />,
           onClick: async () => {
             await expandDir(targetDir);
@@ -533,25 +537,25 @@ export function ProjectTree() {
       items.push(
         { divider: true },
         {
-          label: "Cut",
+          label: t("tree.ctx.cut"),
           shortcut: "Ctrl+X",
           icon: <Scissors size={13} strokeWidth={1.6} />,
           onClick: () => {
             setClipboard({ mode: "cut", path: node.path, name: node.name, isDir: node.isDir });
-            setStatusMessage(`Cut: ${node.name}`);
+            setStatusMessage(t("tree.status.cut", { name: node.name }));
           },
         },
         {
-          label: "Copy",
+          label: t("tree.ctx.copy"),
           shortcut: "Ctrl+C",
           icon: <Copy size={13} strokeWidth={1.6} />,
           onClick: () => {
             setClipboard({ mode: "copy", path: node.path, name: node.name, isDir: node.isDir });
-            setStatusMessage(`Copied: ${node.name}`);
+            setStatusMessage(t("tree.status.copied", { name: node.name }));
           },
         },
         {
-          label: "Paste",
+          label: t("tree.ctx.paste"),
           shortcut: "Ctrl+V",
           disabled: !clipboard,
           icon: <ClipboardPaste size={13} strokeWidth={1.6} />,
@@ -559,7 +563,7 @@ export function ProjectTree() {
         },
         { divider: true },
         {
-          label: "Rename...",
+          label: t("tree.ctx.rename"),
           shortcut: "F2",
           icon: <Pencil size={13} strokeWidth={1.6} />,
           onClick: () => {
@@ -572,7 +576,7 @@ export function ProjectTree() {
           },
         },
         {
-          label: "Delete...",
+          label: t("tree.ctx.delete"),
           shortcut: "Del",
           danger: true,
           icon: <Trash2 size={13} strokeWidth={1.6} />,
@@ -583,7 +587,7 @@ export function ProjectTree() {
       items.push(
         { divider: true },
         {
-          label: "Paste",
+          label: t("tree.ctx.paste"),
           shortcut: "Ctrl+V",
           disabled: !clipboard,
           icon: <ClipboardPaste size={13} strokeWidth={1.6} />,
@@ -595,45 +599,43 @@ export function ProjectTree() {
     items.push(
       { divider: true },
       {
-        label: "Copy Path/Reference",
+        label: t("tree.ctx.copyPathRef"),
         icon: <Copy size={13} strokeWidth={1.6} />,
         children: [
           {
-            label: "Absolute Path",
+            label: t("tree.ctx.absolutePath"),
             onClick: () => {
               void navigator.clipboard?.writeText(fullPath);
-              setStatusMessage(`Copied path: ${fullPath}`);
+              setStatusMessage(t("status.copiedPath", { path: fullPath }));
             },
           },
           {
-            label: "Path From Content Root",
+            label: t("tree.ctx.relativePath"),
             onClick: () => {
               void navigator.clipboard?.writeText(relPath);
-              setStatusMessage(`Copied relative path: ${relPath}`);
+              setStatusMessage(t("status.copiedRelativePath", { path: relPath }));
             },
           },
           {
-            label: "File Name",
+            label: t("tree.ctx.fileName"),
             onClick: () => {
               void navigator.clipboard?.writeText(fileName);
-              setStatusMessage(`Copied name: ${fileName}`);
+              setStatusMessage(t("tree.status.copiedName", { name: fileName }));
             },
           },
         ],
       },
-      // `reveal_in_explorer` is a silent no-op outside Windows, so the item
-      // would look enabled on a tablet and do nothing when tapped.
       ...(isMobile
         ? []
         : [
             {
-              label: "Open In Explorer",
+              label: t("tree.ctx.openInExplorer"),
               icon: <FolderOpen size={13} strokeWidth={1.6} />,
               onClick: () => void backend.revealInExplorer(fullPath),
             },
           ]),
       {
-        label: "Reload from Disk",
+        label: t("tree.reload"),
         icon: <RefreshCw size={13} strokeWidth={1.6} />,
         onClick: () => void refreshExpandedDirs(),
       },
@@ -666,7 +668,7 @@ export function ProjectTree() {
       }
       await useGitStore.getState().refreshStatus(rootPath);
     } catch (err) {
-      setStatusMessage(`File operation failed: ${String(err)}`);
+      setStatusMessage(t("tree.status.opFailed", { error: String(err) }));
     } finally {
       setInlineEdit(null);
     }
@@ -683,10 +685,12 @@ export function ProjectTree() {
       await refreshDir(parent);
       await useGitStore.getState().refreshStatus(rootPath);
       setStatusMessage(
-        isMobile ? `Deleted: ${target.name}` : `Moved to Recycle Bin: ${target.name}`,
+        isMobile
+          ? t("tree.status.deleted", { name: target.name })
+          : t("tree.status.trashed", { name: target.name }),
       );
     } catch (err) {
-      setStatusMessage(`Delete failed: ${String(err)}`);
+      setStatusMessage(t("tree.status.deleteFailed", { error: String(err) }));
     }
   };
 
@@ -733,7 +737,7 @@ export function ProjectTree() {
     if (!speedSearch && clipboard?.mode === "cut" && e.key === "Escape") {
       e.preventDefault();
       setClipboard(null);
-      setStatusMessage("Cut cancelled");
+      setStatusMessage(t("tree.status.cutCancelled"));
       return;
     }
 
@@ -761,7 +765,11 @@ export function ProjectTree() {
               name: curRow.node.name,
               isDir: curRow.node.isDir,
             });
-            setStatusMessage(`${mode === "cut" ? "Cut" : "Copied"}: ${curRow.node.name}`);
+            setStatusMessage(
+              t(mode === "cut" ? "tree.status.cut" : "tree.status.copied", {
+                name: curRow.node.name,
+              }),
+            );
           }
           return;
         }
@@ -916,7 +924,7 @@ export function ProjectTree() {
       <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#000000]">
           <IdeaFolderIcon size={14} />
-          <span>Project</span>
+          <span>{t("tree.title")}</span>
           <ChevronDown size={11} className="text-[#6E6E6E]" />
         </div>
         <div className="flex items-center gap-0.5 text-[#6E6E6E]">
@@ -926,7 +934,7 @@ export function ProjectTree() {
               if (activeTabPath) void revealPathInTree(activeTabPath);
             }}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-            title="Select Opened File"
+            title={t("tree.selectOpened")}
           >
             <IdeaLocateIcon size={14} />
           </button>
@@ -934,7 +942,7 @@ export function ProjectTree() {
             type="button"
             onClick={() => void expandLoadedDirs()}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-            title="Expand All"
+            title={t("tree.expandAll")}
           >
             <ChevronsUpDown size={13} strokeWidth={1.6} />
           </button>
@@ -942,7 +950,7 @@ export function ProjectTree() {
             type="button"
             onClick={collapseAllDirs}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-            title="Collapse All"
+            title={t("tree.collapseAll")}
           >
             <ChevronsDownUp size={13} strokeWidth={1.6} />
           </button>
@@ -950,7 +958,7 @@ export function ProjectTree() {
             type="button"
             onClick={() => void refreshExpandedDirs()}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-            title="Reload from Disk"
+            title={t("tree.reload")}
           >
             <IdeaRefreshIcon size={13} />
           </button>
@@ -962,7 +970,7 @@ export function ProjectTree() {
               }
             }}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-            title="New File"
+            title={t("tree.newFile")}
           >
             <FilePlus size={13} strokeWidth={1.6} />
           </button>
@@ -970,7 +978,7 @@ export function ProjectTree() {
             type="button"
             onClick={() => setLeftOpen(false)}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-            title="Hide (Shift+Esc)"
+            title={t("tree.hide")}
           >
             <Minus size={13} strokeWidth={1.6} />
           </button>
@@ -983,13 +991,15 @@ export function ProjectTree() {
           <Search size={11} className="text-[#92400E] shrink-0" />
           <span className="font-mono text-[#000000] truncate flex-1">{speedSearch}</span>
           <span className="text-[10px] text-[#92400E] font-mono shrink-0">
-            {speedMatches.length} {speedMatches.length === 1 ? "hit" : "hits"}
+            {speedMatches.length === 1
+              ? t("tree.hitsOne", { count: speedMatches.length })
+              : t("tree.hitsMany", { count: speedMatches.length })}
           </span>
           <button
             type="button"
             onClick={() => setSpeedSearch("")}
             className="p-0.5 rounded hover:bg-black/10 text-[#92400E]"
-            title="Clear Speed Search (Esc)"
+            title={t("tree.clearSpeedSearch")}
           >
             <X size={11} />
           </button>
@@ -1004,7 +1014,7 @@ export function ProjectTree() {
       >
         {!rootPath ? (
           <div className="p-4 text-center text-[#787878] text-[12px]">
-            <p className="mb-2">No project directory opened</p>
+            <p className="mb-2">{t("tree.noProject")}</p>
             <button
               type="button"
               onClick={async () => {
@@ -1022,7 +1032,7 @@ export function ProjectTree() {
               }}
               className="px-3 py-1 idea-btn-primary text-[12px]"
             >
-              {isMobile ? "Open Workspace..." : "Open Folder..."}
+              {isMobile ? t("tree.openWorkspace") : t("tree.openFolder")}
             </button>
           </div>
         ) : (
@@ -1060,7 +1070,11 @@ export function ProjectTree() {
                           if (e.key === "Enter") void submitInlineEdit();
                           if (e.key === "Escape") setInlineEdit(null);
                         }}
-                        placeholder={row.mode === "new-dir" ? "New folder..." : "New file..."}
+                        placeholder={
+                          row.mode === "new-dir"
+                            ? t("tree.newFolderPlaceholder")
+                            : t("tree.newFilePlaceholder")
+                        }
                         className="flex-1 min-w-0 h-[18px] px-1 text-[12px] bg-white border border-[#4F9EE3] rounded-[2px] focus:outline-none"
                       />
                     </div>
@@ -1252,12 +1266,13 @@ export function ProjectTree() {
         <div className="fixed inset-0 z-50 bg-black/20 flex items-center justify-center">
           <div className="w-80 bg-[#F2F2F2] border border-[#C4C4C4] shadow-lg overflow-hidden text-[12px]">
             <div className="px-3 py-2 bg-[#F2F2F2] border-b border-[#D1D1D1] font-semibold text-[#000000]">
-              Delete
+              {t("tree.deleteTitle")}
             </div>
             <div className="p-4 bg-white">
               <p className="text-[#1D1D1D] mb-4 break-all">
-                Delete <span className="font-semibold">{deleteConfirm.name}</span>{" "}
-                {isMobile ? "permanently?" : "to Recycle Bin?"}
+                {t("tree.deleteConfirmPrefix")}{" "}
+                <span className="font-semibold">{deleteConfirm.name}</span>{" "}
+                {isMobile ? t("tree.deletePermanent") : t("tree.deleteRecycleBin")}
               </p>
               <div className="flex justify-end gap-2">
                 <button
@@ -1265,14 +1280,14 @@ export function ProjectTree() {
                   onClick={() => setDeleteConfirm(null)}
                   className="px-3 py-1 idea-btn-default"
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="button"
                   onClick={() => void confirmDelete()}
                   className="px-3 py-1 idea-btn-primary"
                 >
-                  OK
+                  {t("common.ok")}
                 </button>
               </div>
             </div>

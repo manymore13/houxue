@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Filter, Search, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import type { SearchMatchFile } from "../../types/models";
 import { useEditorStore } from "../../stores/editorStore";
@@ -8,6 +9,7 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon } from "../../utils/fileIcons";
 
 export function GlobalSearchModal() {
+  const t = useT();
   const visible = useUiStore((s) => s.globalSearchVisible);
   const setVisible = useUiStore((s) => s.setGlobalSearchVisible);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -116,7 +118,7 @@ export function GlobalSearchModal() {
                 void openFile(hit.path, rootPath, hit.line);
               }
             }}
-            placeholder="Find in workspace text files..."
+            placeholder={t("modal.search.placeholder")}
             className="flex-1 bg-transparent text-[13px] text-ink focus:outline-none"
           />
 
@@ -128,7 +130,7 @@ export function GlobalSearchModal() {
                 ? "bg-[#D5D5D5] border-[#87AFDA] text-[#000000] font-semibold"
                 : "border-transparent text-[#595959] hover:bg-[#DFDFDF]"
             }`}
-            title="Match Case"
+            title={t("modal.search.matchCase")}
           >
             Aa
           </button>
@@ -140,7 +142,7 @@ export function GlobalSearchModal() {
                 ? "bg-[#D5D5D5] border-[#87AFDA] text-[#000000] font-semibold"
                 : "border-transparent text-[#595959] hover:bg-[#DFDFDF]"
             }`}
-            title="Words (Whole Word)"
+            title={t("modal.search.wholeWord")}
           >
             W
           </button>
@@ -152,7 +154,7 @@ export function GlobalSearchModal() {
                 ? "bg-[#D5D5D5] border-[#87AFDA] text-[#000000] font-semibold"
                 : "border-transparent text-[#595959] hover:bg-[#DFDFDF]"
             }`}
-            title="Regex"
+            title={t("modal.search.regex")}
           >
             .*
           </button>
@@ -170,7 +172,7 @@ export function GlobalSearchModal() {
         <div className="px-3 py-1.5 bg-[#F7F7F7] border-b border-[#D1D1D1] flex items-center gap-3 text-[11px]">
           <div className="flex items-center gap-1.5 flex-1 min-w-0">
             <Filter size={12} className="text-[#6E6E6E] shrink-0" />
-            <span className="text-[#595959] shrink-0">File mask:</span>
+            <span className="text-[#595959] shrink-0">{t("modal.search.fileMask")}</span>
             <input
               value={fileMask}
               onChange={(e) => setFileMask(e.target.value)}
@@ -185,7 +187,7 @@ export function GlobalSearchModal() {
               onChange={(e) => setIncludeLargeFiles(e.target.checked)}
               className="accent-[#2675BF]"
             />
-            <span>Include &gt;10MB files</span>
+            <span>{t("modal.search.includeLarge")}</span>
           </label>
         </div>
 
@@ -193,24 +195,27 @@ export function GlobalSearchModal() {
         <div className="px-3 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11px] text-[#595959] flex items-center justify-between gap-2">
           <span className={searchError ? "text-[#D51010]" : ""}>
             {!rootPath
-              ? "Open a workspace folder to search in files"
+              ? t("modal.search.openFirst")
               : searchError
-                ? `Search failed: ${searchError}`
+                ? t("modal.search.failed", { error: searchError })
                 : searching
-                  ? "Searching in parallel..."
+                  ? t("modal.search.searching")
                   : query.trim()
-                    ? `${totalMatches}${truncated ? "+" : ""} ${totalMatches === 1 ? "match" : "matches"} in ${results.length}${truncated ? "+" : ""} ${results.length === 1 ? "file" : "files"}${elapsedMs !== null ? ` · ${elapsedMs} ms` : ""}`
-                    : "Parallel streaming search across workspace (respects .gitignore)"}
+                    ? `${t("modal.search.summary", {
+                        matches: `${totalMatches}${truncated ? "+" : ""}`,
+                        files: `${results.length}${truncated ? "+" : ""}`,
+                      })}${elapsedMs !== null ? ` · ${elapsedMs} ms` : ""}`
+                    : t("modal.search.idleHint")}
           </span>
           <div className="flex items-center gap-2 shrink-0 text-[10px]">
             {truncated && (
               <span className="px-1.5 py-0.5 rounded-[2px] bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]">
-                Truncated (refine mask)
+                {t("modal.search.truncated")}
               </span>
             )}
             {skippedLargeFiles > 0 && !includeLargeFiles && (
               <span className="text-[#787878]">
-                {skippedLargeFiles} large {skippedLargeFiles === 1 ? "file" : "files"} (&gt;10MB) skipped
+                {t("modal.search.skippedLarge", { count: skippedLargeFiles })}
               </span>
             )}
           </div>
@@ -219,7 +224,7 @@ export function GlobalSearchModal() {
         <div className="max-h-[380px] overflow-y-auto py-1">
           {!searching && !searchError && query.trim() && results.length === 0 ? (
             <div className="px-4 py-8 text-center text-[#787878] text-[12px]">
-              No matches found for &ldquo;<span className="font-mono text-[#000000]">{query}</span>&rdquo;
+              {t("modal.search.noMatches")} &ldquo;<span className="font-mono text-[#000000]">{query}</span>&rdquo;
             </div>
           ) : null}
           {(() => {
