@@ -5,57 +5,61 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    # Weekly macOS regression check (Monday 04:00 UTC / 12:00 CST)
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Separate label-triggered macOS runs so adding `run-macos` never cancels
+  # an in-flight PR check run. Only cancel superseded runs on pull requests.
+  group: >-
+    ${{ github.workflow }}-${{ github.ref }}-${{ github.event.action == 'labeled' && 'label' || 'default' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   changes:
     name: Detect Changed Paths
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.action != 'labeled')
     runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
     steps:
-      - uses: actions/checkout@v4
+      # On pull_request events, dorny/paths-filter reads changed files via the
+      # GitHub API without needing a checkout. On push events, fetch full
+      # history so multi-commit diffs always resolve a valid merge-base.
+      - if: github.event_name == 'push'
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Check if Rust or CI workflow changed
+      - uses: dorny/paths-filter@v4
         id: filter
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          BASE_SHA="$PUSH_BEFORE"
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            BASE_SHA="$PR_BASE"
-          fi
-
-          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            echo "rust=true" >> "$GITHUB_OUTPUT"
-            echo "Base commit unavailable; defaulting rust=true"
-            exit 0
-          fi
-
-          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
-          echo "Changed files:"
-          echo "$CHANGED"
-
-          if echo "$CHANGED" | grep -qE '^(src-tauri/|\.github/workflows/ci\.yml$)'; then
-            echo "rust=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "rust=false" >> "$GITHUB_OUTPUT"
-          fi
+        with:
+          filters: |
+            rust:
+              - 'src-tauri/**'
+              - '.github/workflows/ci.yml'
 
   frontend:
     name: Frontend Build & Typecheck
+    if: >-
+      github.event_name != 'schedule' &&
+      github.event.action != 'labeled'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           # `npm run test:unit` executes `.ts` test files through Node's type
           # stripping, which needs Node >= 22.18 / 23.6.
@@ -69,28 +73,100 @@ jobs:
   rust:
     name: Rust Tests (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: >-
+      always() && !cancelled() &&
+      github.event_name != 'schedule' &&
+      github.event.action != 'labeled' &&
+      (
+        github.event_name == 'workflow_dispatch' ||
+        (needs.changes.result == 'success' && needs.changes.outputs.rust == 'true')
+      )
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-22.04]
+        os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Linux Tauri dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run build
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev
+      # `frontend` already builds and typechecks the app. In dev/test mode
+      # (without `custom-protocol`), `tauri::generate_context!()` skips bundling
+      # `frontendDist`; keeping a stub dir avoids repeating Node setup + `npm ci` + `vite build`.
+      - name: Create frontendDist stub for Tauri codegen
+        shell: bash
+        run: mkdir -p dist && touch dist/index.html
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
       - name: Run Rust unit & E2E tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --tests
+
+  # Non-blocking macOS check: runs on push to main, weekly schedule, manual
+  # dispatch, or when a PR carries the `run-macos` label. Pinned to `macos-15`
+  # to avoid `macos-latest` (`macos-26`) hosted runner queue stalls.
+  rust-macos:
+    name: Rust Tests (macos-15)
+    needs: changes
+    if: >-
+      always() && !cancelled() && (
+        github.event_name == 'workflow_dispatch' ||
+        github.event_name == 'schedule' ||
+        (github.event_name == 'push' && needs.changes.result == 'success' && needs.changes.outputs.rust == 'true') ||
+        (github.event_name == 'pull_request' && github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-macos')) ||
+        (github.event_name == 'pull_request' && github.event.action == 'labeled' && github.event.label.name == 'run-macos')
+      )
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Create frontendDist stub for Tauri codegen
+        shell: bash
+        run: mkdir -p dist && touch dist/index.html
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: macos-15
+      - name: Run Rust unit & E2E tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --tests
+
+  # Single required status check for the `main` ruleset so future matrix or
+  # path-filter changes never leave PRs stuck waiting on skipped job names.
+  ci-gate:
+    name: CI Gate
+    needs: [changes, frontend, rust]
+    if: >-
+      always() &&
+      github.event_name != 'schedule' &&
+      github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify required CI jobs
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          RUST_RESULT: ${{ needs.rust.result }}
+        run: |
+          echo "event=${EVENT_NAME}, changes=${CHANGES_RESULT}, frontend=${FRONTEND_RESULT}, rust=${RUST_RESULT}"
+          if [[ "$CHANGES_RESULT" != "success" && ! ( "$EVENT_NAME" == "workflow_dispatch" && "$CHANGES_RESULT" == "skipped" ) ]]; then
+            echo "::error::changes job result is ${CHANGES_RESULT}"
+            exit 1
+          fi
+          if [[ "$FRONTEND_RESULT" != "success" ]]; then
+            echo "::error::frontend job result is ${FRONTEND_RESULT}"
+            exit 1
+          fi
+          if [[ "$RUST_RESULT" != "success" && "$RUST_RESULT" != "skipped" ]]; then
+            echo "::error::rust job result is ${RUST_RESULT}"
+            exit 1
+          fi
