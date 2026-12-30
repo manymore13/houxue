@@ -11,6 +11,7 @@ import type {
   FileContentPayload,
   FileNode,
   FsChangedEvent,
+  GitCloneProgressEvent,
   GitCredentialSummary,
   GitDiffPayload,
   GitIdentity,
@@ -404,6 +405,23 @@ export const tauriBackend: BackendAdapter = {
       targetDir,
       branch: branch ?? null,
     });
+  },
+
+  async gitCloneWithProgress(url, targetDir, jobId, branch) {
+    return invoke<string>("git_clone_with_progress", {
+      url,
+      targetDir,
+      branch: branch ?? null,
+      jobId,
+    });
+  },
+
+  async gitCancelClone(jobId) {
+    return invoke<boolean>("git_cancel_clone", { jobId });
+  },
+
+  async onGitCloneProgress(cb) {
+    return listen<GitCloneProgressEvent>("git:clone-progress", (e) => cb(e.payload));
   },
 
   async listGitCredentials() {

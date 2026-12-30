@@ -75,6 +75,20 @@
   padding: 10px 0;
 }
 
+@keyframes git-clone-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.git-clone-indeterminate {
+  width: 38%;
+  animation: git-clone-indeterminate 1.25s ease-in-out infinite;
+}
+
 /* IntelliJ Classic 焦点感知树形选中态：聚焦时 #2675BF 白字，失焦时跟随主题变量 */
 .idea-tree-row.selected {
   background-color: var(--bg-selected-unfocused);
@@ -831,6 +845,12 @@ html[data-theme="darcula"] .border-\[\#CFE0F0\] {
 }
 html[data-theme="darcula"] .border-\[\#E8C4C4\] {
   border-color: #6B3A3A !important;
+}
+html[data-theme="darcula"] .border-\[\#E5C98B\] {
+  border-color: #7A6330 !important;
+}
+html[data-theme="darcula"] .text-\[\#8A5A00\] {
+  color: #E5C07B !important;
 }
 html[data-theme="darcula"] .border-\[\#D1D1D1\],
 html[data-theme="darcula"] .border-\[\#D9D9D9\],
