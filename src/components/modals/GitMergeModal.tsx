@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { GitMerge, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 export function GitMergeModal() {
+  const t = useT();
   const open = useUiStore((s) => s.gitMergeModalOpen);
   const setOpen = useUiStore((s) => s.setGitMergeModalOpen);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -97,7 +99,7 @@ export function GitMergeModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-semibold">
             <GitMerge size={14} className="text-[#2675BF]" strokeWidth={1.8} />
-            <span>Merge into {currentBranch || "Current Branch"}</span>
+            <span>{t("modal.gitMerge.title", { branch: currentBranch || "HEAD" })}</span>
           </div>
           <button
             type="button"
@@ -113,15 +115,15 @@ export function GitMergeModal() {
           {blocked && (
             <div className="px-2.5 py-1.5 bg-[#FFF7E6] border border-[#F0C674] text-[#8A5300] text-[11.5px] rounded-[2px]">
               {operationState !== "none"
-                ? `A ${operationState} operation is already in progress. Finish or abort it first.`
-                : "HEAD is detached. Checkout a local branch before merging."}
+                ? t("modal.git.opInProgress", { op: operationState })
+                : t("modal.git.detachedMerge")}
             </div>
           )}
 
           {/* Branch to merge */}
           <div className="flex items-center gap-2">
             <label htmlFor="git-merge-source" className="w-[96px] shrink-0 text-[#000000]">
-              Branch to merge:
+              {t("modal.gitMerge.sourceLabel")}
             </label>
             <select
               id="git-merge-source"
@@ -131,11 +133,11 @@ export function GitMergeModal() {
               className="flex-1 min-w-0 h-[24px] px-2 bg-white border border-[#C4C4C4] rounded-[2px] font-mono text-[12px] text-[#000000] focus:outline-none focus:border-[#4F9EE3]"
             >
               {localCandidates.length === 0 && remoteCandidates.length === 0 ? (
-                <option value="">No other branches available</option>
+                <option value="">{t("modal.git.noOtherBranches")}</option>
               ) : (
                 <>
                   {localCandidates.length > 0 && (
-                    <optgroup label="Local Branches">
+                    <optgroup label={t("modal.git.localBranches")}>
                       {localCandidates.map((b) => (
                         <option key={b.name} value={b.name}>
                           {b.name}
@@ -144,7 +146,7 @@ export function GitMergeModal() {
                     </optgroup>
                   )}
                   {remoteCandidates.length > 0 && (
-                    <optgroup label="Remote Branches">
+                    <optgroup label={t("modal.git.remoteBranches")}>
                       {remoteCandidates.map((b) => (
                         <option key={b.name} value={b.name}>
                           {b.name}
@@ -159,7 +161,7 @@ export function GitMergeModal() {
 
           {/* Options */}
           <div className="flex items-start gap-2">
-            <span className="w-[96px] shrink-0 pt-0.5 text-[#595959]">Options:</span>
+            <span className="w-[96px] shrink-0 pt-0.5 text-[#595959]">{t("modal.gitMerge.optionsLabel")}</span>
             <div className="flex-1 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11.5px]">
               <label className={`inline-flex items-center gap-1.5 ${ffOnly ? "opacity-50" : "cursor-pointer"}`}>
                 <input
@@ -216,7 +218,7 @@ export function GitMergeModal() {
 
           {/* Command preview */}
           <div className="flex items-center gap-2 text-[11px]">
-            <span className="w-[96px] shrink-0 text-[#595959]">Command:</span>
+            <span className="w-[96px] shrink-0 text-[#595959]">{t("modal.git.command")}</span>
             <code className="flex-1 min-w-0 truncate px-2 py-1 bg-[#F7F7F7] border border-[#E0E0E0] rounded-[2px] text-[#333333]">
               {cmdPreview}
             </code>
@@ -230,14 +232,14 @@ export function GitMergeModal() {
             onClick={() => setOpen(false)}
             className="px-3 py-1 idea-btn-default"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
             disabled={busy || blocked || !source}
             className="px-3 py-1 idea-btn-primary disabled:opacity-50"
           >
-            {busy ? "Merging..." : "Merge"}
+            {busy ? t("modal.gitMerge.merging") : t("modal.gitMerge.merge")}
           </button>
         </div>
       </form>

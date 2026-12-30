@@ -24,6 +24,7 @@ pub struct SessionState {
     pub html_preview_mode: String,
     pub preview_centered: bool,
     pub theme: String,
+    pub language: String,
     pub ui_font_family: String,
     pub ui_font_size: f64,
     pub editor_font_family: String,
@@ -62,6 +63,7 @@ impl Default for SessionState {
             html_preview_mode: "preview".to_string(),
             preview_centered: false,
             theme: "intellij-light".to_string(),
+            language: "en".to_string(),
             ui_font_family: "System UI".to_string(),
             ui_font_size: 12.0,
             editor_font_family: "JetBrains Mono".to_string(),
@@ -200,6 +202,7 @@ mod tests {
             html_preview_mode: "edit".to_string(),
             preview_centered: false,
             theme: "darcula".to_string(),
+            language: "zh-CN".to_string(),
             ui_font_family: "Segoe UI".to_string(),
             ui_font_size: 14.0,
             editor_font_family: "Cascadia Mono".to_string(),
@@ -250,6 +253,7 @@ mod tests {
         assert_eq!(partial.skipped_update_version, None);
         assert_eq!(partial.ui_font_family, "System UI");
         assert_eq!(partial.ui_font_size, 12.0);
+        assert_eq!(partial.language, "en");
         assert_eq!(partial.local_changes_view_mode, "flat");
 
         let _ = fs::remove_dir_all(path.parent().unwrap());

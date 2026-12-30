@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { GitBranch, X } from "lucide-react";
+import { useT, type MessageKey } from "../../i18n";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 
-function validateBranchName(raw: string): string | null {
+function validateBranchName(raw: string): MessageKey | null {
   const name = raw.trim();
-  if (!name) return "Branch name cannot be empty";
+  if (!name) return "modal.gitNewBranch.emptyErr";
   if (
     name.startsWith("-") ||
     name.startsWith("/") ||
@@ -14,7 +15,7 @@ function validateBranchName(raw: string): string | null {
     name.endsWith(".") ||
     name === "@"
   ) {
-    return "Invalid branch name format";
+    return "modal.gitNewBranch.invalidFormatErr";
   }
   if (
     /[\s~^:?*[\]\\]/.test(name) ||
@@ -23,12 +24,13 @@ function validateBranchName(raw: string): string | null {
     name.includes("@{") ||
     name.endsWith(".lock")
   ) {
-    return "Branch name contains invalid Git ref characters";
+    return "modal.gitNewBranch.invalidCharsErr";
   }
   return null;
 }
 
 export function GitNewBranchModal() {
+  const t = useT();
   const target = useUiStore((s) => s.gitNewBranchTarget);
   const setTarget = useUiStore((s) => s.setGitNewBranchTarget);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -65,11 +67,11 @@ export function GitNewBranchModal() {
     e?.preventDefault();
     const validationErr = validateBranchName(name);
     if (validationErr) {
-      setError(validationErr);
+      setError(t(validationErr));
       return;
     }
     if (alreadyExists) {
-      setError(`Local branch '${trimmedName}' already exists.`);
+      setError(t("modal.gitNewBranch.exists", { name: trimmedName }));
       return;
     }
 
@@ -96,7 +98,7 @@ export function GitNewBranchModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-semibold">
             <GitBranch size={14} className="text-[#2675BF]" strokeWidth={1.8} />
-            <span>Create New Branch</span>
+            <span>{t("modal.gitNewBranch.title")}</span>
           </div>
           <button
             type="button"
@@ -111,7 +113,7 @@ export function GitNewBranchModal() {
         <div className="p-3.5 bg-white space-y-3">
           {/* Base / Start Point */}
           <div className="flex items-center gap-2 text-[11.5px]">
-            <span className="w-[82px] shrink-0 text-[#595959]">Start point:</span>
+            <span className="w-[82px] shrink-0 text-[#595959]">{t("modal.gitNewBranch.startPoint")}</span>
             <div className="flex-1 min-w-0 flex items-center gap-1.5 px-2 py-1 bg-[#F7F7F7] border border-[#E0E0E0] rounded-[2px]">
               <span className="font-mono text-[#0032A0] shrink-0">{baseDisplay}</span>
               {target.message && (
@@ -125,7 +127,7 @@ export function GitNewBranchModal() {
           {/* Branch Name */}
           <div className="flex items-center gap-2">
             <label htmlFor="git-new-branch-name" className="w-[82px] shrink-0 text-[#000000]">
-              Branch name:
+              {t("modal.gitNewBranch.branchName")}
             </label>
             <input
               id="git-new-branch-name"
@@ -150,13 +152,13 @@ export function GitNewBranchModal() {
                 onChange={(e) => setCheckout(e.target.checked)}
                 className="accent-[#3672B8]"
               />
-              <span>Checkout branch</span>
+              <span>{t("modal.gitNewBranch.checkout")}</span>
             </label>
           </div>
 
           {alreadyExists && !error && (
             <div className="pl-[90px] text-[11px] text-[#C7222D]">
-              Local branch &apos;{trimmedName}&apos; already exists.
+              {t("modal.gitNewBranch.exists", { name: trimmedName })}
             </div>
           )}
 
@@ -170,14 +172,14 @@ export function GitNewBranchModal() {
             onClick={() => setTarget(null)}
             className="px-3 py-1 idea-btn-default"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
             disabled={busy || !trimmedName || alreadyExists}
             className="px-3 py-1 idea-btn-primary disabled:opacity-50"
           >
-            {busy ? "Creating..." : "Create"}
+            {busy ? t("modal.gitNewBranch.creating") : t("modal.gitNewBranch.create")}
           </button>
         </div>
       </form>

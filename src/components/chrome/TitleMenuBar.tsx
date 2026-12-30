@@ -22,6 +22,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
+import { LANGUAGE_OPTIONS, translate, useLanguage, useT, type MessageKey } from "../../i18n";
 import { backend } from "../../services/backend";
 import { persistSessionNow } from "../../services/sessionPersistence";
 import { usePlatform } from "../../hooks/usePlatform";
@@ -184,6 +185,8 @@ function MenuDropdown({
 }
 
 export function TitleMenuBar() {
+  const t = useT();
+  const language = useLanguage();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const platform = usePlatform();
   const [maximized, setMaximized] = useState(false);
@@ -286,7 +289,7 @@ export function TitleMenuBar() {
     await useEditorStore.getState().saveAllDirty();
     useEditorStore.getState().clearTabs();
     await closeWorkspace();
-    setStatusMessage("Project closed");
+    setStatusMessage(t("status.projectClosed"));
   };
 
   const handleReloadAll = async () => {
@@ -295,7 +298,7 @@ export function TitleMenuBar() {
       await refreshExpandedDirs();
       await refreshStatus(rootPath);
     }
-    setStatusMessage(`Reloaded ${count} open file(s) from disk`);
+    setStatusMessage(t("status.reloadedFiles", { count }));
   };
 
   const handleExportHtml = async () => {
@@ -307,10 +310,10 @@ export function TitleMenuBar() {
         activeTab.content,
       );
       if (savedPath) {
-        pushToast("success", `Exported HTML: ${savedPath}`);
+        pushToast("success", t("status.exportedHtml", { path: savedPath }));
       }
     } catch (err) {
-      pushToast("error", `Export failed: ${String(err)}`);
+      pushToast("error", t("status.exportFailed", { error: String(err) }));
     }
   };
 
@@ -340,36 +343,39 @@ export function TitleMenuBar() {
           })),
           { label: "", divider: true },
           {
-            label: "Clear List",
+            label: t("menu.file.clearList"),
             onClick: () => {
               clearRecentWorkspaces();
-              setStatusMessage("Cleared recent projects list");
+              setStatusMessage(t("status.recentCleared"));
             },
           },
         ]
-      : [{ label: "No Recent Projects", disabled: true }];
+      : [{ label: t("menu.file.noRecentProjects"), disabled: true }];
 
-  const menus: Record<string, MenuItemDef[]> = {
-    File: [
+  const menuDefs: Array<{ id: string; labelKey: MessageKey; items: MenuItemDef[] }> = [
+    {
+      id: "file",
+      labelKey: "menu.file",
+      items: [
       {
-        label: "New",
+        label: t("menu.file.new"),
         disabled: !rootPath,
         children: [
           {
-            label: "File...",
+            label: t("menu.file.newFile"),
             shortcut: sc("newFile"),
             icon: <FilePlus size={13} strokeWidth={1.6} />,
             disabled: !rootPath,
             onClick: () => setNewEntryModalMode("file"),
           },
           {
-            label: "Markdown File...",
+            label: t("menu.file.newMarkdown"),
             icon: <FileText size={13} strokeWidth={1.6} />,
             disabled: !rootPath,
             onClick: () => setNewEntryModalMode("markdown"),
           },
           {
-            label: "Directory...",
+            label: t("menu.file.newDirectory"),
             icon: <FolderPlus size={13} strokeWidth={1.6} />,
             disabled: !rootPath,
             onClick: () => setNewEntryModalMode("directory"),
@@ -377,47 +383,47 @@ export function TitleMenuBar() {
         ],
       },
       {
-        label: "Open...",
+        label: t("menu.file.open"),
         shortcut: sc("openFolder"),
         icon: <FolderOpen size={13} strokeWidth={1.6} />,
         onClick: () => void handleOpenFolder(),
       },
       {
-        label: "Clone Repository...",
+        label: t("menu.file.cloneRepo"),
         icon: <Download size={13} strokeWidth={1.6} />,
         onClick: () => setGitCloneModalOpen(true),
       },
       {
-        label: "New Workspace...",
+        label: t("menu.file.newWorkspace"),
         icon: <FolderPlus size={13} strokeWidth={1.6} />,
         onClick: () => setNewWorkspaceModalOpen(true),
       },
       {
-        label: "Recent Projects",
+        label: t("menu.file.recentProjects"),
         children: recentProjectItems,
       },
       {
-        label: "Close Project",
+        label: t("menu.file.closeProject"),
         disabled: !rootPath,
         onClick: () => void handleCloseProject(),
       },
       { label: "", divider: true },
       {
-        label: "Settings...",
+        label: t("menu.file.settings"),
         shortcut: sc("settings"),
         icon: <Settings size={13} strokeWidth={1.6} />,
         onClick: () => setSettingsModalTab("appearance"),
       },
       {
-        label: "File Properties",
+        label: t("menu.file.fileProperties"),
         disabled: !activeTab,
         children: [
           {
-            label: "Line Separators",
+            label: t("menu.file.lineSeparators"),
             disabled: !isTextTab,
             children: [
               {
-                label: "LF — Unix and macOS (\\n)",
+                label: t("menu.file.eolLf"),
                 checked: activeTab?.eol === "LF",
                 disabled: !isTextTab || activeTab?.isReadOnly,
                 onClick: () => {
@@ -425,7 +431,7 @@ export function TitleMenuBar() {
                 },
               },
               {
-                label: "CRLF — Windows (\\r\\n)",
+                label: t("menu.file.eolCrlf"),
                 checked: activeTab?.eol === "CRLF",
                 disabled: !isTextTab || activeTab?.isReadOnly,
                 onClick: () => {
@@ -435,13 +441,13 @@ export function TitleMenuBar() {
             ],
           },
           {
-            label: "File Encoding: UTF-8",
+            label: t("menu.file.encodingUtf8"),
             disabled: !isTextTab,
-            onClick: () => setStatusMessage("File encoding is UTF-8"),
+            onClick: () => setStatusMessage(t("status.encodingUtf8")),
           },
           { label: "", divider: true },
           {
-            label: activeTab?.isReadOnly ? "Make File Writable" : "Make File Read-Only",
+            label: activeTab?.isReadOnly ? t("menu.file.makeWritable") : t("menu.file.makeReadOnly"),
             icon: activeTab?.isReadOnly ? (
               <Unlock size={13} strokeWidth={1.6} />
             ) : (
@@ -453,7 +459,7 @@ export function TitleMenuBar() {
             },
           },
           {
-            label: "Reveal in Explorer",
+            label: t("menu.file.revealInExplorer"),
             icon: <FolderOpen size={13} strokeWidth={1.6} />,
             disabled: !activeTab,
             onClick: () => {
@@ -464,17 +470,17 @@ export function TitleMenuBar() {
       },
       { label: "", divider: true },
       {
-        label: "Local History",
+        label: t("menu.file.localHistory"),
         disabled: !isTextTab,
         children: [
           {
-            label: "Show History...",
+            label: t("menu.file.showHistory"),
             icon: <History size={13} strokeWidth={1.6} />,
             disabled: !isTextTab,
             onClick: () => setLocalHistoryVisible(true),
           },
           {
-            label: "Put Label...",
+            label: t("menu.file.putLabel"),
             icon: <Tag size={13} strokeWidth={1.6} />,
             disabled: !isTextTab,
             onClick: () => setPutLabelVisible(true),
@@ -483,69 +489,73 @@ export function TitleMenuBar() {
       },
       { label: "", divider: true },
       {
-        label: "Save All",
+        label: t("menu.file.saveAll"),
         shortcut: sc("saveAll"),
         icon: <Save size={13} strokeWidth={1.6} />,
         onClick: async () => {
           await saveAllDirty();
-          setStatusMessage(`Saved all · ${new Date().toTimeString().slice(0, 8)}`);
+          setStatusMessage(
+            t("status.savedAll", { time: new Date().toTimeString().slice(0, 8) }),
+          );
         },
       },
       {
-        label: "Reload All from Disk",
+        label: t("menu.file.reloadAll"),
         shortcut: sc("reloadAll"),
         icon: <RefreshCw size={13} strokeWidth={1.6} />,
         disabled: !rootPath && tabs.length === 0,
         onClick: () => void handleReloadAll(),
       },
       {
-        label: "Invalidate Caches...",
+        label: t("menu.file.invalidateCaches"),
         icon: <Wrench size={13} strokeWidth={1.6} />,
         onClick: () => setInvalidateCachesVisible(true),
       },
       { label: "", divider: true },
       {
-        label: "Export",
+        label: t("menu.file.export"),
         disabled: !activeTab,
         children: [
           {
-            label: "Export Markdown to HTML...",
+            label: t("menu.file.exportHtml"),
             icon: <FileCode size={13} strokeWidth={1.6} />,
             disabled: !isMarkdownTab,
             onClick: () => void handleExportHtml(),
           },
           { label: "", divider: true },
           {
-            label: "Copy Absolute Path",
+            label: t("menu.file.copyAbsolutePath"),
             disabled: !activeTab,
             onClick: () => {
               if (activeTab) {
                 void navigator.clipboard.writeText(activeTab.path);
-                setStatusMessage(`Copied path: ${activeTab.path}`);
+                setStatusMessage(t("status.copiedPath", { path: activeTab.path }));
               }
             },
           },
           {
-            label: "Copy Relative Path",
+            label: t("menu.file.copyRelativePath"),
             disabled: !activeTab,
             onClick: () => {
               if (activeTab) {
                 void navigator.clipboard.writeText(activeTab.relativePath);
-                setStatusMessage(`Copied relative path: ${activeTab.relativePath}`);
+                setStatusMessage(
+                  t("status.copiedRelativePath", { path: activeTab.relativePath }),
+                );
               }
             },
           },
         ],
       },
       {
-        label: "Print...",
+        label: t("menu.file.print"),
         icon: <Printer size={13} strokeWidth={1.6} />,
         disabled: !activeTab,
         onClick: () => window.print(),
       },
       { label: "", divider: true },
       {
-        label: "Close Active Tab",
+        label: t("menu.file.closeActiveTab"),
         shortcut: sc("closeTab"),
         disabled: !activeTabPath,
         onClick: () => {
@@ -553,94 +563,115 @@ export function TitleMenuBar() {
         },
       },
       {
-        label: "Power Save Mode",
+        label: t("menu.file.powerSaveMode"),
         checked: powerSaveMode,
         onClick: () => togglePowerSaveMode(),
       },
-    ],
-    Edit: [
+      ],
+    },
+    {
+      id: "edit",
+      labelKey: "menu.edit",
+      items: [
       {
-        label: "Undo",
+        label: t("menu.edit.undo"),
         shortcut: "Ctrl+Z",
         disabled: !isTextTab,
         onClick: () => dispatchEditorAction("undo"),
       },
       {
-        label: "Redo",
+        label: t("menu.edit.redo"),
         shortcut: "Ctrl+Shift+Z",
         disabled: !isTextTab,
         onClick: () => dispatchEditorAction("redo"),
       },
       { label: "", divider: true },
       {
-        label: "Select All",
+        label: t("menu.edit.selectAll"),
         shortcut: "Ctrl+A",
         disabled: !isTextTab,
         onClick: () => dispatchEditorAction("selectAll"),
       },
       { label: "", divider: true },
       {
-        label: "Find...",
+        label: t("menu.edit.find"),
         shortcut: "Ctrl+F",
         disabled: !isTextTab,
         onClick: () => dispatchEditorAction("find"),
       },
       {
-        label: "Find in Files...",
+        label: t("menu.edit.findInFiles"),
         shortcut: sc("globalSearch"),
         disabled: !rootPath,
         onClick: () => setGlobalSearchVisible(true),
       },
       {
-        label: "Search Everywhere...",
+        label: t("menu.edit.searchEverywhere"),
         shortcut: sc("quickOpen"),
         disabled: !rootPath,
         onClick: () => setQuickOpenVisible(true),
       },
-    ],
-    View: [
+      ],
+    },
+    {
+      id: "view",
+      labelKey: "menu.view",
+      items: [
       {
-        label: "Tool Windows: Project",
+        label: t("menu.view.toolProject"),
         shortcut: sc("toggleProject"),
         onClick: () => toggleLeftTab("project"),
       },
       {
-        label: "Tool Windows: Structure",
+        label: t("menu.view.toolStructure"),
         shortcut: sc("toggleOutline"),
         onClick: () => toggleLeftTab("outline"),
       },
       {
-        label: "Tool Windows: Git",
+        label: t("menu.view.toolGit"),
         shortcut: sc("toggleGit"),
         onClick: () => toggleBottomTab("git"),
       },
       {
-        label: "Tool Windows: Terminal",
+        label: t("menu.view.toolTerminal"),
         shortcut: sc("toggleTerminal"),
-        // Mobile runs an in-process shell with no PTY: no job control, no
-        // Ctrl+C. Keep the entry visible but inert instead of pretending.
         disabled: !platform.supportsTerminal,
         onClick: () => toggleBottomTab("terminal"),
       },
       { label: "", divider: true },
       {
-        label: "Markdown: Editor Only",
+        label: t("menu.view.mdEdit"),
         onClick: () => setMarkdownMode("edit"),
       },
       {
-        label: "Markdown: Editor and Preview",
+        label: t("menu.view.mdSplit"),
         onClick: () => setMarkdownMode("split"),
       },
       {
-        label: "Markdown: Preview Only",
+        label: t("menu.view.mdPreview"),
         onClick: () => setMarkdownMode("preview"),
       },
       { label: "", divider: true },
       {
-        label: `Appearance: UI Font Size (${uiFontSize}px)`,
+        label: t("menu.view.language"),
+        children: LANGUAGE_OPTIONS.map((opt) => ({
+          id: `lang-${opt.id}`,
+          label: opt.nativeLabel,
+          checked: language === opt.id,
+          onClick: () => {
+            useUiStore.getState().updateSettings({ language: opt.id });
+            void persistSessionNow();
+            setStatusMessage(
+              translate(opt.id, "status.languageChanged", { lang: opt.nativeLabel }),
+            );
+          },
+        })),
+      },
+      {
+        label: t("menu.view.uiFontSize", { size: uiFontSize }),
         children: [
           {
-            label: "Increase UI Font Size (+1px)",
+            label: t("menu.view.increaseUiFont"),
             disabled: uiFontSize >= 20,
             onClick: () => {
               adjustUiFontSize(1);
@@ -648,7 +679,7 @@ export function TitleMenuBar() {
             },
           },
           {
-            label: "Decrease UI Font Size (-1px)",
+            label: t("menu.view.decreaseUiFont"),
             disabled: uiFontSize <= 10,
             onClick: () => {
               adjustUiFontSize(-1);
@@ -656,7 +687,7 @@ export function TitleMenuBar() {
             },
           },
           {
-            label: "Reset UI Font Size (12px)",
+            label: t("menu.view.resetUiFont"),
             disabled: uiFontSize === 12,
             onClick: () => {
               resetUiFontSize();
@@ -665,26 +696,30 @@ export function TitleMenuBar() {
           },
           { label: "", divider: true },
           {
-            label: "UI Font Settings...",
+            label: t("menu.view.uiFontSettings"),
             onClick: () => setSettingsModalTab("appearance"),
           },
         ],
       },
       {
-        label: zenMode ? "Appearance: Exit Zen Mode" : "Appearance: Enter Zen Mode",
+        label: zenMode ? t("menu.view.exitZen") : t("menu.view.enterZen"),
         shortcut: sc("toggleZenMode"),
         onClick: () => toggleZenMode(),
       },
-    ],
-    Navigate: [
+      ],
+    },
+    {
+      id: "navigate",
+      labelKey: "menu.navigate",
+      items: [
       {
-        label: "File...",
+        label: t("menu.navigate.file"),
         shortcut: sc("quickOpen"),
         disabled: !rootPath,
         onClick: () => setQuickOpenVisible(true),
       },
       {
-        label: "Select Opened File in Project",
+        label: t("menu.navigate.selectOpened"),
         disabled: !activeTabPath || !rootPath,
         onClick: () => {
           if (activeTabPath) {
@@ -693,33 +728,43 @@ export function TitleMenuBar() {
           }
         },
       },
-    ],
-    Code: [
+      ],
+    },
+    {
+      id: "code",
+      labelKey: "menu.code",
+      items: [
       {
-        label: "Reformat File",
+        label: t("menu.code.reformatFile"),
         disabled: !isTextTab || activeTab?.isReadOnly,
         onClick: () => void reformatActiveFile(tabSize),
       },
-    ],
-    Tools: [
+      ],
+    },
+    {
+      id: "tools",
+      labelKey: "menu.tools",
+      items: [
       {
-        label: "Open Terminal...",
+        label: t("menu.tools.openTerminal"),
         shortcut: "Alt+F12",
-        // Mobile has no PTY; App.tsx bounces a "terminal" tab back to Git, which
-        // made this entry look tappable and do nothing.
         disabled: !platform.supportsTerminal,
         onClick: () => toggleBottomTab("terminal"),
       },
-    ],
-    Git: [
+      ],
+    },
+    {
+      id: "git",
+      labelKey: "menu.git",
+      items: [
       {
-        label: "Commit...",
+        label: t("menu.git.commit"),
         shortcut: sc("commit"),
         disabled: !rootPath,
         onClick: () => openGitAndFocusCommit(),
       },
       {
-        label: "Fetch",
+        label: t("menu.git.fetch"),
         shortcut: sc("fetch"),
         disabled: !rootPath || Boolean(gitBusyAction),
         onClick: () => {
@@ -727,7 +772,7 @@ export function TitleMenuBar() {
         },
       },
       {
-        label: "Pull...",
+        label: t("menu.git.pull"),
         shortcut: sc("pull"),
         disabled: !rootPath || Boolean(gitBusyAction),
         onClick: () => {
@@ -735,7 +780,7 @@ export function TitleMenuBar() {
         },
       },
       {
-        label: "Push...",
+        label: t("menu.git.push"),
         shortcut: sc("push"),
         disabled: !rootPath,
         onClick: () => {
@@ -744,7 +789,7 @@ export function TitleMenuBar() {
       },
       { label: "", divider: true },
       {
-        label: "New Branch...",
+        label: t("menu.git.newBranch"),
         disabled: !rootPath,
         onClick: () => {
           if (!rootPath) return;
@@ -753,14 +798,14 @@ export function TitleMenuBar() {
         },
       },
       {
-        label: "Merge...",
+        label: t("menu.git.merge"),
         disabled: !rootPath,
         onClick: () => {
           if (rootPath) useUiStore.getState().setGitMergeModalOpen(true);
         },
       },
       {
-        label: "Rebase...",
+        label: t("menu.git.rebase"),
         disabled: !rootPath,
         onClick: () => {
           if (rootPath) useUiStore.getState().setGitRebaseModalOpen(true);
@@ -770,14 +815,14 @@ export function TitleMenuBar() {
         ? [
             { label: "", divider: true },
             {
-              label: "Continue Merge",
+              label: t("menu.git.continueMerge"),
               disabled: !rootPath,
               onClick: () => {
                 if (rootPath) void useGitStore.getState().mergeAction(rootPath, "continue");
               },
             },
             {
-              label: "Abort Merge",
+              label: t("menu.git.abortMerge"),
               disabled: !rootPath,
               onClick: () => {
                 if (rootPath) void useGitStore.getState().mergeAction(rootPath, "abort");
@@ -788,21 +833,21 @@ export function TitleMenuBar() {
           ? [
               { label: "", divider: true },
               {
-                label: "Continue Rebase",
+                label: t("menu.git.continueRebase"),
                 disabled: !rootPath,
                 onClick: () => {
                   if (rootPath) void useGitStore.getState().rebaseAction(rootPath, "continue");
                 },
               },
               {
-                label: "Skip Commit (Rebase)",
+                label: t("menu.git.skipRebase"),
                 disabled: !rootPath,
                 onClick: () => {
                   if (rootPath) void useGitStore.getState().rebaseAction(rootPath, "skip");
                 },
               },
               {
-                label: "Abort Rebase",
+                label: t("menu.git.abortRebase"),
                 disabled: !rootPath,
                 onClick: () => {
                   if (rootPath) void useGitStore.getState().rebaseAction(rootPath, "abort");
@@ -813,14 +858,14 @@ export function TitleMenuBar() {
             ? [
                 { label: "", divider: true },
                 {
-                  label: "Continue Cherry-Pick",
+                  label: t("menu.git.continueCherryPick"),
                   disabled: !rootPath,
                   onClick: () => {
                     if (rootPath) void useGitStore.getState().cherryPickAction(rootPath, "continue");
                   },
                 },
                 {
-                  label: "Abort Cherry-Pick",
+                  label: t("menu.git.abortCherryPick"),
                   disabled: !rootPath,
                   onClick: () => {
                     if (rootPath) void useGitStore.getState().cherryPickAction(rootPath, "abort");
@@ -831,14 +876,14 @@ export function TitleMenuBar() {
               ? [
                   { label: "", divider: true },
                   {
-                    label: "Continue Revert",
+                    label: t("menu.git.continueRevert"),
                     disabled: !rootPath,
                     onClick: () => {
                       if (rootPath) void useGitStore.getState().revertAction(rootPath, "continue");
                     },
                   },
                   {
-                    label: "Abort Revert",
+                    label: t("menu.git.abortRevert"),
                     disabled: !rootPath,
                     onClick: () => {
                       if (rootPath) void useGitStore.getState().revertAction(rootPath, "abort");
@@ -848,7 +893,7 @@ export function TitleMenuBar() {
               : []),
       { label: "", divider: true },
       {
-        label: "Stash / Unstash Changes...",
+        label: t("menu.git.stash"),
         disabled: !rootPath,
         onClick: () => {
           if (rootPath) useUiStore.getState().setGitStashModalOpen(true);
@@ -856,7 +901,7 @@ export function TitleMenuBar() {
       },
       { label: "", divider: true },
       {
-        label: "New Tag...",
+        label: t("menu.git.newTag"),
         disabled: !rootPath,
         onClick: () => {
           if (!rootPath) return;
@@ -874,38 +919,47 @@ export function TitleMenuBar() {
       },
       { label: "", divider: true },
       {
-        label: "Refresh File Status",
+        label: t("menu.git.refreshStatus"),
         disabled: !rootPath,
         onClick: () => {
           if (rootPath) void refreshStatus(rootPath);
         },
       },
-    ],
-    Window: [
+      ],
+    },
+    {
+      id: "window",
+      labelKey: "menu.window",
+      items: [
       {
-        label: "Zen Mode",
+        label: t("menu.window.zenMode"),
         shortcut: "Ctrl+Shift+Enter",
         checked: zenMode,
         onClick: () => toggleZenMode(),
       },
-    ],
-    Help: [
+      ],
+    },
+    {
+      id: "help",
+      labelKey: "menu.help",
+      items: [
       {
-        label: "Keymap Reference",
+        label: t("menu.help.keymapRef"),
         onClick: () => setSettingsModalTab("keymap"),
       },
       {
-        label: "Check for Updates...",
+        label: t("menu.help.checkUpdates"),
         icon: <RefreshCw size={12} />,
         onClick: () => void useUpdateStore.getState().checkForUpdates({ silent: false }),
       },
       { label: "", divider: true },
       {
-        label: "About Houxue",
+        label: t("menu.help.about"),
         onClick: () => setAboutModalVisible(true),
       },
-    ],
-  };
+      ],
+    },
+  ];
 
   return (
     <header className="houxue-titlebar houxue-no-print h-[28px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between text-[12px] shrink-0 select-none">
@@ -917,29 +971,29 @@ export function TitleMenuBar() {
         >
           <HouxueLogoIcon size={16} />
         </div>
-        {Object.keys(menus).map((name) => (
-          <div key={name} className="relative h-full flex items-center">
+        {menuDefs.map((menu) => (
+          <div key={menu.id} className="relative h-full flex items-center">
             <button
               type="button"
-              onClick={() => setOpenMenu(openMenu === name ? null : name)}
+              onClick={() => setOpenMenu(openMenu === menu.id ? null : menu.id)}
               onMouseEnter={() => {
                 // Touch platforms synthesize mouseenter before click; honouring
                 // it would open a menu only to have the following click close it.
                 if (platform.isMobile) return;
-                if (openMenu && openMenu !== name) setOpenMenu(name);
+                if (openMenu && openMenu !== menu.id) setOpenMenu(menu.id);
               }}
-              className={`px-[7px] h-full text-[12px] transition-colors ${
-                openMenu === name
+              className={`px-[7px] h-full text-[12px] whitespace-nowrap transition-colors ${
+                openMenu === menu.id
                   ? "bg-[#2675BF] text-white"
                   : "text-[#000000] hover:bg-[#DFDFDF]"
               }`}
             >
-              {name}
+              {t(menu.labelKey)}
             </button>
-            {openMenu === name && (
+            {openMenu === menu.id && (
               <div className="absolute left-0 top-full z-50">
                 <MenuDropdown
-                  items={menus[name]}
+                  items={menu.items}
                   onClose={() => setOpenMenu(null)}
                 />
               </div>
@@ -971,7 +1025,7 @@ export function TitleMenuBar() {
             type="button"
             onClick={() => void backend.windowMinimize()}
             className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#DFDFDF]"
-            title="Minimize"
+            title={t("window.minimize")}
           >
             <Minus size={12} strokeWidth={1.5} />
           </button>
@@ -982,7 +1036,7 @@ export function TitleMenuBar() {
               setMaximized(await backend.windowIsMaximized());
             }}
             className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#DFDFDF]"
-            title={maximized ? "Restore Down" : "Maximize"}
+            title={maximized ? t("window.restore") : t("window.maximize")}
           >
             {maximized ? (
               <Copy size={10} strokeWidth={1.5} />
@@ -998,7 +1052,7 @@ export function TitleMenuBar() {
               await backend.windowClose();
             }}
             className="w-[42px] h-full flex items-center justify-center text-[#1D1D1D] hover:bg-[#E81123] hover:text-white"
-            title="Close"
+            title={t("window.close")}
           >
             <X size={13} strokeWidth={1.5} />
           </button>

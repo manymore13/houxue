@@ -9,6 +9,7 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { usePlatform } from "../../hooks/usePlatform";
 import { useUiStore } from "../../stores/uiStore";
@@ -39,6 +40,7 @@ function formatDate(raw: string | null | undefined): string | null {
 }
 
 export function UpdateModal() {
+  const t = useT();
   const visible = useUiStore((s) => s.updateModalVisible);
   const setVisible = useUiStore((s) => s.setUpdateModalVisible);
 
@@ -92,13 +94,13 @@ export function UpdateModal() {
       <div className="w-[520px] max-w-[94vw] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl text-[12px] text-[#000000] flex flex-col max-h-[82vh]">
         {/* Header */}
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
-          <span className="font-semibold">Software Update</span>
+          <span className="font-semibold">{t("modal.update.title")}</span>
           <button
             type="button"
             disabled={isBusy}
             onClick={() => setVisible(false)}
             className="w-5 h-5 flex items-center justify-center rounded-[2px] hover:bg-[#DFDFDF] text-[#595959] disabled:opacity-40"
-            title={isBusy ? "Update in progress" : "Close"}
+            title={isBusy ? t("modal.update.inProgress") : t("common.close")}
           >
             <X size={13} />
           </button>
@@ -115,10 +117,10 @@ export function UpdateModal() {
                 <>
                   <div className="text-[14px] font-semibold flex items-center gap-2">
                     <Loader2 size={15} className="animate-spin text-[#2675BF]" />
-                    <span>Checking for updates...</span>
+                    <span>{t("modal.update.checking")}</span>
                   </div>
                   <div className="text-[11px] text-[#595959]">
-                    Current version: v{currentVersion}
+                    {t("modal.update.currentVersion", { version: currentVersion })}
                   </div>
                 </>
               )}
@@ -127,10 +129,10 @@ export function UpdateModal() {
                 <>
                   <div className="text-[14px] font-semibold flex items-center gap-1.5 text-[#1F7A38]">
                     <CheckCircle2 size={16} />
-                    <span>Houxue is up to date</span>
+                    <span>{t("modal.update.upToDate")}</span>
                   </div>
                   <div className="text-[11px] text-[#595959]">
-                    You are running the latest Stable release (v{currentVersion}).
+                    {t("modal.update.upToDateDesc", { version: currentVersion })}
                   </div>
                 </>
               )}
@@ -138,7 +140,7 @@ export function UpdateModal() {
               {(status === "available" || status === "downloading" || status === "installing") && (
                 <>
                   <div className="text-[14px] font-semibold">
-                    A new version of Houxue is available
+                    {t("modal.update.available")}
                   </div>
                   <div className="text-[12px] text-[#333333] flex flex-wrap items-center gap-2">
                     <span className="font-mono px-1.5 py-0.5 bg-[#F2F2F2] border border-[#D1D1D1] rounded-[2px] text-[11px]">
@@ -157,19 +159,19 @@ export function UpdateModal() {
                 <>
                   <div className="text-[14px] font-semibold flex items-center gap-1.5 text-[#C93B3B]">
                     <AlertCircle size={16} />
-                    <span>Update check or installation failed</span>
+                    <span>{t("modal.update.failed")}</span>
                   </div>
                   <div className="text-[11px] text-[#595959]">
-                    Current version: v{currentVersion}
+                    {t("modal.update.currentVersion", { version: currentVersion })}
                   </div>
                 </>
               )}
 
               {status === "idle" && (
                 <>
-                  <div className="text-[14px] font-semibold">Check for Houxue Updates</div>
+                  <div className="text-[14px] font-semibold">{t("modal.update.idle")}</div>
                   <div className="text-[11px] text-[#595959]">
-                    Current version: v{currentVersion}
+                    {t("modal.update.currentVersion", { version: currentVersion })}
                   </div>
                 </>
               )}
@@ -186,7 +188,7 @@ export function UpdateModal() {
           {/* Release Notes */}
           {notesHtml && (status === "available" || status === "downloading" || status === "installing" || status === "error") && (
             <div className="space-y-1">
-              <div className="text-[11px] font-semibold text-[#595959]">Release Notes</div>
+              <div className="text-[11px] font-semibold text-[#595959]">{t("modal.update.releaseNotes")}</div>
               <div
                 onClick={handleNotesClick}
                 className="max-h-[210px] overflow-y-auto p-3 bg-[#FAFAFA] border border-[#DCDCDC] rounded-[2px] text-[12px] leading-[1.55] select-text space-y-1.5 [&_h1]:text-[13px] [&_h1]:font-semibold [&_h2]:text-[12px] [&_h2]:font-semibold [&_h3]:text-[12px] [&_h3]:font-semibold [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_code]:font-mono [&_code]:text-[11px] [&_code]:bg-[#EFEFEF] [&_code]:px-1 [&_code]:rounded-[2px] [&_a]:text-[#2675BF] [&_a]:underline"
@@ -201,8 +203,8 @@ export function UpdateModal() {
               <div className="flex items-center justify-between text-[11px] text-[#333333]">
                 <span>
                   {status === "installing"
-                    ? "Verifying signature and installing update..."
-                    : "Downloading update package..."}
+                    ? t("modal.update.installing")
+                    : t("modal.update.downloading")}
                 </span>
                 <span className="font-mono text-[#595959]">
                   {progress
@@ -226,7 +228,7 @@ export function UpdateModal() {
                 />
               </div>
               <div className="text-[11px] text-[#787878]">
-                Open files and session state are saved automatically before restarting.
+                {t("modal.update.autoSaveHint")}
               </div>
             </div>
           )}
@@ -235,17 +237,17 @@ export function UpdateModal() {
           <div className="pt-1 text-[11px] text-[#6E6E6E] flex items-center justify-between gap-2 border-t border-[#EEEEEE]">
             <span>
               {canAutoInstall
-                ? "Prefer a manual install?"
+                ? t("modal.update.manualHint")
                 : isMobile
-                  ? "Download the latest signed Android APK from GitHub Releases."
-                  : "This build cannot install updates in place — download the installer from GitHub Releases."}
+                  ? t("modal.update.mobileHint")
+                  : t("modal.update.noInPlace")}
             </span>
             <button
               type="button"
               onClick={() => void openReleasePage()}
               className="inline-flex items-center gap-1 text-[#2675BF] hover:underline shrink-0"
             >
-              <span>Open GitHub Releases</span>
+              <span>{t("modal.update.openReleases")}</span>
               <ExternalLink size={11} />
             </button>
           </div>
@@ -260,7 +262,7 @@ export function UpdateModal() {
                 onClick={() => void skipCurrentUpdate()}
                 className="px-2.5 py-1 text-[11px] text-[#595959] hover:text-[#000000] hover:bg-[#DFDFDF] rounded-[3px]"
               >
-                Skip This Version
+                {t("modal.update.skip")}
               </button>
             )}
           </div>
@@ -273,7 +275,7 @@ export function UpdateModal() {
                 className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-[#B5B5B5] text-[#1D1D1D] rounded-[3px] hover:bg-[#EAEAEA]"
               >
                 <RefreshCw size={11} />
-                <span>Check Again</span>
+                <span>{t("modal.update.checkAgain")}</span>
               </button>
             )}
 
@@ -284,7 +286,7 @@ export function UpdateModal() {
                   onClick={() => setVisible(false)}
                   className="px-3 py-1 bg-white border border-[#B5B5B5] text-[#1D1D1D] rounded-[3px] hover:bg-[#EAEAEA]"
                 >
-                  Remind Me Later
+                  {t("modal.update.remindLater")}
                 </button>
                 <button
                   type="button"
@@ -294,10 +296,10 @@ export function UpdateModal() {
                   {canAutoInstall ? <Download size={12} /> : <ExternalLink size={12} />}
                   <span>
                     {canAutoInstall
-                      ? "Update & Restart"
+                      ? t("modal.update.updateAndRestart")
                       : isMobile
-                        ? "Download APK"
-                        : "Open Release Page"}
+                        ? t("modal.update.downloadApk")
+                        : t("modal.update.openReleasePage")}
                   </span>
                 </button>
               </>
@@ -310,7 +312,7 @@ export function UpdateModal() {
                 onClick={() => setVisible(false)}
                 className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] font-medium disabled:opacity-50"
               >
-                {isBusy ? "Updating..." : "Close"}
+                {isBusy ? t("modal.update.updating") : t("common.close")}
               </button>
             )}
           </div>

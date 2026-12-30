@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useT } from "./i18n";
 import { backend } from "./services/backend";
 import {
   isSessionHydrated,
@@ -59,6 +60,7 @@ import { ToastContainer } from "./components/chrome/ToastContainer";
 import { ContextMenuHost } from "./components/common/ContextMenu";
 
 export default function App() {
+  const t = useT();
   useGlobalShortcuts();
   useLongPressMenu();
 
@@ -74,6 +76,7 @@ export default function App() {
   const htmlPreviewMode = useUiStore((s) => s.htmlPreviewMode);
   const previewCentered = useUiStore((s) => s.previewCentered);
   const theme = useUiStore((s) => s.theme);
+  const language = useUiStore((s) => s.language);
   const uiFontFamily = useUiStore((s) => s.uiFontFamily);
   const uiFontSize = useUiStore((s) => s.uiFontSize);
   const editorFontFamily = useUiStore((s) => s.editorFontFamily);
@@ -138,6 +141,11 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  // Apply active UI language to root element
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   // Apply IDE UI font family and size to root CSS variables
   useEffect(() => {
@@ -332,6 +340,7 @@ export default function App() {
     htmlPreviewMode,
     previewCentered,
     theme,
+    language,
     uiFontFamily,
     uiFontSize,
     editorFontFamily,
@@ -462,7 +471,7 @@ export default function App() {
               <div
                 onPointerDown={startLeftDrag}
                 onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
-                title="Drag to resize sidebar, double-click to reset"
+                title={t("app.resizeSidebar")}
                 className={`houxue-no-print houxue-splitter-v ${draggingLeft ? "dragging" : ""}`}
               />
             )}
@@ -478,7 +487,7 @@ export default function App() {
               <div
                 onPointerDown={startBottomDrag}
                 onDoubleClick={() => setBottomHeight(DEFAULT_BOTTOM_HEIGHT)}
-                title="Drag to resize panel height, double-click to reset"
+                title={t("app.resizePanel")}
                 className={`houxue-no-print houxue-splitter-h ${draggingBottom ? "dragging" : ""}`}
               />
               <section

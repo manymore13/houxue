@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { RefreshCw, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useLocalHistoryStore } from "../../stores/localHistoryStore";
@@ -7,6 +8,7 @@ import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 export function InvalidateCachesModal() {
+  const t = useT();
   const visible = useUiStore((s) => s.invalidateCachesVisible);
   const setVisible = useUiStore((s) => s.setInvalidateCachesVisible);
   const pushToast = useUiStore((s) => s.pushToast);
@@ -37,9 +39,9 @@ export function InvalidateCachesModal() {
         useWorkspaceStore.getState().clearRecentWorkspaces();
       }
       setVisible(false);
-      pushToast("success", "Caches invalidated and workspace refreshed");
+      pushToast("success", t("modal.caches.done"));
     } catch (err) {
-      pushToast("error", `Failed to invalidate caches: ${String(err)}`);
+      pushToast("error", t("modal.caches.failed", { error: String(err) }));
     } finally {
       setBusy(false);
     }
@@ -56,7 +58,7 @@ export function InvalidateCachesModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-semibold">
             <RefreshCw size={13} className="text-[#2675BF]" />
-            <span>Invalidate Caches</span>
+            <span>{t("modal.caches.title")}</span>
           </div>
           <button
             type="button"
@@ -69,7 +71,7 @@ export function InvalidateCachesModal() {
 
         <div className="p-4 bg-white space-y-3">
           <p className="text-[#333333] leading-relaxed">
-            The selected caches will be invalidated and rebuilt immediately. Unsaved changes in open editors will be reloaded from disk if enabled below.
+            {t("modal.caches.desc")}
           </p>
 
           <div className="space-y-2 pt-1">
@@ -79,7 +81,7 @@ export function InvalidateCachesModal() {
                 checked={reloadFiles}
                 onChange={(e) => setReloadFiles(e.target.checked)}
               />
-              <span>Reload all open editor buffers from disk</span>
+              <span>{t("modal.caches.reloadFiles")}</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -87,7 +89,7 @@ export function InvalidateCachesModal() {
                 checked={refreshTreeAndGit}
                 onChange={(e) => setRefreshTreeAndGit(e.target.checked)}
               />
-              <span>Refresh Project tree and Git repository index</span>
+              <span>{t("modal.caches.refreshTree")}</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -95,7 +97,7 @@ export function InvalidateCachesModal() {
                 checked={clearLocalHistory}
                 onChange={(e) => setClearLocalHistory(e.target.checked)}
               />
-              <span>Clear file system Local History snapshots</span>
+              <span>{t("modal.caches.clearHistory")}</span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -103,7 +105,7 @@ export function InvalidateCachesModal() {
                 checked={clearRecent}
                 onChange={(e) => setClearRecent(e.target.checked)}
               />
-              <span>Clear Recent Projects list</span>
+              <span>{t("modal.caches.clearRecent")}</span>
             </label>
           </div>
         </div>
@@ -115,14 +117,14 @@ export function InvalidateCachesModal() {
             onClick={() => void handleRun()}
             className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium"
           >
-            {busy ? "Refreshing..." : "Invalidate and Refresh"}
+            {busy ? t("modal.caches.refreshing") : t("modal.caches.confirm")}
           </button>
           <button
             type="button"
             onClick={() => setVisible(false)}
             className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
         </div>
       </div>

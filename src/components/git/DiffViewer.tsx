@@ -11,6 +11,7 @@ import {
 } from "@codemirror/merge";
 import { ArrowUp, ArrowDown, ChevronDown, HelpCircle } from "lucide-react";
 import type { GitDiffPayload } from "../../types/models";
+import { useT } from "../../i18n";
 import { openContextMenu } from "../../stores/contextMenuStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -43,14 +44,17 @@ function computeDiffStats(
 export function DiffViewer({
   diff,
   loading,
-  oldLabel = "HEAD",
-  newLabel = "Current version",
+  oldLabel,
+  newLabel,
 }: {
   diff: GitDiffPayload | null;
   loading?: boolean;
   oldLabel?: string;
   newLabel?: string;
 }) {
+  const t = useT();
+  const resolvedOldLabel = oldLabel ?? t("git.diff.oldDefault");
+  const resolvedNewLabel = newLabel ?? t("git.diff.newDefault");
   const diffMode = useGitStore((s) => s.diffMode);
   const setDiffMode = useGitStore((s) => s.setDiffMode);
   const storeDiffLoading = useGitStore((s) => s.diffLoading);
@@ -157,7 +161,7 @@ export function DiffViewer({
   if (effectiveLoading) {
     return (
       <div className="h-full flex items-center justify-center text-[12px] text-[#787878] bg-[#FFFFFF]">
-        Loading diff...
+        {t("git.diff.loading")}
       </div>
     );
   }
@@ -165,7 +169,7 @@ export function DiffViewer({
   if (!diff) {
     return (
       <div className="h-full flex items-center justify-center text-[12px] text-[#787878] bg-[#FFFFFF]">
-        Select a file in Local Changes to view diff
+        {t("git.diff.empty")}
       </div>
     );
   }
@@ -177,7 +181,7 @@ export function DiffViewer({
   if (diff.isLarge) {
     return (
       <div className="h-full flex items-center justify-center text-[12px] text-[#787878] bg-[#FFFFFF]">
-        Diff exceeds 1MB limit ({diff.path})
+        {t("git.diff.tooLarge", { path: diff.path })}
       </div>
     );
   }
@@ -194,7 +198,7 @@ export function DiffViewer({
             type="button"
             onClick={() => jumpChunk("prev")}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center shrink-0"
-            title="Previous Difference (Shift+F7)"
+            title={t("git.diff.prev")}
           >
             <ArrowUp size={13} strokeWidth={1.6} />
           </button>
@@ -202,7 +206,7 @@ export function DiffViewer({
             type="button"
             onClick={() => jumpChunk("next")}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center shrink-0"
-            title="Next Difference (F7)"
+            title={t("git.diff.next")}
           >
             <ArrowDown size={13} strokeWidth={1.6} />
           </button>
@@ -214,9 +218,9 @@ export function DiffViewer({
             type="button"
             onClick={() => setDiffMode(diffMode === "unified" ? "side-by-side" : "unified")}
             className="idea-control-surface h-[20px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[2px] flex items-center gap-1.5 text-[11px] text-[#000000] whitespace-nowrap shrink-0"
-            title="Switch Diff Viewer Mode"
+            title={t("git.diff.switchMode")}
           >
-            <span>{diffMode === "unified" ? "Unified viewer" : "Side-by-side viewer"}</span>
+            <span>{diffMode === "unified" ? t("git.diff.unified") : t("git.diff.sideBySide")}</span>
             <ChevronDown size={10} className="text-[#6E6E6E] shrink-0" />
           </button>
 
@@ -226,21 +230,21 @@ export function DiffViewer({
               const rect = e.currentTarget.getBoundingClientRect();
               openContextMenu(rect.left, rect.bottom + 2, [
                 {
-                  label: "Highlight lines",
+                  label: t("git.diff.highlightLines"),
                   checked: highlightMode === "lines",
                   onClick: () => setHighlightMode("lines"),
                 },
                 {
-                  label: "Highlight words",
+                  label: t("git.diff.highlightWords"),
                   checked: highlightMode === "words",
                   onClick: () => setHighlightMode("words"),
                 },
               ]);
             }}
             className="idea-control-surface h-[20px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[2px] hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[#000000] whitespace-nowrap shrink-0"
-            title="Diff highlighting level"
+            title={t("git.diff.highlightLevel")}
           >
-            <span>{highlightMode === "lines" ? "Highlight lines" : "Highlight words"}</span>
+            <span>{highlightMode === "lines" ? t("git.diff.highlightLines") : t("git.diff.highlightWords")}</span>
             <ChevronDown size={10} className="text-[#6E6E6E] shrink-0" />
           </button>
 
@@ -250,7 +254,7 @@ export function DiffViewer({
               setCollapseUnchanged((v) => {
                 const next = !v;
                 setStatusMessage(
-                  next ? "Diff: Collapsed unchanged regions" : "Diff: Showing full file context",
+                  next ? t("git.diff.collapsedMsg") : t("git.diff.expandedMsg"),
                 );
                 return next;
               });
@@ -258,17 +262,15 @@ export function DiffViewer({
             className={`w-[22px] h-[20px] rounded-[3px] hidden lg:flex items-center justify-center shrink-0 ${
               !collapseUnchanged ? "bg-[#D5D5D5] text-[#000000]" : "hover:bg-[#DFDFDF] text-[#6E6E6E]"
             }`}
-            title={collapseUnchanged ? "Show full file context" : "Collapse unchanged lines"}
+            title={collapseUnchanged ? t("git.diff.expandCtx") : t("git.diff.collapseCtx")}
           >
             <IdeaSettingsIcon size={13} />
           </button>
           <button
             type="button"
-            onClick={() =>
-              setStatusMessage("Diff Viewer: Click ↑/↓ to jump differences · Toggle Unified / Side-by-side")
-            }
+            onClick={() => setStatusMessage(t("git.diff.helpMsg"))}
             className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] hidden lg:flex items-center justify-center shrink-0"
-            title="Diff Shortcuts Help"
+            title={t("git.diff.helpTitle")}
           >
             <HelpCircle size={13} strokeWidth={1.5} />
           </button>
@@ -276,7 +278,9 @@ export function DiffViewer({
 
         <div className="flex items-center gap-2 shrink-0 whitespace-nowrap text-[11px] text-[#595959]">
           <span>
-            {stats.hunks} {stats.hunks === 1 ? "difference" : "differences"}
+            {stats.hunks === 1
+              ? t("git.diff.diffCountOne", { count: stats.hunks })
+              : t("git.diff.diffCountMany", { count: stats.hunks })}
           </span>
         </div>
       </div>
@@ -285,7 +289,7 @@ export function DiffViewer({
       <div className="px-2.5 py-1 bg-[#F2F2F2] border-b border-[#D1D1D1] text-[11.5px] leading-[1.45] shrink-0 select-none overflow-hidden">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-medium text-[#000000] whitespace-nowrap shrink-0">{oldLabel}</span>
+            <span className="font-medium text-[#000000] whitespace-nowrap shrink-0">{resolvedOldLabel}</span>
             <span className="text-[#787878] truncate">{diff.path}</span>
           </div>
           <span
@@ -297,7 +301,7 @@ export function DiffViewer({
           </span>
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[#000000] truncate">{newLabel}</span>
+          <span className="text-[#000000] truncate">{resolvedNewLabel}</span>
           <span
             className={`font-semibold text-[11px] shrink-0 ${
               newEol === "CRLF" ? "text-[#C93B3B]" : "text-[#2675BF]"

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { useT } from "../../i18n";
 import { persistSessionNow } from "../../services/sessionPersistence";
 import { useUiStore } from "../../stores/uiStore";
 import { extractBaseName } from "../../stores/workspaceStore";
 import { openProjectInNewWindow, openProjectInThisWindow } from "../../utils/openProject";
 
 export function OpenProjectModal() {
+  const t = useT();
   const pending = useUiStore((s) => s.pendingOpenProject);
   const setPending = useUiStore((s) => s.setPendingOpenProject);
   const updateSettings = useUiStore((s) => s.updateSettings);
@@ -39,7 +41,11 @@ export function OpenProjectModal() {
   if (!pending) return null;
 
   const projectName = extractBaseName(pending.path) || pending.path;
-  const dialogTitle = pending.title || "Open Project";
+  const dialogTitle = pending.title
+    ? pending.title === "New Project"
+      ? t("modal.openProject.newTitle")
+      : pending.title
+    : t("modal.openProject.title");
 
   const handleThisWindow = async () => {
     if (busy) return;
@@ -80,7 +86,7 @@ export function OpenProjectModal() {
           type="button"
           disabled={busy}
           onClick={() => setPending(null)}
-          aria-label="Close"
+          aria-label={t("common.close")}
           className="absolute top-2 right-2 w-5 h-5 flex items-center justify-center rounded-[2px] hover:bg-[#DFDFDF] text-[#595959] disabled:opacity-40"
         >
           <X size={13} />
@@ -109,7 +115,7 @@ export function OpenProjectModal() {
               className="mt-1.5 text-[12px] text-[#333333] leading-relaxed break-words"
               title={pending.path}
             >
-              Where would you like to open the project &apos;{projectName}&apos;?
+              {t("modal.openProject.question", { name: projectName })}
             </p>
 
             <label className="mt-3.5 inline-flex items-center gap-2 cursor-pointer text-[12px] text-[#333333]">
@@ -120,7 +126,7 @@ export function OpenProjectModal() {
                 onChange={(e) => setDontAskAgain(e.target.checked)}
                 className="accent-[#3672B8]"
               />
-              <span>Don&apos;t ask again</span>
+              <span>{t("modal.openProject.dontAsk")}</span>
             </label>
           </div>
         </div>
@@ -133,7 +139,7 @@ export function OpenProjectModal() {
             onClick={() => void handleThisWindow()}
             className="px-3.5 py-1 idea-btn-primary font-medium disabled:opacity-50"
           >
-            This Window
+            {t("modal.openProject.thisWindow")}
           </button>
           <button
             type="button"
@@ -141,7 +147,7 @@ export function OpenProjectModal() {
             onClick={() => void handleNewWindow()}
             className="px-3.5 py-1 idea-btn-default disabled:opacity-50"
           >
-            New Window
+            {t("modal.openProject.newWindow")}
           </button>
           <button
             type="button"
@@ -149,7 +155,7 @@ export function OpenProjectModal() {
             onClick={() => setPending(null)}
             className="px-3.5 py-1 idea-btn-default disabled:opacity-50"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
         </div>
       </div>

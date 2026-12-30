@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ExternalLink, Eye, EyeOff, KeyRound, Pencil, Trash2, UserCheck, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { useUiStore } from "../../stores/uiStore";
 import type { GitCredentialSummary, GitIdentity } from "../../types/models";
@@ -88,6 +89,7 @@ export function GitCredentialsSection() {
   const pushToast = useUiStore((s) => s.pushToast);
 
   const [credentials, setCredentials] = useState<GitCredentialSummary[]>([]);
+  const t = useT();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -232,7 +234,7 @@ export function GitCredentialsSection() {
       await backend.deleteGitCredential(targetHost);
       setConfirmDelete(null);
       await refresh();
-      pushToast("info", `Removed credentials for ${targetHost}`);
+      pushToast("info", t("modal.gitCred.removed", { host: targetHost }));
     } catch (err) {
       setError(String(err));
     }
@@ -240,14 +242,14 @@ export function GitCredentialsSection() {
 
   const hostStatusText =
     trimmedHost === ""
-      ? "Accepts hostname or HTTPS repo URL (auto-extracts host)"
+      ? t("modal.gitCred.hostHintEmpty")
       : sshHostDetected
-        ? "SSH remotes use your system SSH agent, not HTTPS tokens."
+        ? t("modal.gitCred.hostHintSsh")
         : !effectiveHost
-          ? "Invalid host or URL"
+          ? t("modal.gitCred.hostHintInvalid")
           : existingCredential
-            ? `Will update existing credential for ${effectiveHost}`
-            : `Will save as ${effectiveHost}`;
+            ? t("modal.gitCred.hostHintUpdate", { host: effectiveHost })
+            : t("modal.gitCred.hostHintSave", { host: effectiveHost });
 
   const hostStatusClass =
     trimmedHost === ""
@@ -262,22 +264,20 @@ export function GitCredentialsSection() {
     <div className="space-y-3.5">
       {/* Author identity */}
       <div className="pb-1.5 border-b border-[#E5E5E5]">
-        <h3 className="text-[13px] font-semibold">Git Author Identity</h3>
+        <h3 className="text-[13px] font-semibold">{t("modal.gitCred.identityTitle")}</h3>
         <p className="text-[11px] text-[#787878] mt-0.5">
-          Used as commit author on mobile or when a repository has no local{" "}
-          <span className="font-mono">user.name</span> /{" "}
-          <span className="font-mono">user.email</span> configured.
+          {t("modal.gitCred.identityDesc")}
         </p>
       </div>
 
       <div className="border border-[#D9D9D9] rounded-[2px] p-2.5 space-y-2 bg-[#FAFAFA]">
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#333333]">
           <UserCheck size={12} className="text-[#6E6E6E]" />
-          <span>Default commit author</span>
+          <span>{t("modal.gitCred.defaultAuthor")}</span>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-0.5">
-            <span className="block text-[11px] text-[#595959]">Name</span>
+            <span className="block text-[11px] text-[#595959]">{t("modal.gitCred.name")}</span>
             <input
               type="text"
               value={authorName}
@@ -297,7 +297,7 @@ export function GitCredentialsSection() {
             />
           </label>
           <label className="space-y-0.5">
-            <span className="block text-[11px] text-[#595959]">Email</span>
+            <span className="block text-[11px] text-[#595959]">{t("modal.gitCred.email")}</span>
             <input
               type="email"
               value={authorEmail}
@@ -321,15 +321,15 @@ export function GitCredentialsSection() {
           {savedIdentity && !isIdentityDirty ? (
             <span className="inline-flex items-center gap-1 text-[10px] text-[#8A8A8A]">
               <Check size={11} className="text-[#389E47]" />
-              <span>Saved locally; active for new commits and tags.</span>
+              <span>{t("modal.gitCred.savedLocally")}</span>
             </span>
           ) : isIdentityDirty ? (
             <span className="text-[10px] text-[#8A8A8A]">
-              Unsaved changes; takes effect immediately once saved.
+              {t("modal.gitCred.unsaved")}
             </span>
           ) : (
             <span className="text-[10px] text-[#8A8A8A]">
-              Stored locally; takes effect immediately for new commits and tags.
+              {t("modal.gitCred.savedLocally")}
             </span>
           )}
           <button
@@ -338,7 +338,7 @@ export function GitCredentialsSection() {
             onClick={() => void handleSaveIdentity()}
             className="px-3 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium shrink-0"
           >
-            {savingIdentity ? "Saving…" : "Save Identity"}
+            {savingIdentity ? t("modal.gitCred.saving") : t("modal.gitCred.saveIdentity")}
           </button>
         </div>
         {identityError && (
@@ -349,10 +349,9 @@ export function GitCredentialsSection() {
       </div>
 
       <div className="pb-1.5 border-b border-[#E5E5E5]">
-        <h3 className="text-[13px] font-semibold">Git Credentials</h3>
+        <h3 className="text-[13px] font-semibold">{t("modal.gitCred.title")}</h3>
         <p className="text-[11px] text-[#787878] mt-0.5">
-          Personal access tokens are stored on this device only and applied to
-          matching HTTPS remotes. Tokens are never shown in full.
+          {t("modal.gitCred.desc")}
         </p>
       </div>
 
@@ -363,12 +362,12 @@ export function GitCredentialsSection() {
             <KeyRound size={12} className="text-[#6E6E6E]" />
             <span>
               {existingCredential
-                ? `Update credential (${existingCredential.host})`
-                : "Add credential"}
+                ? t("modal.gitCred.updateTitle", { host: existingCredential.host })
+                : t("modal.gitCred.addTitle")}
             </span>
           </div>
           <div className="flex items-center gap-1">
-            <span className="text-[10px] text-[#8A8A8A]">Quick fill</span>
+            <span className="text-[10px] text-[#8A8A8A]">{t("modal.gitCred.quickFill")}</span>
             {HOST_PRESETS.map((preset) => (
               <button
                 key={preset.id}
@@ -388,7 +387,7 @@ export function GitCredentialsSection() {
         </div>
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-0.5">
-            <span className="block text-[11px] text-[#595959]">Host</span>
+            <span className="block text-[11px] text-[#595959]">{t("modal.gitCred.host")}</span>
             <input
               type="text"
               value={host}
@@ -411,7 +410,7 @@ export function GitCredentialsSection() {
             </span>
           </label>
           <label className="space-y-0.5">
-            <span className="block text-[11px] text-[#595959]">Username</span>
+            <span className="block text-[11px] text-[#595959]">{t("modal.gitCred.username")}</span>
             <input
               ref={usernameRef}
               type="text"
@@ -431,20 +430,20 @@ export function GitCredentialsSection() {
               className={`${INPUT_CLASS} font-mono`}
             />
             <span className="block text-[10px] text-[#8A8A8A] truncate">
-              {activePreset?.usernameHint ?? "Account username for this host"}
+              {activePreset?.usernameHint ?? ""}
             </span>
           </label>
         </div>
         <label className="space-y-0.5 block">
           <span className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-[#595959]">Personal Access Token</span>
+            <span className="text-[11px] text-[#595959]">{t("modal.gitCred.token")}</span>
             {activePreset && (
               <button
                 type="button"
                 onClick={() => void backend.openExternalUrl(activePreset.tokenUrl)}
                 className="inline-flex items-center gap-0.5 text-[10px] text-[#2675BF] hover:underline"
               >
-                Create token on {activePreset.label}
+                {t("modal.gitCred.createTokenOn", { label: activePreset.label })}
                 <ExternalLink size={9} />
               </button>
             )}
@@ -472,8 +471,8 @@ export function GitCredentialsSection() {
               type="button"
               onClick={() => setShowToken((v) => !v)}
               className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-[#787878] hover:text-[#000000] rounded-[2px]"
-              title={showToken ? "Hide token" : "Show token"}
-              aria-label={showToken ? "Hide token" : "Show token"}
+              title={showToken ? t("modal.gitCred.hideToken") : t("modal.gitCred.showToken")}
+              aria-label={showToken ? t("modal.gitCred.hideToken") : t("modal.gitCred.showToken")}
             >
               {showToken ? <EyeOff size={12} /> : <Eye size={12} />}
             </button>
@@ -481,12 +480,12 @@ export function GitCredentialsSection() {
         </label>
         {activePreset && (
           <div className="text-[10px] text-[#6E6E6E] bg-[#F2F7FC] border border-[#CFE0F0] rounded-[2px] px-2 py-1">
-            Required scope: {activePreset.scopeHint} Copy the token immediately—most hosts show it only once.
+            {activePreset.scopeHint}
           </div>
         )}
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10px] text-[#8A8A8A]">
-            Saving an existing host replaces its token.
+            {t("modal.gitCred.replaceHint")}
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
             {hasFormContent && (
@@ -496,7 +495,7 @@ export function GitCredentialsSection() {
                 disabled={saving}
                 className="px-2.5 py-1 bg-white border border-[#C4C4C4] text-[#333333] rounded-[3px] hover:bg-[#EAEAEA] disabled:opacity-50"
               >
-                Clear
+                {t("common.clear")}
               </button>
             )}
             <button
@@ -507,11 +506,11 @@ export function GitCredentialsSection() {
             >
               {saving
                 ? existingCredential
-                  ? "Updating…"
-                  : "Saving…"
+                  ? t("modal.gitCred.updating")
+                  : t("modal.gitCred.saving")
                 : existingCredential
-                  ? "Update"
-                  : "Save"}
+                  ? t("modal.gitCred.update")
+                  : t("common.save")}
             </button>
           </div>
         </div>
@@ -528,10 +527,10 @@ export function GitCredentialsSection() {
         <table className="w-full text-[11px] border-collapse">
           <thead>
             <tr className="bg-[#F2F2F2] border-b border-[#D9D9D9] text-[#595959]">
-              <th className="py-1.5 px-2.5 text-left font-medium">Host</th>
-              <th className="py-1.5 px-2.5 text-left font-medium">Username</th>
+              <th className="py-1.5 px-2.5 text-left font-medium">{t("modal.gitCred.host")}</th>
+              <th className="py-1.5 px-2.5 text-left font-medium">{t("modal.gitCred.username")}</th>
               <th className="py-1.5 px-2.5 text-left font-medium">Token</th>
-              <th className="py-1.5 px-2.5 text-left font-medium w-32">Updated</th>
+              <th className="py-1.5 px-2.5 text-left font-medium w-32">{t("modal.gitCred.colUpdated")}</th>
               <th className="py-1.5 px-1.5 w-20" />
             </tr>
           </thead>
@@ -556,15 +555,15 @@ export function GitCredentialsSection() {
                         type="button"
                         onClick={() => void handleDelete(cred.host)}
                         className="px-1.5 py-0.5 rounded-[2px] bg-[#C93B3B] text-white hover:bg-[#A82F2F]"
-                        title="Confirm removal"
+                        title={t("common.delete")}
                       >
-                        Delete
+                        {t("common.delete")}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDelete(null)}
                         className="p-0.5 text-[#787878] hover:text-[#000000] rounded-[2px] hover:bg-[#DFDFDF]"
-                        title="Cancel"
+                        title={t("common.cancel")}
                       >
                         <X size={11} />
                       </button>
@@ -597,7 +596,7 @@ export function GitCredentialsSection() {
             {credentials.length === 0 && (
               <tr>
                 <td colSpan={5} className="py-4 text-center text-[#787878]">
-                  {loading ? "Loading…" : "No stored credentials yet"}
+                  {loading ? t("common.loading") : t("modal.gitCred.empty")}
                 </td>
               </tr>
             )}
@@ -606,8 +605,7 @@ export function GitCredentialsSection() {
       </div>
 
       <p className="text-[11px] text-[#787878]">
-        Tokens apply to <span className="font-mono">HTTPS</span> remotes for clone, fetch, pull, and push (
-        <span className="font-mono">git@host:</span> SSH remotes use your system SSH agent). Changes take effect immediately without clicking OK or Apply.
+        {t("modal.gitCred.footerHint")}
       </p>
     </div>
   );

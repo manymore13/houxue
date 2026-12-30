@@ -1,9 +1,11 @@
 import { Minus, Hash } from "lucide-react";
+import { useT } from "../../i18n";
 import { extractMarkdownOutline, useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { IdeaToolStructureIcon } from "../icons/IdeaIcons";
 
 export function OutlinePanel() {
+  const t = useT();
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
   const requestJumpToLine = useEditorStore((s) => s.requestJumpToLine);
@@ -21,13 +23,13 @@ export function OutlinePanel() {
       <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
         <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#000000]">
           <IdeaToolStructureIcon size={13} />
-          <span>Structure</span>
+          <span>{t("outline.title")}</span>
         </div>
         <button
           type="button"
           onClick={() => setLeftOpen(false)}
           className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] text-[#6E6E6E] flex items-center justify-center"
-          title="Hide (Shift+Esc)"
+          title={t("outline.hideTitle")}
         >
           <Minus size={13} strokeWidth={1.6} />
         </button>
@@ -36,10 +38,10 @@ export function OutlinePanel() {
       <div className="flex-1 overflow-y-auto py-1 bg-[#FFFFFF]">
         {!isMd ? (
           <div className="p-3 text-[12px] text-[#787878]">
-            Open a Markdown document to view its structure
+            {t("outline.emptyNonMd")}
           </div>
         ) : headings.length === 0 ? (
-          <div className="p-3 text-[12px] text-[#787878]">No headings found</div>
+          <div className="p-3 text-[12px] text-[#787878]">{t("outline.emptyNoHeadings")}</div>
         ) : (
           headings.map((h, i) => (
             <button
@@ -50,7 +52,7 @@ export function OutlinePanel() {
                 if (activeTab) requestJumpToLine(activeTab.path, h.line);
               }}
               className="w-full h-[22px] pr-2 text-left flex items-center gap-1.5 hover:bg-[#EDF5FC] text-[12px] text-[#000000]"
-              title={`Line ${h.line}: ${h.text}`}
+              title={t("outline.headingTitle", { line: h.line, text: h.text })}
             >
               <Hash size={11} strokeWidth={1.6} className="text-[#4083C9] shrink-0" />
               <span className="truncate flex-1">{h.text}</span>

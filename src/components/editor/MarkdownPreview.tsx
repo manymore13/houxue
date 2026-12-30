@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AlignCenter, Copy, ExternalLink, FileCode, Link2, TextSelect } from "lucide-react";
+import { useT } from "../../i18n";
 import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
 import { exportMarkdownToHtml } from "../../utils/exportHtml";
 import { openMarkdownLink, slugifyHeading } from "../../utils/markdownLinks";
@@ -16,6 +17,7 @@ interface Props {
 }
 
 export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll }: Props) {
+  const t = useT();
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [html, setHtml] = useState("");
@@ -229,7 +231,7 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
     const linkItems: ContextMenuItem[] = rawHref
       ? [
           {
-            label: "Open Link",
+            label: t("md.ctx.openLink"),
             icon: <ExternalLink size={13} strokeWidth={1.6} />,
             onClick: () => {
               void openMarkdownLink(rawHref, {
@@ -240,12 +242,12 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
             },
           },
           {
-            label: "Copy Link Address",
+            label: t("md.ctx.copyLink"),
             icon: <Link2 size={13} strokeWidth={1.6} />,
             onClick: async () => {
               try {
                 await navigator.clipboard?.writeText(rawHref);
-                ui.setStatusMessage(`Copied link: ${rawHref}`);
+                ui.setStatusMessage(t("md.ctx.copiedLink", { url: rawHref }));
               } catch {
                 // ignore
               }
@@ -258,7 +260,7 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
     openContextMenu(e.clientX, e.clientY, [
       ...linkItems,
       {
-        label: "Copy",
+        label: t("md.ctx.copy"),
         shortcut: "Ctrl+C",
         icon: <Copy size={13} strokeWidth={1.6} />,
         disabled: selectedText.length === 0,
@@ -271,7 +273,7 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
         },
       },
       {
-        label: "Select All",
+        label: t("md.ctx.selectAll"),
         icon: <TextSelect size={13} strokeWidth={1.6} />,
         onClick: () => {
           const el = contentRef.current;
@@ -285,39 +287,39 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
       },
       { divider: true },
       {
-        label: "Export as HTML...",
+        label: t("md.ctx.exportHtml"),
         icon: <FileCode size={13} strokeWidth={1.6} />,
         onClick: async () => {
           try {
             const saved = await exportMarkdownToHtml(fileName, path, content);
-            if (saved) ui.pushToast("success", `Exported HTML: ${saved}`);
+            if (saved) ui.pushToast("success", t("status.exportedHtml", { path: saved }));
           } catch (err) {
-            ui.pushToast("error", `Export failed: ${String(err)}`);
+            ui.pushToast("error", t("status.exportFailed", { error: String(err) }));
           }
         },
       },
       {
-        label: "Centered Reading Width",
+        label: t("md.ctx.centeredWidth"),
         icon: <AlignCenter size={13} strokeWidth={1.6} />,
         checked: previewCentered,
         onClick: () => ui.togglePreviewCentered(),
       },
       { divider: true },
       {
-        label: "View Mode",
+        label: t("md.ctx.viewMode"),
         children: [
           {
-            label: "Editor Only",
+            label: t("md.ctx.editOnly"),
             checked: markdownMode === "edit",
             onClick: () => ui.setMarkdownMode("edit"),
           },
           {
-            label: "Editor and Preview",
+            label: t("md.ctx.split"),
             checked: markdownMode === "split",
             onClick: () => ui.setMarkdownMode("split"),
           },
           {
-            label: "Preview Only",
+            label: t("md.ctx.previewOnly"),
             checked: markdownMode === "preview",
             onClick: () => ui.setMarkdownMode("preview"),
           },

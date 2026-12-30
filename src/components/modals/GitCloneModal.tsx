@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FolderOpen, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { usePlatform } from "../../hooks/usePlatform";
 import { useUiStore } from "../../stores/uiStore";
@@ -36,6 +37,7 @@ const INPUT_CLASS =
 
 /** Clone a repository into the managed workspace (mobile) or a chosen folder (desktop). */
 export function GitCloneModal() {
+  const t = useT();
   const open = useUiStore((s) => s.gitCloneModalOpen);
   const setOpen = useUiStore((s) => s.setGitCloneModalOpen);
   const pushToast = useUiStore((s) => s.pushToast);
@@ -109,15 +111,15 @@ export function GitCloneModal() {
     const name = folderName.trim();
 
     if (!cleanUrl) {
-      setError("Repository URL is required.");
+      setError(t("modal.gitClone.urlRequired"));
       return;
     }
     if (!parent) {
-      setError("Choose a parent directory for the clone.");
+      setError(t("modal.gitClone.parentRequired"));
       return;
     }
     if (!name) {
-      setError("Folder name is required.");
+      setError(t("modal.gitClone.folderRequired"));
       return;
     }
 
@@ -131,7 +133,7 @@ export function GitCloneModal() {
         branch.trim() || undefined,
       )) || target;
 
-      pushToast("success", `Cloned into ${clonedPath}`);
+      pushToast("success", t("modal.gitClone.cloned", { path: clonedPath }));
       setOpen(false);
       await requestOpenProject(clonedPath, { title: "New Project" });
     } catch (err) {
@@ -154,7 +156,7 @@ export function GitCloneModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-semibold">
             <Download size={14} className="text-[#2675BF]" />
-            <span>Clone Repository</span>
+            <span>{t("modal.gitClone.title")}</span>
           </div>
           <button
             type="button"
@@ -168,8 +170,8 @@ export function GitCloneModal() {
 
         <div className="p-3.5 bg-white space-y-3">
           <Field
-            label="Repository URL"
-            hint="HTTPS or git@ — saved credentials apply"
+            label={t("modal.gitClone.urlLabel")}
+            hint={t("modal.gitClone.urlHint")}
           >
             <input
               ref={urlRef}
@@ -182,7 +184,7 @@ export function GitCloneModal() {
             />
           </Field>
 
-          <Field label="Branch" hint="Empty = remote default branch">
+          <Field label={t("modal.gitClone.branchLabel")} hint={t("modal.gitClone.branchHint")}>
             <input
               type="text"
               value={branch}
@@ -197,11 +199,11 @@ export function GitCloneModal() {
           </Field>
 
           <Field
-            label="Parent Directory"
+            label={t("modal.gitClone.parentLabel")}
             hint={
               platform.isMobile
-                ? "Managed workspace (fixed on this platform)"
-                : "Where the repository folder is created"
+                ? t("modal.gitClone.parentHintMobile")
+                : t("modal.gitClone.parentHintDesktop")
             }
           >
             <div className="flex gap-1.5">
@@ -224,13 +226,13 @@ export function GitCloneModal() {
                   className="shrink-0 h-[30px] px-2.5 border border-[#C4C4C4] rounded-[2px] bg-white hover:bg-[#EAEAEA] flex items-center gap-1"
                 >
                   <FolderOpen size={12} strokeWidth={1.7} />
-                  Browse
+                  {t("modal.gitClone.browse")}
                 </button>
               )}
             </div>
           </Field>
 
-          <Field label="Folder Name">
+          <Field label={t("modal.gitClone.folderLabel")}>
             <input
               type="text"
               value={folderName}
@@ -243,7 +245,7 @@ export function GitCloneModal() {
 
           {targetPath && (
             <div className="text-[11px] text-[#6E6E6E] break-all">
-              Target:{" "}
+              {t("modal.gitClone.target")}{" "}
               <span className="font-mono text-[#333333]">{targetPath}</span>
             </div>
           )}
@@ -256,7 +258,7 @@ export function GitCloneModal() {
 
           {busy && (
             <div className="text-[11px] text-[#2675BF]">
-              Cloning… large repositories may take a while.
+              {t("modal.gitClone.cloningHint")}
             </div>
           )}
         </div>
@@ -267,7 +269,7 @@ export function GitCloneModal() {
             disabled={busy}
             className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium"
           >
-            {busy ? "Cloning…" : "Clone"}
+            {busy ? t("modal.gitClone.cloning") : t("modal.gitClone.clone")}
           </button>
           <button
             type="button"
@@ -275,7 +277,7 @@ export function GitCloneModal() {
             onClick={() => setOpen(false)}
             className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA] disabled:opacity-50"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
         </div>
       </form>

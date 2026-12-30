@@ -1,3 +1,4 @@
+import { useT } from "../../i18n";
 import { useUiStore } from "../../stores/uiStore";
 import {
   IdeaToolProjectIcon,
@@ -5,6 +6,7 @@ import {
 } from "../icons/IdeaIcons";
 
 export function ToolWindowRail() {
+  const t = useT();
   const leftOpen = useUiStore((s) => s.leftOpen);
   const leftTab = useUiStore((s) => s.leftTab);
   const toggleLeftTab = useUiStore((s) => s.toggleLeftTab);
@@ -16,10 +18,10 @@ export function ToolWindowRail() {
           type="button"
           onClick={() => toggleLeftTab("project")}
           className={`tool-rail-tab ${leftOpen && leftTab === "project" ? "active" : ""}`}
-          title="Project (Alt+1)"
+          title={t("rail.projectTitle")}
         >
           <IdeaToolProjectIcon size={12} />
-          <span>Project</span>
+          <span>{t("rail.project")}</span>
         </button>
       </div>
 
@@ -28,10 +30,10 @@ export function ToolWindowRail() {
           type="button"
           onClick={() => toggleLeftTab("outline")}
           className={`tool-rail-tab ${leftOpen && leftTab === "outline" ? "active" : ""}`}
-          title="Structure / Outline (Alt+7)"
+          title={t("rail.structureTitle")}
         >
           <IdeaToolStructureIcon size={12} />
-          <span>Structure</span>
+          <span>{t("rail.structure")}</span>
         </button>
       </div>
     </aside>

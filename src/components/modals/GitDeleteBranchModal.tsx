@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Trash2, X } from "lucide-react";
+import { useT } from "../../i18n";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 
 export function GitDeleteBranchModal() {
+  const t = useT();
   const target = useUiStore((s) => s.gitDeleteBranchTarget);
   const setTarget = useUiStore((s) => s.setGitDeleteBranchTarget);
   const rootPath = useWorkspaceStore((s) => s.rootPath);
@@ -53,7 +55,11 @@ export function GitDeleteBranchModal() {
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between">
           <div className="flex items-center gap-1.5 font-semibold">
             <Trash2 size={13} className="text-[#C7222D]" strokeWidth={1.7} />
-            <span>{target.remote ? "Delete Remote Branch" : "Delete Branch"}</span>
+            <span>
+              {target.remote
+                ? t("modal.gitDeleteBranch.remoteTitle")
+                : t("modal.gitDeleteBranch.localTitle")}
+            </span>
           </div>
           <button
             type="button"
@@ -67,7 +73,9 @@ export function GitDeleteBranchModal() {
 
         <div className="p-4 bg-white space-y-3">
           <p className="leading-[1.5]">
-            Delete {target.remote ? "remote branch" : "local branch"}{" "}
+            {target.remote
+              ? t("modal.gitDeleteBranch.deleteRemoteLabel")
+              : t("modal.gitDeleteBranch.deleteLocalLabel")}{" "}
             <span className="px-1.5 py-0.5 rounded-[2px] bg-[#E3ECF7] text-[#0032A0] border border-[#B8D0EB] font-mono text-[11px]">
               {target.name}
             </span>
@@ -77,7 +85,7 @@ export function GitDeleteBranchModal() {
           {target.remote ? (
             <div className="px-2.5 py-2 bg-[#FFF5F5] border border-[#E8C4C4] rounded-[2px] flex items-start gap-1.5 text-[11.5px] text-[#991B1B]">
               <AlertTriangle size={13} className="shrink-0 mt-0.5 text-[#C7222D]" strokeWidth={2} />
-              <span>This deletes the branch directly on the remote repository.</span>
+              <span>{t("modal.gitDeleteBranch.remoteWarn")}</span>
             </div>
           ) : (
             <div className="space-y-2">
@@ -89,7 +97,7 @@ export function GitDeleteBranchModal() {
                   onChange={(e) => setForce(e.target.checked)}
                   className="accent-[#C7222D]"
                 />
-                <span>Force delete even if not fully merged (-D)</span>
+                <span>{t("modal.gitDeleteBranch.force")}</span>
               </label>
 
               {matchingRemote && (
@@ -101,7 +109,7 @@ export function GitDeleteBranchModal() {
                     onChange={(e) => setDeleteRemote(e.target.checked)}
                     className="accent-[#3672B8]"
                   />
-                  <span>Also delete remote branch ({matchingRemote.name})</span>
+                  <span>{t("modal.gitDeleteBranch.alsoRemote", { name: matchingRemote.name })}</span>
                 </label>
               )}
             </div>
@@ -115,14 +123,14 @@ export function GitDeleteBranchModal() {
             onClick={() => setTarget(null)}
             className="px-3 py-1 idea-btn-default"
           >
-            Cancel
+            {t("common.cancel")}
           </button>
           <button
             type="submit"
             disabled={busy}
             className="px-3 py-1 rounded-[3px] font-medium text-[12px] bg-[#C7222D] hover:bg-[#A61B24] text-white border border-[#991B1B] disabled:opacity-45"
           >
-            {busy ? "Deleting..." : "Delete"}
+            {busy ? t("modal.gitDeleteBranch.deleting") : t("common.delete")}
           </button>
         </div>
       </form>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, FileSearch, Maximize2, Minimize2 } from "lucide-react";
 import type { FileNode } from "../../types/models";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { usePlatform } from "../../hooks/usePlatform";
 import { useEditorStore } from "../../stores/editorStore";
@@ -21,6 +22,7 @@ import {
 } from "../icons/IdeaIcons";
 
 export function BreadcrumbToolbar() {
+  const t = useT();
   const rootPath = useWorkspaceStore((s) => s.rootPath);
   const projectName = useWorkspaceStore((s) => s.projectName);
 
@@ -94,7 +96,7 @@ export function BreadcrumbToolbar() {
       setCrumbSiblings(children);
       setCrumbPopupIdx(segIdx);
     } catch (err) {
-      useUiStore.getState().pushToast("warning", `Failed to read directory: ${String(err)}`);
+      useUiStore.getState().pushToast("warning", t("status.readDirFailed", { error: String(err) }));
     }
   };
 
@@ -193,13 +195,13 @@ export function BreadcrumbToolbar() {
         {/* Classic Git: 工具组 */}
         {isRepo && (
           <>
-            <span className="text-[12px] text-[#000000] mr-0.5">Git:</span>
+            <span className="text-[12px] text-[#000000] mr-0.5">{t("toolbar.gitPrefix")}</span>
             <button
               type="button"
               disabled={!rootPath || busyAction !== null}
               onClick={() => rootPath && void remoteOp(rootPath, "pull")}
               className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] disabled:opacity-40 disabled:cursor-default disabled:hover:bg-transparent flex items-center justify-center"
-              title={pullShortcut ? `Update Project / Pull (${pullShortcut})` : "Update Project / Pull"}
+              title={pullShortcut ? `${t("toolbar.pull")} (${pullShortcut})` : t("toolbar.pull")}
             >
               <IdeaGitUpdateIcon size={15} />
             </button>
@@ -207,7 +209,7 @@ export function BreadcrumbToolbar() {
               type="button"
               onClick={openGitAndFocusCommit}
               className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-              title="Commit... (Ctrl+K)"
+              title={t("toolbar.commit")}
             >
               <IdeaGitCommitIcon size={15} />
             </button>
@@ -215,7 +217,7 @@ export function BreadcrumbToolbar() {
               type="button"
               onClick={() => rootPath && useUiStore.getState().setGitPushModalOpen(true)}
               className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-              title="Push... (Ctrl+Shift+K)"
+              title={t("toolbar.push")}
             >
               <IdeaGitPushIcon size={15} />
             </button>
@@ -236,7 +238,7 @@ export function BreadcrumbToolbar() {
                 }
               }}
               className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-              title="Show History (Git Log)"
+              title={t("toolbar.history")}
             >
               <IdeaHistoryIcon size={15} />
             </button>
@@ -250,11 +252,11 @@ export function BreadcrumbToolbar() {
                     selectedChange.untracked ? [selectedChange.path] : [],
                   );
                 } else {
-                  setStatusMessage("Select an unstaged file in Git Local Changes to rollback");
+                  setStatusMessage(t("status.selectUnstagedToRollback"));
                 }
               }}
               className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-              title="Rollback..."
+              title={t("toolbar.rollback")}
             >
               <IdeaRollbackIcon size={15} />
             </button>
@@ -273,7 +275,7 @@ export function BreadcrumbToolbar() {
                 ? "bg-[#DFDFDF]"
                 : "hover:bg-[#DFDFDF]"
             }`}
-            title="Toggle Terminal (Alt+F12)"
+            title={t("toolbar.toggleTerminal")}
           >
             <IdeaToolTerminalIcon size={14} />
           </button>
@@ -284,7 +286,7 @@ export function BreadcrumbToolbar() {
           className={`w-[24px] h-[22px] rounded-[3px] text-[#595959] flex items-center justify-center ${
             zenMode ? "bg-[#DFDFDF]" : "hover:bg-[#DFDFDF]"
           }`}
-          title={zenMode ? "Exit Zen Mode (Ctrl+Shift+Enter)" : "Toggle Zen Mode (Ctrl+Shift+Enter)"}
+          title={zenMode ? t("toolbar.exitZen") : t("toolbar.enterZen")}
         >
           {zenMode ? (
             <Minimize2 size={13} strokeWidth={1.7} />
@@ -296,7 +298,7 @@ export function BreadcrumbToolbar() {
           type="button"
           onClick={() => setQuickOpenVisible(true)}
           className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-          title="Search Everywhere (Ctrl+P)"
+          title={t("toolbar.searchEverywhere")}
         >
           <IdeaSearchIcon size={15} />
         </button>
@@ -304,7 +306,7 @@ export function BreadcrumbToolbar() {
           type="button"
           onClick={() => setGlobalSearchVisible(true)}
           className="w-[24px] h-[22px] rounded-[3px] hover:bg-[#DFDFDF] text-[#595959] flex items-center justify-center"
-          title="Find in Files (Ctrl+Shift+F)"
+          title={t("toolbar.findInFiles")}
         >
           <FileSearch size={14} strokeWidth={1.6} />
         </button>

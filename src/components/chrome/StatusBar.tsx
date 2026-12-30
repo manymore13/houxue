@@ -1,4 +1,5 @@
 import { Download, Lock, Unlock, Maximize2, Zap } from "lucide-react";
+import { useT } from "../../i18n";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -7,6 +8,7 @@ import { BranchDropdown } from "./BranchDropdown";
 import { IdeaToolGitIcon } from "../icons/IdeaIcons";
 
 export function StatusBar() {
+  const t = useT();
   const statusMessage = useUiStore((s) => s.statusMessage);
   const zenMode = useUiStore((s) => s.zenMode);
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
@@ -36,7 +38,9 @@ export function StatusBar() {
   return (
     <footer className="houxue-no-print h-[22px] bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between px-3 text-[11px] text-[#595959] shrink-0 select-none">
       <div className="flex items-center gap-2 min-w-0 truncate">
-        <span className="truncate text-[#1D1D1D]">{busyAction || statusMessage}</span>
+        <span className="truncate text-[#1D1D1D]">
+          {busyAction || (statusMessage === "Ready" ? t("common.ready") : statusMessage)}
+        </span>
       </div>
 
       <div className="flex items-center gap-3.5 shrink-0 text-[#1D1D1D]">
@@ -49,15 +53,21 @@ export function StatusBar() {
             type="button"
             onClick={() => setUpdateModalVisible(true)}
             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#E8F2FC] border border-[#2675BF]/40 text-[#1E63A6] hover:bg-[#D4E7FA]"
-            title="Click to open Software Update"
+            title={t("statusBar.openUpdateTitle")}
           >
             <Download size={10} strokeWidth={1.8} />
             <span>
               {updateStatus === "installing"
-                ? "Installing Update..."
+                ? t("statusBar.installingUpdate")
                 : updateStatus === "downloading"
-                  ? `Updating${updateProgress?.percent != null ? ` ${Math.round(updateProgress.percent)}%` : "..."}`
-                  : `Update v${updateInfo?.version}`}
+                  ? updateProgress?.percent != null
+                    ? t("statusBar.updatingPercent", {
+                        percent: Math.round(updateProgress.percent),
+                      })
+                    : t("statusBar.updating")
+                  : t("statusBar.updateAvailable", {
+                      version: updateInfo?.version ?? "",
+                    })}
             </span>
           </button>
         )}
@@ -67,10 +77,10 @@ export function StatusBar() {
             type="button"
             onClick={togglePowerSaveMode}
             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#FEF3C7] border border-[#F59E0B]/40 text-[#92400E] hover:bg-[#FDE68A]"
-            title="Power Save Mode is ON — click to disable"
+            title={t("statusBar.powerSaveTitle")}
           >
             <Zap size={10} strokeWidth={1.8} />
-            <span>Power Save</span>
+            <span>{t("statusBar.powerSave")}</span>
           </button>
         )}
 
@@ -86,7 +96,7 @@ export function StatusBar() {
                 void convertLineSeparator(activeTab.path, nextEol);
               }}
               className="hover:bg-[#DFDFDF] px-1 rounded-[2px]"
-              title="Line Separator (click to toggle LF / CRLF)"
+              title={t("statusBar.eolTitle")}
             >
               {activeTab.eol}
             </button>
@@ -97,9 +107,9 @@ export function StatusBar() {
               type="button"
               onClick={() => updateSettings({ tabSize: tabSize === 2 ? 4 : 2 })}
               className="hover:bg-[#DFDFDF] px-1 rounded-[2px]"
-              title="Indent Size (click to toggle 2 / 4 spaces)"
+              title={t("statusBar.indentTitle")}
             >
-              {tabSize} spaces
+              {t("statusBar.spaces", { count: tabSize })}
             </button>
           </>
         )}
@@ -109,10 +119,10 @@ export function StatusBar() {
             type="button"
             onClick={toggleZenMode}
             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-[#2675BF] text-white hover:opacity-90"
-            title="Exit Zen Mode (Ctrl+Shift+Enter)"
+            title={t("toolbar.exitZen")}
           >
             <Maximize2 size={10} strokeWidth={1.6} />
-            <span>Zen</span>
+            <span>{t("statusBar.zen")}</span>
           </button>
         )}
 
@@ -125,7 +135,7 @@ export function StatusBar() {
                 type="button"
                 onClick={onClick}
                 className="inline-flex items-center gap-1 px-1.5 h-[18px] rounded-[2px] hover:bg-[#DFDFDF] text-[#000000]"
-                title="Git Branches"
+                title={t("statusBar.gitBranchesTitle")}
               >
                 <IdeaToolGitIcon size={12} />
                 <span>{branch}</span>
@@ -149,8 +159,8 @@ export function StatusBar() {
             }`}
             title={
               activeTab.isReadOnly
-                ? "Read-Only (click to make writable)"
-                : "Writable (click to make read-only)"
+                ? t("statusBar.readOnlyTitle")
+                : t("statusBar.writableTitle")
             }
           >
             {activeTab.isReadOnly ? (
@@ -160,7 +170,7 @@ export function StatusBar() {
             )}
           </button>
         ) : (
-          <span className="text-[#6E6E6E] flex items-center" title="Read/Write">
+          <span className="text-[#6E6E6E] flex items-center" title={t("statusBar.readWriteTitle")}>
             <Unlock size={11} strokeWidth={1.6} />
           </span>
         )}

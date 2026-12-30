@@ -13,6 +13,7 @@ import {
   TextSelect,
   X,
 } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { openContextMenu } from "../../stores/contextMenuStore";
 import type { TerminalShell } from "../../types/models";
@@ -318,6 +319,7 @@ export function TerminalPanel() {
   ]);
   const [activeId, setActiveId] = useState<string>("term-1");
   const [menuOpen, setMenuOpen] = useState(false);
+  const t = useT();
   const menuRef = useRef<HTMLDivElement>(null);
   const counterRef = useRef(2);
 
@@ -366,40 +368,40 @@ export function TerminalPanel() {
     <div className="h-full flex flex-col bg-[#F2F2F2]">
       <div className="h-[26px] px-2 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0 select-none">
         <div className="flex items-center gap-0.5 h-full">
-          <span className="text-[12px] text-[#000000] mr-2 pl-0.5">Terminal:</span>
+          <span className="text-[12px] text-[#000000] mr-2 pl-0.5">{t("terminal.prefix")}</span>
           {!supportsLocalPty && (
             <span
               className="mr-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E3ECF7] text-[#2F65CA] text-[10px] leading-none"
-              title="In-process Workspace Shell (type 'help' for built-in file & git commands)"
+              title={t("terminal.builtinShellTitle")}
             >
-              Built-in Shell
+              {t("terminal.builtinShell")}
             </span>
           )}
-          {tabs.map((t) => {
-            const isActive = t.id === activeId;
+          {tabs.map((termTab) => {
+            const isActive = termTab.id === activeId;
             return (
               <div
-                key={t.id}
-                onClick={() => setActiveId(t.id)}
+                key={termTab.id}
+                onClick={() => setActiveId(termTab.id)}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                   openContextMenu(e.clientX, e.clientY, [
                     {
-                      label: "New PowerShell Session",
+                      label: t("terminal.newPowershell"),
                       icon: <Plus size={13} strokeWidth={1.6} />,
                       onClick: () => spawnTab("powershell"),
                     },
                     {
-                      label: "New Command Prompt (cmd)",
+                      label: t("terminal.newCmd"),
                       icon: <Terminal size={13} strokeWidth={1.6} />,
                       onClick: () => spawnTab("cmd"),
                     },
                     { divider: true },
                     {
-                      label: "Close Session",
+                      label: t("terminal.closeSession"),
                       icon: <X size={13} strokeWidth={1.6} />,
-                      onClick: () => closeTab(t.id),
+                      onClick: () => closeTab(termTab.id),
                     },
                   ]);
                 }}
@@ -409,15 +411,15 @@ export function TerminalPanel() {
                     : "text-[#1D1D1D] hover:bg-[#E5E5E5]"
                 }`}
               >
-                <span>{t.title}</span>
+                <span>{termTab.title}</span>
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    closeTab(t.id);
+                    closeTab(termTab.id);
                   }}
                   className="p-0.5 rounded-[2px] hover:bg-[#CFCFCF]"
-                  title="Close Session"
+                  title={t("terminal.closeSession")}
                 >
                   <X size={11} strokeWidth={1.6} />
                 </button>
@@ -433,7 +435,7 @@ export function TerminalPanel() {
               type="button"
               onClick={() => spawnTab("powershell")}
               className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-              title={supportsLocalPty ? "New PowerShell Session" : "New Workspace Shell Session"}
+              title={supportsLocalPty ? t("terminal.newPowershell") : t("terminal.newWorkspaceShell")}
             >
               <Plus size={12} strokeWidth={1.6} />
             </button>
@@ -442,7 +444,7 @@ export function TerminalPanel() {
                 type="button"
                 onClick={() => setMenuOpen((v) => !v)}
                 className="p-0.5 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-                title="Select Shell Type"
+                title={t("terminal.selectShell")}
               >
                 <ChevronDown size={11} strokeWidth={1.6} />
               </button>
@@ -462,7 +464,7 @@ export function TerminalPanel() {
                   onClick={() => spawnTab("cmd")}
                   className="w-full px-3 py-1 text-left whitespace-nowrap hover:bg-[#2675BF] hover:text-white"
                 >
-                  Command Prompt (cmd)
+                  {t("terminal.cmdLabel")}
                 </button>
               </div>
             )}
@@ -473,7 +475,7 @@ export function TerminalPanel() {
           type="button"
           onClick={() => setBottomOpen(false)}
           className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-          title="Hide Terminal (Alt+F12)"
+          title={t("terminal.hideTitle")}
         >
           <Minus size={12} strokeWidth={1.5} />
         </button>

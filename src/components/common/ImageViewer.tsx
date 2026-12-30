@@ -10,6 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -155,6 +156,7 @@ export function ImageViewerToolbar({
   extraLeft,
   extraRight,
 }: ImageViewerToolbarProps) {
+  const t = useT();
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ left: number; top?: number; bottom?: number }>({
     left: 0,
@@ -225,7 +227,7 @@ export function ImageViewerToolbar({
           className={`w-[22px] h-[20px] shrink-0 rounded-[2px] flex items-center justify-center transition-colors ${
             showChessboard ? "bg-[#D5D5D5] border border-[#BFBFBF]" : "hover:bg-[#DFDFDF]"
           }`}
-          title="Show Transparency Chessboard (C)"
+          title={t("image.showChessboard") + " (C)"}
           aria-pressed={showChessboard}
         >
           <IdeaChessboardIcon size={14} />
@@ -238,7 +240,7 @@ export function ImageViewerToolbar({
           className={`w-[22px] h-[20px] shrink-0 rounded-[2px] flex items-center justify-center transition-colors ${
             showGrid ? "bg-[#D5D5D5] border border-[#BFBFBF]" : "hover:bg-[#DFDFDF]"
           }`}
-          title="Show Grid (G) — 1px pixel grid at ≥400% zoom"
+          title={t("image.showGrid") + " (G)"}
           aria-pressed={showGrid}
         >
           <IdeaGridIcon size={14} />
@@ -252,7 +254,7 @@ export function ImageViewerToolbar({
           onClick={onZoomIn}
           disabled={!canZoomIn}
           className="w-[22px] h-[20px] shrink-0 rounded-[2px] flex items-center justify-center hover:bg-[#DFDFDF] disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
-          title="Zoom In (+ / Ctrl+Wheel)"
+          title={t("image.zoomIn") + " (+ / Ctrl+Wheel)"}
         >
           <IdeaZoomInIcon size={14} />
         </button>
@@ -263,7 +265,7 @@ export function ImageViewerToolbar({
           onClick={onZoomOut}
           disabled={!canZoomOut}
           className="w-[22px] h-[20px] shrink-0 rounded-[2px] flex items-center justify-center hover:bg-[#DFDFDF] disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
-          title="Zoom Out (- / Ctrl+Wheel)"
+          title={t("image.zoomOut") + " (- / Ctrl+Wheel)"}
         >
           <IdeaZoomOutIcon size={14} />
         </button>
@@ -275,7 +277,7 @@ export function ImageViewerToolbar({
           className={`w-[22px] h-[20px] shrink-0 rounded-[2px] flex items-center justify-center transition-colors ${
             isActual ? "bg-[#D5D5D5] border border-[#BFBFBF]" : "hover:bg-[#DFDFDF]"
           }`}
-          title="Actual Size 1:1 (1 / Ctrl+0)"
+          title={t("image.actualSize") + " (1 / Ctrl+0)"}
           aria-pressed={isActual}
         >
           <IdeaActualSizeIcon size={14} />
@@ -288,7 +290,7 @@ export function ImageViewerToolbar({
           className={`w-[22px] h-[20px] shrink-0 rounded-[2px] flex items-center justify-center transition-colors ${
             isAtFit ? "bg-[#D5D5D5] border border-[#BFBFBF]" : "hover:bg-[#DFDFDF]"
           }`}
-          title="Fit Zoom to Window (F / 0)"
+          title={t("image.fitToWindow") + " (F / 0)"}
           aria-pressed={isAtFit}
         >
           <IdeaFitToWindowIcon size={14} />
@@ -328,7 +330,7 @@ export function ImageViewerToolbar({
                     isAtFit ? "font-semibold text-[#000000]" : "text-[#1D1D1D]"
                   }`}
                 >
-                  <span>Fit to Window</span>
+                  <span>{t("image.fitToWindow")}</span>
                   <span className="text-[10px] opacity-70">F</span>
                 </button>
                 <div className="my-0.5 h-[1px] bg-[#E5E5E5]" />
@@ -614,6 +616,7 @@ export function ImageViewer({
   extraToolbarLeft,
   extraToolbarRight,
 }: ImageViewerProps) {
+  const t = useT();
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [zoomMode, setZoomMode] = useState<ImageZoomMode>("smart-fit");
@@ -726,38 +729,38 @@ export function ImageViewer({
     e.stopPropagation();
     const items: ContextMenuItem[] = [
       {
-        label: "Zoom In",
+        label: t("image.zoomIn"),
         shortcut: "+",
         icon: <ZoomIn size={13} strokeWidth={1.6} />,
         onClick: handleZoomIn,
       },
       {
-        label: "Zoom Out",
+        label: t("image.zoomOut"),
         shortcut: "-",
         icon: <ZoomOut size={13} strokeWidth={1.6} />,
         onClick: handleZoomOut,
       },
       {
-        label: "Actual Size (1:1)",
+        label: t("image.actualSize"),
         shortcut: "1",
         onClick: handleActualSize,
       },
       {
-        label: "Fit to Window",
+        label: t("image.fitToWindow"),
         shortcut: "0",
         icon: <Maximize2 size={13} strokeWidth={1.6} />,
         onClick: handleFitToWindow,
       },
       { divider: true },
       {
-        label: "Show Grid",
+        label: t("image.showGrid"),
         shortcut: "G",
         icon: <Grid3X3 size={13} strokeWidth={1.6} />,
         checked: showGrid,
         onClick: () => setShowGrid((v) => !v),
       },
       {
-        label: "Show Chessboard",
+        label: t("image.showChessboard"),
         shortcut: "C",
         checked: showChessboard,
         onClick: () => setShowChessboard((v) => !v),
@@ -773,15 +776,15 @@ export function ImageViewer({
       items.push(
         { divider: true },
         {
-          label: "Copy Absolute Path",
+          label: t("image.copyPath"),
           icon: <Copy size={13} strokeWidth={1.6} />,
           onClick: () => {
             void navigator.clipboard?.writeText(filePath);
-            useUiStore.getState().setStatusMessage(`Copied path: ${filePath}`);
+            useUiStore.getState().setStatusMessage(t("status.copiedPath", { path: filePath }));
           },
         },
         {
-          label: "Open In Explorer",
+          label: t("image.openExplorer"),
           icon: <FolderOpen size={13} strokeWidth={1.6} />,
           onClick: () => void backend.revealInExplorer(filePath),
         },

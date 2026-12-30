@@ -20,28 +20,30 @@ export type KeymapActionId =
 export interface KeymapActionDef {
   id: KeymapActionId;
   category: string;
+  categoryKey: string;
   label: string;
+  labelKey: string;
   defaultShortcut: string;
 }
 
 export const KEYMAP_ACTIONS: KeymapActionDef[] = [
-  { id: "newFile", category: "File", label: "New File...", defaultShortcut: "Ctrl+Alt+N" },
-  { id: "openFolder", category: "File", label: "Open Folder...", defaultShortcut: "Ctrl+O" },
-  { id: "saveAll", category: "File", label: "Save All", defaultShortcut: "Ctrl+S" },
-  { id: "reloadAll", category: "File", label: "Reload All from Disk", defaultShortcut: "Ctrl+Alt+Y" },
-  { id: "settings", category: "File", label: "Settings...", defaultShortcut: "Ctrl+Alt+S" },
-  { id: "closeTab", category: "File", label: "Close Active Tab", defaultShortcut: "Ctrl+W" },
-  { id: "quickOpen", category: "Navigate", label: "Search Everywhere / Quick Open", defaultShortcut: "Ctrl+P" },
-  { id: "globalSearch", category: "Navigate", label: "Find in Files...", defaultShortcut: "Ctrl+Shift+F" },
-  { id: "commit", category: "Git", label: "Commit Changes", defaultShortcut: "Ctrl+K" },
-  { id: "fetch", category: "Git", label: "Fetch", defaultShortcut: "" },
-  { id: "pull", category: "Git", label: "Update Project / Pull", defaultShortcut: "Ctrl+T" },
-  { id: "push", category: "Git", label: "Push Commits...", defaultShortcut: "Ctrl+Shift+K" },
-  { id: "toggleProject", category: "Tool Windows", label: "Project Tool Window", defaultShortcut: "Alt+1" },
-  { id: "toggleOutline", category: "Tool Windows", label: "Structure / Outline", defaultShortcut: "Alt+2" },
-  { id: "toggleGit", category: "Tool Windows", label: "Git Tool Window", defaultShortcut: "Alt+9" },
-  { id: "toggleTerminal", category: "Tool Windows", label: "Terminal", defaultShortcut: "Alt+F12" },
-  { id: "toggleZenMode", category: "View", label: "Toggle Zen Mode", defaultShortcut: "Ctrl+Shift+Enter" },
+  { id: "newFile", category: "File", categoryKey: "keymap.cat.file", label: "New File...", labelKey: "keymap.action.newFile", defaultShortcut: "Ctrl+Alt+N" },
+  { id: "openFolder", category: "File", categoryKey: "keymap.cat.file", label: "Open Folder...", labelKey: "keymap.action.openFolder", defaultShortcut: "Ctrl+O" },
+  { id: "saveAll", category: "File", categoryKey: "keymap.cat.file", label: "Save All", labelKey: "keymap.action.saveAll", defaultShortcut: "Ctrl+S" },
+  { id: "reloadAll", category: "File", categoryKey: "keymap.cat.file", label: "Reload All from Disk", labelKey: "keymap.action.reloadAll", defaultShortcut: "Ctrl+Alt+Y" },
+  { id: "settings", category: "File", categoryKey: "keymap.cat.file", label: "Settings...", labelKey: "keymap.action.settings", defaultShortcut: "Ctrl+Alt+S" },
+  { id: "closeTab", category: "File", categoryKey: "keymap.cat.file", label: "Close Active Tab", labelKey: "keymap.action.closeTab", defaultShortcut: "Ctrl+W" },
+  { id: "quickOpen", category: "Navigate", categoryKey: "keymap.cat.navigate", label: "Search Everywhere / Quick Open", labelKey: "keymap.action.quickOpen", defaultShortcut: "Ctrl+P" },
+  { id: "globalSearch", category: "Navigate", categoryKey: "keymap.cat.navigate", label: "Find in Files...", labelKey: "keymap.action.globalSearch", defaultShortcut: "Ctrl+Shift+F" },
+  { id: "commit", category: "Git", categoryKey: "keymap.cat.git", label: "Commit Changes", labelKey: "keymap.action.commit", defaultShortcut: "Ctrl+K" },
+  { id: "fetch", category: "Git", categoryKey: "keymap.cat.git", label: "Fetch", labelKey: "keymap.action.fetch", defaultShortcut: "" },
+  { id: "pull", category: "Git", categoryKey: "keymap.cat.git", label: "Update Project / Pull", labelKey: "keymap.action.pull", defaultShortcut: "Ctrl+T" },
+  { id: "push", category: "Git", categoryKey: "keymap.cat.git", label: "Push Commits...", labelKey: "keymap.action.push", defaultShortcut: "Ctrl+Shift+K" },
+  { id: "toggleProject", category: "Tool Windows", categoryKey: "keymap.cat.toolWindows", label: "Project Tool Window", labelKey: "keymap.action.toggleProject", defaultShortcut: "Alt+1" },
+  { id: "toggleOutline", category: "Tool Windows", categoryKey: "keymap.cat.toolWindows", label: "Structure / Outline", labelKey: "keymap.action.toggleOutline", defaultShortcut: "Alt+2" },
+  { id: "toggleGit", category: "Tool Windows", categoryKey: "keymap.cat.toolWindows", label: "Git Tool Window", labelKey: "keymap.action.toggleGit", defaultShortcut: "Alt+9" },
+  { id: "toggleTerminal", category: "Tool Windows", categoryKey: "keymap.cat.toolWindows", label: "Terminal", labelKey: "keymap.action.toggleTerminal", defaultShortcut: "Alt+F12" },
+  { id: "toggleZenMode", category: "View", categoryKey: "keymap.cat.view", label: "Toggle Zen Mode", labelKey: "keymap.action.toggleZenMode", defaultShortcut: "Ctrl+Shift+Enter" },
 ];
 
 export const DEFAULT_KEYMAP_BY_ID: Record<KeymapActionId, string> = Object.fromEntries(

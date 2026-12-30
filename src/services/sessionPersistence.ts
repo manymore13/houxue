@@ -23,6 +23,7 @@ export function buildSessionSnapshot(): SessionState {
     htmlPreviewMode: ui.htmlPreviewMode,
     previewCentered: ui.previewCentered,
     theme: ui.theme,
+    language: ui.language,
     uiFontFamily: ui.uiFontFamily,
     uiFontSize: ui.uiFontSize,
     editorFontFamily: ui.editorFontFamily,

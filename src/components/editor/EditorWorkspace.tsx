@@ -18,6 +18,7 @@ import {
   ExternalLink,
   Download,
 } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -41,6 +42,7 @@ import {
 } from "../icons/IdeaIcons";
 
 export function EditorWorkspace() {
+  const t = useT();
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
   const activeTab = tabs.find((t) => t.path === activeTabPath);
@@ -166,7 +168,7 @@ export function EditorWorkspace() {
       const url = await backend.startPreviewServer(rootPath, activeTab.path);
       if (url) {
         await backend.openExternalUrl(url);
-        useUiStore.getState().setStatusMessage(`Opened in browser · ${url}`);
+        useUiStore.getState().setStatusMessage(t("editor.html.openedBrowser", { url }));
       } else {
         const blob = new Blob([activeTab.content], { type: "text/html;charset=utf-8" });
         const blobUrl = URL.createObjectURL(blob);
@@ -174,7 +176,7 @@ export function EditorWorkspace() {
         window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
       }
     } catch (err) {
-      useUiStore.getState().pushToast("error", `Failed to open in browser: ${String(err)}`);
+      useUiStore.getState().pushToast("error", t("editor.html.openBrowserFailed", { error: String(err) }));
     }
   };
 
@@ -196,7 +198,7 @@ export function EditorWorkspace() {
               className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
                 effectiveMdMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
               }`}
-              title="Editor only"
+              title={t("editor.mode.editOnly")}
             >
               <IdeaMdEditorOnlyIcon size={14} />
             </button>
@@ -207,7 +209,7 @@ export function EditorWorkspace() {
                 className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
                   markdownMode === "split" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
                 }`}
-                title="Editor and Preview"
+                title={t("editor.mode.split")}
               >
                 <IdeaMdSplitIcon size={14} />
               </button>
@@ -218,7 +220,7 @@ export function EditorWorkspace() {
               className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
                 effectiveMdMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
               }`}
-              title="Preview only"
+              title={t("editor.mode.previewOnly")}
             >
               <IdeaMdPreviewOnlyIcon size={14} />
             </button>
@@ -232,7 +234,7 @@ export function EditorWorkspace() {
                 className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center ${
                   previewCentered ? "bg-[#D5D5D5] text-[#000000]" : "text-[#6E6E6E] hover:bg-[#E2E2E2]"
                 }`}
-                title={previewCentered ? "Centered layout (780px)" : "Full width layout"}
+                title={previewCentered ? t("editor.mode.centered") : t("editor.mode.fullWidth")}
               >
                 <AlignCenter size={12} strokeWidth={1.6} />
               </button>
@@ -243,7 +245,7 @@ export function EditorWorkspace() {
               className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center ${
                 zenMode ? "bg-[#D5D5D5] text-[#000000]" : "text-[#6E6E6E] hover:bg-[#E2E2E2]"
               }`}
-              title="Zen Mode (Ctrl+Shift+Enter)"
+              title={t("editor.mode.zen")}
             >
               <Maximize2 size={11} strokeWidth={1.6} />
             </button>
@@ -259,7 +261,7 @@ export function EditorWorkspace() {
               className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
                 effectiveHtmlMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
               }`}
-              title="Editor only"
+              title={t("editor.mode.editOnly")}
             >
               <IdeaMdEditorOnlyIcon size={14} />
             </button>
@@ -270,7 +272,7 @@ export function EditorWorkspace() {
                 className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
                   htmlPreviewMode === "split" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
                 }`}
-                title="Editor and Preview"
+                title={t("editor.mode.split")}
               >
                 <IdeaMdSplitIcon size={14} />
               </button>
@@ -281,7 +283,7 @@ export function EditorWorkspace() {
               className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
                 effectiveHtmlMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
               }`}
-              title="Preview only"
+              title={t("editor.mode.previewOnly")}
             >
               <IdeaMdPreviewOnlyIcon size={14} />
             </button>
@@ -298,7 +300,7 @@ export function EditorWorkspace() {
                   setManualHtmlReload((v) => v + 1);
                 }}
                 className="w-[22px] h-[20px] rounded-[2px] flex items-center justify-center text-[#6E6E6E] hover:bg-[#E2E2E2] hover:text-[#000000]"
-                title="Refresh preview"
+                title={t("editor.html.refresh")}
               >
                 <RotateCw size={11} strokeWidth={1.7} />
               </button>
@@ -307,7 +309,7 @@ export function EditorWorkspace() {
               type="button"
               onClick={() => void handleOpenHtmlInBrowser()}
               className="w-[22px] h-[20px] rounded-[2px] flex items-center justify-center text-[#6E6E6E] hover:bg-[#E2E2E2] hover:text-[#000000]"
-              title="Open in External Browser"
+              title={t("editor.html.openExternal")}
             >
               <ExternalLink size={11} strokeWidth={1.7} />
             </button>
@@ -317,7 +319,7 @@ export function EditorWorkspace() {
               className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center ${
                 zenMode ? "bg-[#D5D5D5] text-[#000000]" : "text-[#6E6E6E] hover:bg-[#E2E2E2]"
               }`}
-              title="Zen Mode (Ctrl+Shift+Enter)"
+              title={t("editor.mode.zen")}
             >
               <Maximize2 size={11} strokeWidth={1.6} />
             </button>
@@ -332,14 +334,14 @@ export function EditorWorkspace() {
             <div className="text-[14px] font-semibold text-[#1D1D1D] mb-1">
               Houxue (
               {theme === "darcula"
-                ? "Darcula"
+                ? t("editor.empty.themeDarcula")
                 : theme === "high-contrast-light"
-                  ? "High Contrast"
-                  : "Classic Light"}
+                  ? t("editor.empty.themeHc")
+                  : t("editor.empty.themeLight")}
               )
             </div>
             <p className="text-[12px] text-[#787878] mb-5 text-center max-w-md">
-              Select a file from the Project tool window, or use a shortcut below.
+              {t("editor.empty.hint")}
             </p>
             <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-[12px]">
               <button
@@ -357,7 +359,7 @@ export function EditorWorkspace() {
                 className="flex items-center gap-2 hover:text-[#000000] text-left"
               >
                 <FolderOpen size={14} strokeWidth={1.5} />
-                <span>{platform.isMobile ? "Open Workspace..." : "Open Folder..."}</span>
+                <span>{platform.isMobile ? t("editor.empty.openWorkspace") : t("editor.empty.openFolder")}</span>
                 {!platform.isMobile && (
                   <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+O</span>
                 )}
@@ -368,7 +370,7 @@ export function EditorWorkspace() {
                 className="flex items-center gap-2 hover:text-[#000000] text-left"
               >
                 <Download size={14} strokeWidth={1.5} />
-                <span>Clone Repository...</span>
+                <span>{t("editor.empty.cloneRepo")}</span>
               </button>
               {platform.isMobile && (
                 <button
@@ -377,7 +379,7 @@ export function EditorWorkspace() {
                   className="flex items-center gap-2 hover:text-[#000000] text-left"
                 >
                   <FolderPlus size={14} strokeWidth={1.5} />
-                  <span>New Workspace...</span>
+                  <span>{t("editor.empty.newWorkspace")}</span>
                 </button>
               )}
               <button
@@ -386,7 +388,7 @@ export function EditorWorkspace() {
                 className="flex items-center gap-2 hover:text-[#000000] text-left"
               >
                 <Search size={14} strokeWidth={1.5} />
-                <span>Search Everywhere</span>
+                <span>{t("editor.empty.searchEverywhere")}</span>
                 <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+P</span>
               </button>
               <button
@@ -395,7 +397,7 @@ export function EditorWorkspace() {
                 className="flex items-center gap-2 hover:text-[#000000] text-left"
               >
                 <Search size={14} strokeWidth={1.5} />
-                <span>Find in Files</span>
+                <span>{t("editor.empty.findInFiles")}</span>
                 <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+Shift+F</span>
               </button>
               <button
@@ -406,7 +408,7 @@ export function EditorWorkspace() {
                 className="flex items-center gap-2 hover:text-[#000000] text-left"
               >
                 <IdeaToolGitIcon size={14} />
-                <span>Commit Changes</span>
+                <span>{t("editor.empty.commitChanges")}</span>
                 <span className="font-mono text-[11px] text-[#787878] ml-2">Ctrl+K</span>
               </button>
             </div>
@@ -425,14 +427,14 @@ export function EditorWorkspace() {
             <div className="px-5 py-4 bg-[#F2F2F2] border border-[#D1D1D1] rounded-[3px] text-center max-w-sm">
               <div className="font-semibold text-[#000000] mb-1 truncate">{activeTab.name}</div>
               <p className="text-[#787878] mb-3">
-                Binary file ({(activeTab.size / 1024).toFixed(1)} KB) cannot be displayed in the text editor.
+                {t("editor.binary.message", { size: (activeTab.size / 1024).toFixed(1) })}
               </p>
               <button
                 type="button"
                 onClick={() => void backend.revealInExplorer(activeTab.path)}
                 className="px-3 py-1 idea-btn-default text-[12px]"
               >
-                Open in Explorer
+                {t("editor.binary.openExplorer")}
               </button>
             </div>
           </div>
@@ -457,7 +459,7 @@ export function EditorWorkspace() {
               <div
                 onPointerDown={startSplitDrag}
                 onDoubleClick={() => setSplitRatio(0.5)}
-                title="Drag to resize split, double-click to reset 50/50"
+                title={t("editor.split.resizeTitle")}
                 className={`houxue-splitter-v ${draggingSplit ? "dragging" : ""}`}
               />
             )}

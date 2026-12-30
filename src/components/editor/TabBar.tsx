@@ -8,6 +8,7 @@ import {
   Unlock,
   X,
 } from "lucide-react";
+import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { openContextMenu } from "../../stores/contextMenuStore";
 import { useEditorStore } from "../../stores/editorStore";
@@ -17,6 +18,7 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { FileTypeIcon, gitStatusTextClass } from "../../utils/fileIcons";
 
 export function TabBar() {
+  const t = useT();
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
   const setActiveTab = useEditorStore((s) => s.setActiveTab);
@@ -40,55 +42,55 @@ export function TabBar() {
 
     openContextMenu(x, y, [
       {
-        label: "Close Tab",
+        label: t("tab.close"),
         shortcut: "Ctrl+W",
         icon: <X size={13} strokeWidth={1.6} />,
         onClick: () => void closeTab(tabPath),
       },
       {
-        label: "Close Other Tabs",
+        label: t("tab.closeOthers"),
         disabled: tabs.length <= 1,
         onClick: () => void closeOtherTabs(tabPath),
       },
       {
-        label: "Close Tabs to the Right",
+        label: t("tab.closeRight"),
         disabled: idx >= tabs.length - 1,
         onClick: () => void closeTabsToRight(tabPath),
       },
       {
-        label: "Close All Tabs",
+        label: t("tab.closeAll"),
         onClick: () => void closeAllTabs(),
       },
       { divider: true },
       {
-        label: "Copy Path/Reference",
+        label: t("tree.ctx.copyPathRef"),
         icon: <Copy size={13} strokeWidth={1.6} />,
         children: [
           {
-            label: "Absolute Path",
+            label: t("tree.ctx.absolutePath"),
             onClick: () => {
               void navigator.clipboard?.writeText(targetTab.path);
-              setStatusMessage(`Copied path: ${targetTab.path}`);
+              setStatusMessage(t("status.copiedPath", { path: targetTab.path }));
             },
           },
           {
-            label: "Path From Content Root",
+            label: t("tree.ctx.relativePath"),
             onClick: () => {
               void navigator.clipboard?.writeText(targetTab.relativePath);
-              setStatusMessage(`Copied relative path: ${targetTab.relativePath}`);
+              setStatusMessage(t("status.copiedRelativePath", { path: targetTab.relativePath }));
             },
           },
           {
-            label: "File Name",
+            label: t("tree.ctx.fileName"),
             onClick: () => {
               void navigator.clipboard?.writeText(targetTab.name);
-              setStatusMessage(`Copied file name: ${targetTab.name}`);
+              setStatusMessage(t("tree.status.copiedName", { name: targetTab.name }));
             },
           },
         ],
       },
       {
-        label: "Select In Project View",
+        label: t("tab.selectInProject"),
         icon: <FolderTree size={13} strokeWidth={1.6} />,
         onClick: () => {
           useUiStore.getState().setLeftOpen(true);
@@ -96,13 +98,13 @@ export function TabBar() {
         },
       },
       {
-        label: "Open In Explorer",
+        label: t("tree.ctx.openInExplorer"),
         icon: <FolderOpen size={13} strokeWidth={1.6} />,
         onClick: () => void backend.revealInExplorer(targetTab.path),
       },
       { divider: true },
       {
-        label: targetTab.isReadOnly ? "Make File Writable" : "Make File Read-Only",
+        label: targetTab.isReadOnly ? t("menu.file.makeWritable") : t("menu.file.makeReadOnly"),
         icon: targetTab.isReadOnly ? (
           <Unlock size={13} strokeWidth={1.6} />
         ) : (
@@ -171,7 +173,7 @@ export function TabBar() {
               {tab.isDirty && (
                 <span
                   className="w-1.5 h-1.5 rounded-full bg-[#4083C9] shrink-0"
-                  title="Modified"
+                  title={t("tab.modified")}
                 />
               )}
               <button
@@ -181,7 +183,7 @@ export function TabBar() {
                   void closeTab(tab.path);
                 }}
                 className="p-0.5 rounded-[2px] text-[#787878] hover:bg-[#D5D5D5] hover:text-[#000000] shrink-0"
-                title="Close (Ctrl+W)"
+                title={t("tab.closeShort")}
               >
                 <X size={11} strokeWidth={1.6} />
               </button>
@@ -204,7 +206,7 @@ export function TabBar() {
             }
           }}
           className="w-[22px] h-[20px] rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-          title="More Tab Actions"
+          title={t("tab.moreActions")}
         >
           <MoreVertical size={13} strokeWidth={1.6} />
         </button>
