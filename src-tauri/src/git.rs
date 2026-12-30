@@ -2178,6 +2178,84 @@ pub async fn git_clone(
     target_dir: String,
     branch: Option<String>,
 ) -> Result<String, String> {
+    git_clone_impl(url, target_dir, branch, None, None).await
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn git_clone_with_progress(
+    app: tauri::AppHandle,
+    cancel_state: tauri::State<'_, crate::git_clone_progress::GitCloneCancelState>,
+    url: String,
+    target_dir: String,
+    branch: Option<String>,
+    job_id: String,
+) -> Result<String, String> {
+    use tauri::Emitter;
+
+    let clean_job = job_id.trim().to_string();
+    let token = cancel_state.register(&clean_job);
+    let _guard = crate::git_clone_progress::CloneJobGuard::new(cancel_state.inner(), clean_job.clone());
+    let app_for_emit = app.clone();
+    let job_for_emit = clean_job.clone();
+    let emit = std::sync::Arc::new(move |event: crate::git_clone_progress::GitCloneProgressEvent| {
+        let _ = app_for_emit.emit(crate::git_clone_progress::GIT_CLONE_PROGRESS_EVENT, event);
+    });
+    let _ = emit(crate::git_clone_progress::make_event(
+        &job_for_emit,
+        "connecting",
+        None,
+        None,
+        None,
+        None,
+        "Connecting to remote…",
+    ));
+    let res = git_clone_impl(
+        url,
+        target_dir,
+        branch,
+        Some((clean_job.clone(), emit.clone())),
+        Some(token),
+    )
+    .await;
+    if res.is_ok() {
+        let _ = emit(crate::git_clone_progress::make_event(
+            &clean_job,
+            "done",
+            Some(100.0),
+            None,
+            None,
+            None,
+            "Done",
+        ));
+    }
+    res
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub fn git_cancel_clone(
+    cancel_state: tauri::State<'_, crate::git_clone_progress::GitCloneCancelState>,
+    job_id: String,
+) -> bool {
+    cancel_state.cancel(job_id.trim())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn git_clone_impl(
+    url: String,
+    target_dir: String,
+    branch: Option<String>,
+    progress: Option<(
+        String,
+        std::sync::Arc<dyn Fn(crate::git_clone_progress::GitCloneProgressEvent) + Send + Sync>,
+    )>,
+    cancel_token: Option<crate::git_clone_progress::CloneCancelToken>,
+) -> Result<String, String> {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    use tokio::io::AsyncReadExt;
+
     let clean_url = url.trim();
     if clean_url.is_empty() {
         return Err("仓库地址不能为空".to_string());
@@ -2188,7 +2266,8 @@ pub async fn git_clone(
     }
 
     let target_path = PathBuf::from(clean_target);
-    if target_path.exists() {
+    let target_existed_before = target_path.exists();
+    if target_existed_before {
         if target_path.is_file() {
             return Err(format!("目标路径已存在且为文件: {clean_target}"));
         }
@@ -2201,6 +2280,16 @@ pub async fn git_clone(
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败: {e}"))?;
         }
+    }
+
+    let cleanup_partial = |path: &Path| {
+        if !target_existed_before && path.exists() {
+            let _ = fs::remove_dir_all(path);
+        }
+    };
+
+    if cancel_token.as_ref().is_some_and(|t| t.is_cancelled()) {
+        return Err("Clone cancelled.".to_string());
     }
 
     // Private HTTPS remotes need the token stored under 设置 → Git: `git clone`
@@ -2225,7 +2314,7 @@ pub async fn git_clone(
         .arg("credential.interactive=false");
     cmd.envs(auth_env);
 
-    cmd.arg("clone");
+    cmd.arg("clone").arg("--progress");
 
     if let Some(ref b) = branch {
         let trimmed_branch = b.trim();
@@ -2234,25 +2323,158 @@ pub async fn git_clone(
         }
     }
 
-    cmd.arg(clean_url).arg(&target_path);
+    cmd.arg(clean_url)
+        .arg(&target_path)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let output = cmd
-        .output()
-        .await
+    let mut child = cmd
+        .spawn()
         .map_err(|e| format!("无法执行 git clone: {e}"))?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stdout_handle = child.stdout.take().map(|mut stdout| {
+        tokio::spawn(async move {
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            while let Ok(n) = stdout.read(&mut chunk).await {
+                if n == 0 {
+                    break;
+                }
+                if buf.len() < 16 * 1024 {
+                    let take = n.min(16 * 1024 - buf.len());
+                    buf.extend_from_slice(&chunk[..take]);
+                }
+            }
+            buf
+        })
+    });
+
+    let mut stderr_pipe = child.stderr.take();
+    let mut stderr_pending = Vec::<u8>::new();
+    let mut error_lines = Vec::<String>::new();
+    let mut last_emit = Instant::now() - Duration::from_secs(1);
+    let mut last_phase = String::new();
+    let mut read_buf = [0u8; 2048];
+    let mut cancelled = false;
+
+    let mut process_line = |line_bytes: &[u8]| {
+        let line = String::from_utf8_lossy(line_bytes).trim().to_string();
+        if line.is_empty() {
+            return;
+        }
+        if let Some(ev) = crate::git_clone_progress::parse_cli_progress_line(
+            progress.as_ref().map(|(id, _)| id.as_str()).unwrap_or(""),
+            &line,
+        ) {
+            if let Some((_, ref emit)) = progress {
+                let is_done_step = line.contains("done.") || line.contains("100%");
+                let phase_changed = ev.phase != last_phase;
+                if phase_changed || is_done_step || last_emit.elapsed() >= Duration::from_millis(80)
+                {
+                    last_phase = ev.phase.clone();
+                    last_emit = Instant::now();
+                    emit(ev);
+                }
+            }
+        } else if error_lines.len() < 64 {
+            error_lines.push(line);
+        }
+    };
+
+    loop {
+        if cancel_token.as_ref().is_some_and(|t| t.is_cancelled()) {
+            cancelled = true;
+            break;
+        }
+        let Some(ref mut stderr) = stderr_pipe else {
+            break;
+        };
+        let read_res = if let Some(ref ct) = cancel_token {
+            tokio::select! {
+                _ = ct.cancelled() => {
+                    cancelled = true;
+                    break;
+                }
+                r = stderr.read(&mut read_buf) => r,
+            }
+        } else {
+            stderr.read(&mut read_buf).await
+        };
+
+        match read_res {
+            Ok(0) => break,
+            Ok(n) => {
+                for &b in &read_buf[..n] {
+                    if b == b'\r' || b == b'\n' {
+                        if !stderr_pending.is_empty() {
+                            let line = std::mem::take(&mut stderr_pending);
+                            process_line(&line);
+                        }
+                    } else if stderr_pending.len() < 4096 {
+                        stderr_pending.push(b);
+                    }
+                }
+            }
+            Err(_) => break,
+        }
+    }
+
+    if !stderr_pending.is_empty() {
+        let line = std::mem::take(&mut stderr_pending);
+        process_line(&line);
+    }
+
+    if cancelled {
+        let _ = child.kill().await;
+        let _ = child.wait().await;
+        if let Some(h) = stdout_handle {
+            h.abort();
+        }
+        cleanup_partial(&target_path);
+        return Err("Clone cancelled.".to_string());
+    }
+
+    let status = if let Some(ref ct) = cancel_token {
+        tokio::select! {
+            _ = ct.cancelled() => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                if let Some(h) = stdout_handle {
+                    h.abort();
+                }
+                cleanup_partial(&target_path);
+                return Err("Clone cancelled.".to_string());
+            }
+            s = child.wait() => s.map_err(|e| {
+                cleanup_partial(&target_path);
+                format!("无法等待 git clone 退出: {e}")
+            })?,
+        }
+    } else {
+        child.wait().await.map_err(|e| {
+            cleanup_partial(&target_path);
+            format!("无法等待 git clone 退出: {e}")
+        })?
+    };
+
+    let stdout_bytes = match stdout_handle {
+        Some(h) => h.await.unwrap_or_default(),
+        None => Vec::new(),
+    };
+
+    if !status.success() {
+        cleanup_partial(&target_path);
+        let stderr = error_lines.join("\n").trim().to_string();
+        let stdout = String::from_utf8_lossy(&stdout_bytes).trim().to_string();
         let msg = if !stderr.is_empty() { stderr } else { stdout };
         let msg = match token.as_deref() {
             Some(token) => crate::git_credentials::redact_secret(&msg, token),
             None => msg,
         };
         let mut failure = if msg.is_empty() {
-            format!("git clone 失败 (退出码 {:?})", output.status.code())
+            format!("git clone 失败 (退出码 {:?})", status.code())
         } else {
             msg
         };
@@ -2266,6 +2488,9 @@ pub async fn git_clone(
                     "\nStored access token was rejected. Update the token in Settings → Git → Git Credentials.",
                 ),
             }
+        } else if let Some(hint) = crate::git_clone_progress::clone_error_hint(&failure) {
+            failure.push('\n');
+            failure.push_str(hint);
         }
         return Err(failure);
     }

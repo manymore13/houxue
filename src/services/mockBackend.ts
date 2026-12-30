@@ -5,6 +5,7 @@ import type {
   CommitFileEntry,
   DirSignature,
   FileNode,
+  GitCloneProgressEvent,
   GitCredentialSummary,
   GitDiffPayload,
   GitIdentity,
@@ -380,6 +381,8 @@ const ptyOutputListeners = new Map<string, Set<(data: string) => void>>();
 const ptyBuffers = new Map<string, string>();
 let ptyCounter = 1;
 const mockCredentials: GitCredentialSummary[] = [];
+const mockCloneListeners = new Set<(event: GitCloneProgressEvent) => void>();
+const mockCloneCancelled = new Set<string>();
 let mockIdentity: GitIdentity | null = {
   name: "Alex Chen",
   email: "alex@agent-runtime.dev",
@@ -1436,6 +1439,70 @@ export const mockBackend: BackendAdapter = {
 
   async gitClone(_url, targetDir) {
     return targetDir;
+  },
+
+  async gitCloneWithProgress(url, targetDir, jobId) {
+    const emit = (event: GitCloneProgressEvent) => {
+      mockCloneListeners.forEach((cb) => cb(event));
+    };
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    mockCloneCancelled.delete(jobId);
+
+    const checkCancelled = () => {
+      if (mockCloneCancelled.has(jobId)) {
+        mockCloneCancelled.delete(jobId);
+        throw new Error("Clone cancelled.");
+      }
+    };
+
+    const trimmedUrl = url.trim().toLowerCase();
+    if (trimmedUrl.includes("fail-timeout")) {
+      emit({
+        jobId,
+        phase: "connecting",
+        percent: null,
+        current: null,
+        total: null,
+        receivedBytes: null,
+        message: "Connecting to remote…",
+      });
+      await sleep(900);
+      checkCancelled();
+      throw new Error(
+        "fatal: unable to access repository: Failed to connect to github.com port 443: Timed out\nNetwork connection failed or timed out. Check your internet connection, VPN, or proxy settings and retry.",
+      );
+    }
+
+    const steps: GitCloneProgressEvent[] = [
+      { jobId, phase: "connecting", percent: null, current: null, total: null, receivedBytes: null, message: "Connecting to remote…" },
+      { jobId, phase: "counting", percent: 5, current: 240, total: 480, receivedBytes: null, message: "remote: Counting objects: 50% (240/480)" },
+      { jobId, phase: "compressing", percent: 16, current: 180, total: 240, receivedBytes: null, message: "remote: Compressing objects: 75% (180/240)" },
+      { jobId, phase: "receiving", percent: 38, current: 160, total: 480, receivedBytes: 620 * 1024, message: "Receiving objects: 33% (160/480)" },
+      { jobId, phase: "receiving", percent: 64, current: 384, total: 480, receivedBytes: 1820 * 1024, message: "Receiving objects: 80% (384/480)" },
+      { jobId, phase: "resolving", percent: 84, current: 112, total: 160, receivedBytes: 2450 * 1024, message: "Resolving deltas: 70% (112/160)" },
+      { jobId, phase: "checking-out", percent: 96, current: 64, total: 72, receivedBytes: null, message: "Checking out files: 64/72" },
+      { jobId, phase: "done", percent: 100, current: 72, total: 72, receivedBytes: null, message: "Done" },
+    ];
+
+    for (const step of steps) {
+      checkCancelled();
+      emit(step);
+      await sleep(step.phase === "done" ? 120 : 320);
+    }
+    checkCancelled();
+    return targetDir;
+  },
+
+  async gitCancelClone(jobId) {
+    mockCloneCancelled.add(jobId);
+    return true;
+  },
+
+  async onGitCloneProgress(cb) {
+    mockCloneListeners.add(cb);
+    return () => {
+      mockCloneListeners.delete(cb);
+    };
   },
 
   async listGitCredentials() {

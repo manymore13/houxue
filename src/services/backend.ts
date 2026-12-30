@@ -6,6 +6,7 @@ import type {
   FileContentPayload,
   FileNode,
   FsChangedEvent,
+  GitCloneProgressEvent,
   GitCredentialSummary,
   GitDiffPayload,
   GitIdentity,
@@ -182,6 +183,14 @@ export interface BackendAdapter {
   gitRemoteTags: (root: string, remote?: string) => Promise<string[]>;
   gitPush: (root: string, pushTags: GitPushTagMode, force: boolean) => Promise<string>;
   gitClone: (url: string, targetDir: string, branch?: string) => Promise<string>;
+  gitCloneWithProgress: (
+    url: string,
+    targetDir: string,
+    jobId: string,
+    branch?: string,
+  ) => Promise<string>;
+  gitCancelClone: (jobId: string) => Promise<boolean>;
+  onGitCloneProgress: (cb: (event: GitCloneProgressEvent) => void) => Promise<() => void>;
 
   listGitCredentials: () => Promise<GitCredentialSummary[]>;
   saveGitCredential: (host: string, username: string, token: string) => Promise<GitCredentialSummary>;
