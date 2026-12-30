@@ -1,6 +1,7 @@
 pub mod clipboard;
 pub mod fs;
 pub mod git;
+pub mod git_clone_progress;
 pub mod git_credentials;
 pub mod git_libgit2;
 
@@ -86,6 +87,7 @@ pub fn run() {
         .manage(PreviewServerState::default())
         .manage(LargeFileManager::default())
         .manage(PendingUpdateState::default())
+        .manage(git_clone_progress::GitCloneCancelState::default())
         .manage(Arc::new(WorkspaceIndexState::default()))
         .manage(Arc::new(SearchCancelState::default()))
         .manage(platform::StartupWorkspace(startup_workspace))
@@ -156,6 +158,8 @@ pub fn run() {
             git_engine::git_remote_tags,
             git_engine::git_push,
             git_engine::git_clone,
+            git_engine::git_clone_with_progress,
+            git_engine::git_cancel_clone,
             git_credentials::list_git_credentials,
             git_credentials::save_git_credential,
             git_credentials::delete_git_credential,

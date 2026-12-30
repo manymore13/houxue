@@ -1194,16 +1194,36 @@ fn normalize_path(path: PathBuf) -> String {
 
 /// `git clone [--branch <b>] <url> <target>`, returning the absolute path.
 pub fn clone(url: &str, target_dir: &str, branch: Option<&str>) -> Result<String, String> {
+    clone_with_progress(url, target_dir, branch, None, None)
+}
+
+/// `git clone` variant that streams `git:clone-progress` events and honours a
+/// cooperative cancel token across sideband, transfer, and checkout phases.
+pub fn clone_with_progress(
+    url: &str,
+    target_dir: &str,
+    branch: Option<&str>,
+    progress: Option<(
+        String,
+        std::sync::Arc<dyn Fn(crate::git_clone_progress::GitCloneProgressEvent) + Send + Sync>,
+    )>,
+    cancel_token: Option<crate::git_clone_progress::CloneCancelToken>,
+) -> Result<String, String> {
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
     let clean_url = url.trim();
     if clean_url.is_empty() {
         return Err("仓库地址不能为空".to_string());
-    }    let clean_target = target_dir.trim();
+    }
+    let clean_target = target_dir.trim();
     if clean_target.is_empty() {
         return Err("目标目录不能为空".to_string());
     }
 
     let target = PathBuf::from(clean_target);
-    if target.exists() {
+    let target_existed_before = target.exists();
+    if target_existed_before {
         if target.is_file() {
             return Err(format!("目标路径已存在且为文件: {clean_target}"));
         }
@@ -1218,27 +1238,255 @@ pub fn clone(url: &str, target_dir: &str, branch: Option<&str>) -> Result<String
         }
     }
 
+    let cleanup_partial = |path: &Path| {
+        if !target_existed_before && path.exists() {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    };
+
+    if cancel_token.as_ref().is_some_and(|t| t.is_cancelled()) {
+        return Err("Clone cancelled.".to_string());
+    }
+
     // Clone is the first network call most sessions make: install the platform
     // CA store before libgit2 opens the TLS connection.
     init_tls();
 
+    let mut callbacks = credential_callbacks();
+    let throttle_state = Arc::new(Mutex::new((
+        Instant::now() - Duration::from_secs(1),
+        String::new(),
+    )));
+
+    if let Some((ref job_id, ref emit)) = progress {
+        let job_sb = job_id.clone();
+        let emit_sb = Arc::clone(emit);
+        let throttle_sb = Arc::clone(&throttle_state);
+        let cancel_sb = cancel_token.clone();
+        callbacks.sideband_progress(move |data| {
+            if cancel_sb.as_ref().is_some_and(|t| t.is_cancelled()) {
+                return false;
+            }
+            let text = String::from_utf8_lossy(data);
+            for raw in text.split(['\r', '\n']) {
+                let line = raw.trim();
+                if line.is_empty() {
+                    continue;
+                }
+                let ev = crate::git_clone_progress::parse_cli_progress_line(&job_sb, line)
+                    .unwrap_or_else(|| {
+                        crate::git_clone_progress::make_event(
+                            &job_sb,
+                            "counting",
+                            None,
+                            None,
+                            None,
+                            None,
+                            line.to_string(),
+                        )
+                    });
+                let is_done = line.contains("done.") || line.contains("100%");
+                let should_emit = throttle_sb
+                    .lock()
+                    .ok()
+                    .map(|mut guard| {
+                        let phase_changed = guard.1 != ev.phase;
+                        if phase_changed
+                            || is_done
+                            || guard.0.elapsed() >= Duration::from_millis(80)
+                        {
+                            guard.0 = Instant::now();
+                            guard.1 = ev.phase.clone();
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(true);
+                if should_emit {
+                    emit_sb(ev);
+                }
+            }
+            true
+        });
+
+        let job_tr = job_id.clone();
+        let emit_tr = Arc::clone(emit);
+        let throttle_tr = Arc::clone(&throttle_state);
+        let cancel_tr = cancel_token.clone();
+        callbacks.transfer_progress(move |stats| {
+            if cancel_tr.as_ref().is_some_and(|t| t.is_cancelled()) {
+                return false;
+            }
+            let total_objs = stats.total_objects() as u64;
+            let recv_objs = stats.received_objects() as u64;
+            let total_deltas = stats.total_deltas() as u64;
+            let idx_deltas = stats.indexed_deltas() as u64;
+            let bytes = stats.received_bytes() as u64;
+
+            let (phase, overall, cur, total, message) = if total_objs > 0 && recv_objs < total_objs
+            {
+                let ratio = (recv_objs as f64 / total_objs as f64).clamp(0.0, 1.0);
+                (
+                    "receiving",
+                    Some(20.0 + ratio * 55.0),
+                    Some(recv_objs),
+                    Some(total_objs),
+                    format!("Receiving objects: {}%", (ratio * 100.0).round() as u64),
+                )
+            } else if total_deltas > 0 && idx_deltas < total_deltas {
+                let ratio = (idx_deltas as f64 / total_deltas as f64).clamp(0.0, 1.0);
+                (
+                    "resolving",
+                    Some(75.0 + ratio * 15.0),
+                    Some(idx_deltas),
+                    Some(total_deltas),
+                    format!("Resolving deltas: {}%", (ratio * 100.0).round() as u64),
+                )
+            } else if total_objs > 0 {
+                (
+                    "resolving",
+                    Some(90.0),
+                    Some(total_objs),
+                    Some(total_objs),
+                    "Receiving complete".to_string(),
+                )
+            } else {
+                (
+                    "connecting",
+                    None,
+                    None,
+                    None,
+                    "Connecting to remote…".to_string(),
+                )
+            };
+
+            let is_complete =
+                (total_objs > 0 && recv_objs == total_objs) && (total_deltas == 0 || idx_deltas == total_deltas);
+            let should_emit = throttle_tr
+                .lock()
+                .ok()
+                .map(|mut guard| {
+                    let phase_changed = guard.1 != phase;
+                    if phase_changed
+                        || is_complete
+                        || guard.0.elapsed() >= Duration::from_millis(80)
+                    {
+                        guard.0 = Instant::now();
+                        guard.1 = phase.to_string();
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(true);
+            if should_emit {
+                emit_tr(crate::git_clone_progress::make_event(
+                    &job_tr,
+                    phase,
+                    overall,
+                    cur,
+                    total,
+                    if bytes > 0 { Some(bytes) } else { None },
+                    message,
+                ));
+            }
+            true
+        });
+    } else if let Some(ref cancel_tr) = cancel_token {
+        let cancel_sb = cancel_tr.clone();
+        callbacks.sideband_progress(move |_| !cancel_sb.is_cancelled());
+        let cancel_tp = cancel_tr.clone();
+        callbacks.transfer_progress(move |_| !cancel_tp.is_cancelled());
+    }
+
     let mut fetch_opts = git2::FetchOptions::new();
-    fetch_opts.remote_callbacks(credential_callbacks());
+    fetch_opts.remote_callbacks(callbacks);
 
     let mut builder = git2::build::RepoBuilder::new();
     builder.fetch_options(fetch_opts);
+    if let Some((ref job_id, ref emit)) = progress {
+        let job_co = job_id.clone();
+        let emit_co = Arc::clone(emit);
+        let throttle_co = Arc::clone(&throttle_state);
+        let mut checkout_opts = CheckoutBuilder::new();
+        checkout_opts.progress(move |_path, cur, total| {
+            let overall = if total > 0 {
+                Some(90.0 + ((cur as f64 / total as f64).clamp(0.0, 1.0) * 9.0))
+            } else {
+                Some(90.0)
+            };
+            let is_done = total > 0 && cur >= total;
+            let should_emit = throttle_co
+                .lock()
+                .ok()
+                .map(|mut guard| {
+                    let phase_changed = guard.1 != "checking-out";
+                    if phase_changed
+                        || is_done
+                        || guard.0.elapsed() >= Duration::from_millis(80)
+                    {
+                        guard.0 = Instant::now();
+                        guard.1 = "checking-out".to_string();
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(true);
+            if should_emit {
+                emit_co(crate::git_clone_progress::make_event(
+                    &job_co,
+                    "checking-out",
+                    overall,
+                    Some(cur as u64),
+                    if total > 0 { Some(total as u64) } else { None },
+                    None,
+                    if total > 0 {
+                        format!("Checking out files: {cur}/{total}")
+                    } else {
+                        "Checking out files…".to_string()
+                    },
+                ));
+            }
+        });
+        builder.with_checkout(checkout_opts);
+    }
+
     if let Some(name) = branch.map(str::trim).filter(|b| !b.is_empty()) {
         builder.branch(name);
     }
 
     builder.clone(clean_url, &target).map_err(|e| {
-        let mut msg = format!("git clone 失败: {e} [{}]", tls_diagnostics());
+        cleanup_partial(&target);
+        if cancel_token.as_ref().is_some_and(|t| t.is_cancelled())
+            || e.code() == git2::ErrorCode::User
+        {
+            return "Clone cancelled.".to_string();
+        }
+        let raw_err = format!("git clone 失败: {e} [{}]", tls_diagnostics());
+        let mut msg = raw_err.clone();
         if let Some(hint) = crate::git_credentials::missing_credential_hint(clean_url) {
             msg.push('\n');
             msg.push_str(&hint);
+        } else if let Some(hint) = crate::git_clone_progress::clone_error_hint(&raw_err) {
+            msg.push('\n');
+            msg.push_str(hint);
         }
         msg
     })?;
+
+    if let Some((ref job_id, ref emit)) = progress {
+        emit(crate::git_clone_progress::make_event(
+            job_id,
+            "done",
+            Some(100.0),
+            None,
+            None,
+            None,
+            "Done",
+        ));
+    }
 
     let resolved = std::fs::canonicalize(&target).unwrap_or(target);
     Ok(normalize_path(resolved))
@@ -2867,6 +3115,60 @@ pub async fn git_clone(
     tokio::task::spawn_blocking(move || clone(&url, &target_dir, branch.as_deref()))
         .await
         .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub async fn git_clone_with_progress(
+    app: tauri::AppHandle,
+    cancel_state: tauri::State<'_, crate::git_clone_progress::GitCloneCancelState>,
+    url: String,
+    target_dir: String,
+    branch: Option<String>,
+    job_id: String,
+) -> Result<String, String> {
+    use tauri::Emitter;
+
+    let clean_job = job_id.trim().to_string();
+    let token = cancel_state.register(&clean_job);
+    let _guard =
+        crate::git_clone_progress::CloneJobGuard::new(cancel_state.inner(), clean_job.clone());
+    let app_for_emit = app.clone();
+    let emit = std::sync::Arc::new(
+        move |event: crate::git_clone_progress::GitCloneProgressEvent| {
+            let _ = app_for_emit.emit(crate::git_clone_progress::GIT_CLONE_PROGRESS_EVENT, event);
+        },
+    );
+    let _ = emit(crate::git_clone_progress::make_event(
+        &clean_job,
+        "connecting",
+        None,
+        None,
+        None,
+        None,
+        "Connecting to remote…",
+    ));
+    let job_for_task = clean_job.clone();
+    tokio::task::spawn_blocking(move || {
+        clone_with_progress(
+            &url,
+            &target_dir,
+            branch.as_deref(),
+            Some((job_for_task, emit)),
+            Some(token),
+        )
+    })
+    .await
+    .map_err(|e| format!("Git 任务执行异常: {e}"))?
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+#[tauri::command]
+pub fn git_cancel_clone(
+    cancel_state: tauri::State<'_, crate::git_clone_progress::GitCloneCancelState>,
+    job_id: String,
+) -> bool {
+    cancel_state.cancel(job_id.trim())
 }
 
 // ---- Remote write operations -------------------------------------------------

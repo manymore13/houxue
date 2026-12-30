@@ -302,6 +302,25 @@ export interface UpdateProgressEvent {
   percent: number | null;
 }
 
+export type GitClonePhase =
+  | "connecting"
+  | "counting"
+  | "compressing"
+  | "receiving"
+  | "resolving"
+  | "checking-out"
+  | "done";
+
+export interface GitCloneProgressEvent {
+  jobId: string;
+  phase: GitClonePhase;
+  percent: number | null;
+  current: number | null;
+  total: number | null;
+  receivedBytes: number | null;
+  message: string;
+}
+
 export interface FsChangedEvent {
   paths: string[];
   /** The watcher itself failed (e.g. OS buffer overflow) — rebuild the view. */

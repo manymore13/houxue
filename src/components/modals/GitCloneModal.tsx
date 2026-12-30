@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, FolderOpen, X } from "lucide-react";
+import { AlertTriangle, Download, FolderOpen, Loader2, X } from "lucide-react";
 import { useT } from "../../i18n";
 import { backend } from "../../services/backend";
 import { usePlatform } from "../../hooks/usePlatform";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import type { GitClonePhase, GitCloneProgressEvent } from "../../types/models";
+import {
+  classifyCloneError,
+  formatCloneBytes,
+  formatElapsedSeconds,
+  isCloneCancelledError,
+  isCloneStalled,
+} from "../../utils/gitClone";
 import { requestOpenProject } from "../../utils/openProject";
 import { dirname, joinPath, repoNameFromUrl } from "../../utils/pathUtils";
 
@@ -35,6 +43,10 @@ function Field({
 const INPUT_CLASS =
   "w-full px-2.5 py-1.5 border border-[#C4C4C4] rounded-[2px] text-[12px] bg-white focus:outline-none focus:border-[#2675BF] disabled:bg-[#F2F2F2] disabled:text-[#6E6E6E]";
 
+function makeJobId(): string {
+  return `clone-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 /** Clone a repository into the managed workspace (mobile) or a chosen folder (desktop). */
 export function GitCloneModal() {
   const t = useT();
@@ -50,8 +62,17 @@ export function GitCloneModal() {
   const [folderName, setFolderName] = useState("");
   const [folderTouched, setFolderTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cancelledNotice, setCancelledNotice] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [progress, setProgress] = useState<GitCloneProgressEvent | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [stalledSec, setStalledSec] = useState(0);
+
   const urlRef = useRef<HTMLInputElement>(null);
+  const jobIdRef = useRef<string | null>(null);
+  const startedAtRef = useRef<number>(0);
+  const lastProgressAtRef = useRef<number>(0);
 
   // Keep the latest default target in a ref so the reset effect can stay
   // keyed on `open` alone — otherwise a late platform probe would wipe input.
@@ -68,8 +89,51 @@ export function GitCloneModal() {
     setFolderName("");
     setFolderTouched(false);
     setError(null);
+    setCancelledNotice(false);
     setBusy(false);
+    setCancelling(false);
+    setProgress(null);
+    setElapsedSec(0);
+    setStalledSec(0);
+    jobIdRef.current = null;
     window.setTimeout(() => urlRef.current?.focus(), 20);
+  }, [open]);
+
+  // Elapsed timer + stall detection while a clone is running.
+  useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setElapsedSec(Math.floor((now - startedAtRef.current) / 1000));
+      setStalledSec(Math.floor((now - lastProgressAtRef.current) / 1000));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+
+  // Subscribe to backend clone progress events for the active job.
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void backend
+      .onGitCloneProgress((event) => {
+        if (!active) return;
+        if (!jobIdRef.current || event.jobId !== jobIdRef.current) return;
+        lastProgressAtRef.current = Date.now();
+        setStalledSec(0);
+        setProgress(event);
+      })
+      .then((fn) => {
+        if (active) {
+          unlisten = fn;
+        } else {
+          fn();
+        }
+      });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
   }, [open]);
 
   const targetPath = useMemo(() => {
@@ -78,11 +142,84 @@ export function GitCloneModal() {
     return parent && name ? joinPath(parent, name) : "";
   }, [parentDir, folderName]);
 
+  const errorSummary = useMemo(() => {
+    if (!error) return null;
+    const cat = classifyCloneError(error);
+    switch (cat) {
+      case "dns":
+        return t("modal.gitClone.errDns");
+      case "network":
+        return t("modal.gitClone.errNetwork");
+      case "proxy":
+        return t("modal.gitClone.errProxy");
+      case "tls":
+        return t("modal.gitClone.errTls");
+      case "auth":
+        return t("modal.gitClone.errAuth");
+      case "notFound":
+        return t("modal.gitClone.errNotFound");
+      case "branchNotFound":
+        return t("modal.gitClone.errBranch");
+      case "nonEmpty":
+        return t("modal.gitClone.errNonEmpty");
+      default:
+        return null;
+    }
+  }, [error, t]);
+
   if (!open) return null;
+
+  const phaseLabel = (phase: GitClonePhase | undefined): string => {
+    if (cancelling) return t("modal.gitClone.cancelling");
+    switch (phase) {
+      case "counting":
+        return t("modal.gitClone.phaseCounting");
+      case "compressing":
+        return t("modal.gitClone.phaseCompressing");
+      case "receiving":
+        return t("modal.gitClone.phaseReceiving");
+      case "resolving":
+        return t("modal.gitClone.phaseResolving");
+      case "checking-out":
+        return t("modal.gitClone.phaseCheckingOut");
+      case "done":
+        return t("modal.gitClone.phaseDone");
+      case "connecting":
+      default:
+        return t("modal.gitClone.phaseConnecting");
+    }
+  };
+
+  const progressDetail = (() => {
+    if (!progress) return "";
+    const parts: string[] = [];
+    if (progress.current !== null && progress.total !== null && progress.total > 0) {
+      parts.push(
+        progress.phase === "checking-out"
+          ? t("modal.gitClone.filesCount", {
+              current: progress.current,
+              total: progress.total,
+            })
+          : t("modal.gitClone.objectsCount", {
+              current: progress.current,
+              total: progress.total,
+            }),
+      );
+    }
+    if (progress.receivedBytes !== null && progress.receivedBytes > 0) {
+      parts.push(formatCloneBytes(progress.receivedBytes));
+    }
+    if (parts.length > 0) return parts.join(" · ");
+    return progress.message;
+  })();
+
+  const isStalled = busy && !cancelling && isCloneStalled(stalledSec * 1000);
+  const percent = progress?.percent ?? null;
 
   const handleUrlChange = (value: string) => {
     setUrl(value);
     setError(null);
+    setCancelledNotice(false);
     if (!folderTouched) setFolderName(repoNameFromUrl(value));
   };
 
@@ -90,6 +227,7 @@ export function GitCloneModal() {
     setFolderTouched(true);
     setFolderName(value.replace(/[/\\]/g, ""));
     setError(null);
+    setCancelledNotice(false);
   };
 
   const handleBrowse = async () => {
@@ -98,9 +236,25 @@ export function GitCloneModal() {
       if (chosen) {
         setParentDir(chosen);
         setError(null);
+        setCancelledNotice(false);
       }
     } catch (err) {
       setError(String(err));
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!busy) {
+      setOpen(false);
+      return;
+    }
+    const activeJobId = jobIdRef.current;
+    if (!activeJobId || cancelling) return;
+    setCancelling(true);
+    try {
+      await backend.gitCancelClone(activeJobId);
+    } catch {
+      // Backend may have already finished/rejected; let handleSubmit settle state.
     }
   };
 
@@ -124,21 +278,52 @@ export function GitCloneModal() {
     }
 
     const target = joinPath(parent, name);
+    const jobId = makeJobId();
+    const now = Date.now();
+    jobIdRef.current = jobId;
+    startedAtRef.current = now;
+    lastProgressAtRef.current = now;
+
     setBusy(true);
+    setCancelling(false);
     setError(null);
+    setCancelledNotice(false);
+    setElapsedSec(0);
+    setStalledSec(0);
+    setProgress({
+      jobId,
+      phase: "connecting",
+      percent: null,
+      current: null,
+      total: null,
+      receivedBytes: null,
+      message: t("modal.gitClone.phaseConnecting"),
+    });
+
     try {
-      const clonedPath = (await backend.gitClone(
-        cleanUrl,
-        target,
-        branch.trim() || undefined,
-      )) || target;
+      const clonedPath =
+        (await backend.gitCloneWithProgress(
+          cleanUrl,
+          target,
+          jobId,
+          branch.trim() || undefined,
+        )) || target;
 
       pushToast("success", t("modal.gitClone.cloned", { path: clonedPath }));
       setOpen(false);
       await requestOpenProject(clonedPath, { title: "New Project" });
     } catch (err) {
-      setError(String(err));
+      const message = String(err);
+      if (isCloneCancelledError(message)) {
+        setCancelledNotice(true);
+        setError(null);
+      } else {
+        setError(message);
+      }
       setBusy(false);
+      setCancelling(false);
+      setProgress(null);
+      jobIdRef.current = null;
     }
   };
 
@@ -177,6 +362,7 @@ export function GitCloneModal() {
               ref={urlRef}
               type="text"
               value={url}
+              disabled={busy}
               spellCheck={false}
               onChange={(e) => handleUrlChange(e.target.value)}
               placeholder="https://github.com/user/repo.git"
@@ -184,14 +370,19 @@ export function GitCloneModal() {
             />
           </Field>
 
-          <Field label={t("modal.gitClone.branchLabel")} hint={t("modal.gitClone.branchHint")}>
+          <Field
+            label={t("modal.gitClone.branchLabel")}
+            hint={t("modal.gitClone.branchHint")}
+          >
             <input
               type="text"
               value={branch}
+              disabled={busy}
               spellCheck={false}
               onChange={(e) => {
                 setBranch(e.target.value);
                 setError(null);
+                setCancelledNotice(false);
               }}
               placeholder="main"
               className={`${INPUT_CLASS} font-mono`}
@@ -210,11 +401,13 @@ export function GitCloneModal() {
               <input
                 type="text"
                 value={parentDir}
+                disabled={busy}
                 readOnly={platform.isMobile}
                 spellCheck={false}
                 onChange={(e) => {
                   setParentDir(e.target.value);
                   setError(null);
+                  setCancelledNotice(false);
                 }}
                 placeholder="D:\\projects"
                 className={`${INPUT_CLASS} font-mono`}
@@ -222,8 +415,9 @@ export function GitCloneModal() {
               {!platform.isMobile && (
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => void handleBrowse()}
-                  className="shrink-0 h-[30px] px-2.5 border border-[#C4C4C4] rounded-[2px] bg-white hover:bg-[#EAEAEA] flex items-center gap-1"
+                  className="shrink-0 h-[30px] px-2.5 border border-[#C4C4C4] rounded-[2px] bg-white hover:bg-[#EAEAEA] disabled:opacity-50 flex items-center gap-1"
                 >
                   <FolderOpen size={12} strokeWidth={1.7} />
                   {t("modal.gitClone.browse")}
@@ -236,6 +430,7 @@ export function GitCloneModal() {
             <input
               type="text"
               value={folderName}
+              disabled={busy}
               spellCheck={false}
               onChange={(e) => handleFolderChange(e.target.value)}
               placeholder="repo"
@@ -250,15 +445,64 @@ export function GitCloneModal() {
             </div>
           )}
 
-          {error && (
-            <div className="text-[11px] text-[#C93B3B] whitespace-pre-wrap max-h-28 overflow-auto border border-[#E8C4C4] bg-[#FDF4F4] px-2 py-1.5 rounded-[2px]">
-              {error}
+          {busy && (
+            <div className="p-2.5 bg-[#F2F7FC] border border-[#CFE0F0] rounded-[2px] space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-1.5 text-[#2675BF] font-medium min-w-0">
+                  <Loader2 size={12} className="animate-spin shrink-0" />
+                  <span className="truncate">{phaseLabel(progress?.phase)}</span>
+                </div>
+                <div className="flex items-center gap-2 font-mono text-[#595959] shrink-0 tabular-nums">
+                  {percent !== null && <span>{Math.round(percent)}%</span>}
+                  <span>{formatElapsedSeconds(elapsedSec)}</span>
+                </div>
+              </div>
+
+              <div className="h-[6px] w-full bg-[#E5E5E5] rounded-[2px] overflow-hidden">
+                {percent !== null ? (
+                  <div
+                    className="h-full bg-[#2675BF] transition-all duration-150"
+                    style={{ width: `${Math.max(4, Math.min(100, percent))}%` }}
+                  />
+                ) : (
+                  <div className="h-full bg-[#2675BF] git-clone-indeterminate" />
+                )}
+              </div>
+
+              {progressDetail && (
+                <div className="text-[10px] font-mono text-[#6E6E6E] truncate" title={progressDetail}>
+                  {progressDetail}
+                </div>
+              )}
+
+              {isStalled && (
+                <div className="mt-1 flex items-start gap-1.5 p-2 bg-[#FFFBEB] border border-[#E5C98B] rounded-[2px] text-[11px] text-[#8A5A00]">
+                  <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                  <span className="leading-[1.4]">
+                    {t("modal.gitClone.stalledWarn", { seconds: stalledSec })}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
-          {busy && (
-            <div className="text-[11px] text-[#2675BF]">
-              {t("modal.gitClone.cloningHint")}
+          {cancelledNotice && !busy && !error && (
+            <div className="text-[11px] text-[#595959] bg-[#F2F2F2] border border-[#D1D1D1] px-2.5 py-1.5 rounded-[2px]">
+              {t("modal.gitClone.cancelled")}
+            </div>
+          )}
+
+          {error && (
+            <div className="border border-[#E8C4C4] bg-[#FDF4F4] px-2.5 py-2 rounded-[2px] space-y-1">
+              {errorSummary && (
+                <div className="text-[11px] font-medium text-[#C93B3B] flex items-start gap-1.5">
+                  <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                  <span className="leading-[1.4]">{errorSummary}</span>
+                </div>
+              )}
+              <div className="text-[10.5px] font-mono text-[#C93B3B] whitespace-pre-wrap max-h-24 overflow-auto select-text leading-[1.45]">
+                {error}
+              </div>
             </div>
           )}
         </div>
@@ -269,12 +513,16 @@ export function GitCloneModal() {
             disabled={busy}
             className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] disabled:opacity-50 font-medium"
           >
-            {busy ? t("modal.gitClone.cloning") : t("modal.gitClone.clone")}
+            {busy
+              ? cancelling
+                ? t("modal.gitClone.cancelling")
+                : t("modal.gitClone.cloning")
+              : t("modal.gitClone.clone")}
           </button>
           <button
             type="button"
-            disabled={busy}
-            onClick={() => setOpen(false)}
+            disabled={cancelling}
+            onClick={() => void handleCancel()}
             className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA] disabled:opacity-50"
           >
             {t("common.cancel")}
