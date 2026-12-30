@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-30
+
+### Added
+- **Local Changes Flat / Directory Tree View Toggle**: Added a session-local `Group by Directory` toggle (plus `Expand All` / `Collapse All` actions and folder context menus) in **Git → Local Changes**, defaulting to `Flat`, with a persisted **Default view** option under **Settings → Git**.
+- **YAML Frontmatter Card & Code Syntax Highlighting**: Rendered Markdown YAML frontmatter as a collapsible metadata card and added syntax highlighting for fenced code blocks in preview mode (Classic Light & Darcula).
+
+### Changed
+- **Preview-First Default for Markdown & HTML**: Changed the default view mode for Markdown and HTML files from split/editor to `preview`.
+
+### Fixed
+- **Startup & Local Changes Lag with Thousands of Changed Files**: Virtualized **Local Changes** rows (Flat & Directory Tree), isolated `CommitBox` state so typing never re-renders the file list, switched folder context menus to lazy string building, capped Rollback/Delete confirmation previews at 50 entries, optimized `fileTree` sorting with a cached `Intl.Collator` and lazy `collectNodeFiles`, memoized status lookups in `TabBar` and `BreadcrumbToolbar`, added promise-coalesced single-flight `refreshStatus`, removed redundant `git rev-parse` spawns and unnecessary full-worktree `git diff` scans when `core.autocrlf` is off, and chunked `git_stage` / `git_unstage` / `git_rollback` arguments to avoid Windows 32 KB command-line limits (`os error 206`).
+
 ## [0.5.1] - 2026-12-25
 
 ### Fixed
