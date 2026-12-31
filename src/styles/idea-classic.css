@@ -238,6 +238,29 @@ body.window-blurred .titlebar-title {
   background: #DFDFDF;
 }
 
+/* 统一原生 <select> 下拉箭头内边距（em 相对单位，随字号与 DPR 缩放保持比例一致） */
+select:not([multiple]):not([size]) {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  padding-right: 2.2em;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5L6 8L9.5 4.5' stroke='%236E6E6E' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.65em center;
+  background-size: 1em 1em;
+  cursor: pointer;
+}
+select:not([multiple]):not([size])::-ms-expand {
+  display: none;
+}
+select:not([multiple]):not([size])::picker-icon {
+  display: none;
+  content: none;
+}
+select:not([multiple]):not([size]):disabled {
+  cursor: default;
+}
+
 /* 图片透明棋盘格底纹 */
 .checkerboard-bg {
   background-color: #ffffff;
@@ -950,6 +973,12 @@ html[data-theme="darcula"] textarea {
   background-color: #45494A;
   color: #BBBBBB;
   border-color: #646464;
+}
+html[data-theme="darcula"] select:not([multiple]):not([size]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5L6 8L9.5 4.5' stroke='%23AFB1B3' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html[data-theme="high-contrast-light"] select:not([multiple]):not([size]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5L6 8L9.5 4.5' stroke='%23000000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 html[data-theme="darcula"] input.bg-transparent {
   background-color: transparent !important;
