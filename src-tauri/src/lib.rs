@@ -63,6 +63,7 @@ pub fn run() {
                 git_credentials::configure_credentials_path(path);
             }
             if let Ok(path) = git_credentials::identity_file_path(app.handle()) {
+                git_credentials::configure_identity_path(path.clone());
                 git_libgit2::configure_identity_path(path);
             }
             // Mobile TLS trusts a CA bundle shipped in the APK; the platform
