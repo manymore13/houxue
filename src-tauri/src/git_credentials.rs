@@ -234,6 +234,21 @@ pub fn resolve_credential_for_url(url_or_host: &str) -> Option<(String, String)>
     resolve_credential_from_path(path, url_or_host)
 }
 
+/// Process-wide fallback Git author identity file path (`git_identity.json`).
+///
+/// Shared by both the mobile libgit2 engine and the desktop `git` CLI wrapper.
+static IDENTITY_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn configure_identity_path(path: PathBuf) {
+    let _ = IDENTITY_PATH.set(path);
+}
+
+/// Resolves the fallback Git author identity configured in Settings → Git.
+pub fn resolve_identity() -> Option<GitIdentity> {
+    let path = IDENTITY_PATH.get()?;
+    load_identity_from_path(path).ok().flatten()
+}
+
 /// Strips a secret from CLI output so a failing clone never echoes the token.
 pub fn redact_secret(text: &str, secret: &str) -> String {
     if secret.is_empty() {

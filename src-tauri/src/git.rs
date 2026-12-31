@@ -144,6 +144,141 @@ async fn run_git(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     Ok(output.stdout)
 }
 
+/// Checks effective `user.name` and `user.email` in `root` with a single
+/// `git config --get-regexp` invocation (last matching entry wins, matching
+/// Git's own precedence rules across system / global / includeIf / local).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn git_identity_presence(root: &str) -> (bool, bool) {
+    let mut cmd = Command::new("git");
+    cmd.env("GIT_OPTIONAL_LOCKS", "0")
+        .args(["config", "--get-regexp", r"^user\.(name|email)$"])
+        .current_dir(root);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let Ok(output) = cmd.output().await else {
+        return (false, false);
+    };
+    if !output.status.success() {
+        return (false, false);
+    }
+    let mut has_name = false;
+    let mut has_email = false;
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let (key, value) = match line.split_once(char::is_whitespace) {
+            Some((k, v)) => (k, v),
+            None => (line, ""),
+        };
+        let non_empty = !value.trim().is_empty();
+        if key.eq_ignore_ascii_case("user.name") {
+            has_name = non_empty;
+        } else if key.eq_ignore_ascii_case("user.email") {
+            has_email = non_empty;
+        }
+    }
+    (has_name, has_email)
+}
+
+/// Builds `GIT_CONFIG_*` overrides for missing `user.name` / `user.email`
+/// from the fallback identity stored in `git_identity.json` (Settings → Git).
+///
+/// Existing repo/global Git config always wins; injecting `user.name` /
+/// `user.email` only when absent preserves original commit authors on
+/// `commit --amend`, `rebase`, `cherry-pick`, and `revert`.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn build_identity_config_overrides(
+    has_name: bool,
+    has_email: bool,
+    identity: Option<&crate::git_credentials::GitIdentity>,
+    existing_count: usize,
+) -> Vec<(String, String)> {
+    let Some(id) = identity else {
+        return Vec::new();
+    };
+    let mut pairs: Vec<(&str, &str)> = Vec::new();
+    let name = id.name.trim();
+    let email = id.email.trim();
+    if !has_name && !name.is_empty() {
+        pairs.push(("user.name", name));
+    }
+    if !has_email && !email.is_empty() {
+        pairs.push(("user.email", email));
+    }
+    if pairs.is_empty() {
+        return Vec::new();
+    }
+    let mut env = Vec::with_capacity(pairs.len() * 2 + 1);
+    for (offset, (key, value)) in pairs.iter().enumerate() {
+        let index = existing_count + offset;
+        env.push((format!("GIT_CONFIG_KEY_{index}"), (*key).to_string()));
+        env.push((format!("GIT_CONFIG_VALUE_{index}"), (*value).to_string()));
+    }
+    env.push((
+        "GIT_CONFIG_COUNT".to_string(),
+        (existing_count + pairs.len()).to_string(),
+    ));
+    env
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn identity_fallback_env(
+    root: &str,
+    existing_extra: &[(String, String)],
+) -> Vec<(String, String)> {
+    let Some(identity) = crate::git_credentials::resolve_identity() else {
+        return Vec::new();
+    };
+    let env_has_name = std::env::var_os("GIT_AUTHOR_NAME").is_some()
+        && std::env::var_os("GIT_COMMITTER_NAME").is_some();
+    let env_has_email = std::env::var_os("GIT_AUTHOR_EMAIL").is_some()
+        && std::env::var_os("GIT_COMMITTER_EMAIL").is_some();
+    let (cfg_has_name, cfg_has_email) = if env_has_name && env_has_email {
+        (true, true)
+    } else {
+        git_identity_presence(root).await
+    };
+    let has_name = env_has_name || cfg_has_name;
+    let has_email = env_has_email || cfg_has_email;
+    let existing_count = existing_extra
+        .iter()
+        .rev()
+        .find(|(k, _)| k == "GIT_CONFIG_COUNT")
+        .and_then(|(_, v)| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    build_identity_config_overrides(has_name, has_email, Some(&identity), existing_count)
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn run_git_with_identity(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
+    let id_env = identity_fallback_env(root, &[]).await;
+    let mut cmd = Command::new("git");
+    cmd.env("GIT_OPTIONAL_LOCKS", "0")
+        .arg("-c")
+        .arg("core.quotepath=false")
+        .envs(id_env)
+        .args(args)
+        .current_dir(root);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let output = cmd
+        .output()
+        .await
+        .map_err(|e| format!("无法执行 git 命令: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let msg = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(if msg.is_empty() {
+            format!("git 命令失败 (退出码 {:?})", output.status.code())
+        } else {
+            msg
+        });
+    }
+    Ok(output.stdout)
+}
+
 /// Non-interactive git execution (prevents merge/rebase --continue from opening an editor and hanging).
 async fn run_git_non_interactive(root: &str, args: &[&str]) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new("git");
@@ -157,6 +292,10 @@ async fn run_git_non_interactive(root: &str, args: &[&str]) -> Result<Vec<u8>, S
         .arg("core.editor=true")
         .args(args)
         .current_dir(root);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if !args.contains(&"--abort") {
+        cmd.envs(identity_fallback_env(root, &[]).await);
+    }
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
@@ -247,7 +386,15 @@ async fn remote_auth_env(root: &str, remote: Option<&str>) -> Vec<(String, Strin
 
 /// `run_git` for network commands: non-interactive and token-aware.
 async fn run_git_net(root: &str, remote: Option<&str>, args: &[&str]) -> Result<Vec<u8>, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     let extra = remote_auth_env(root, remote).await;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let mut extra = remote_auth_env(root, remote).await;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if args.first() == Some(&"pull") {
+        let id_env = identity_fallback_env(root, &extra).await;
+        extra.extend(id_env);
+    }
 
     let mut cmd = Command::new("git");
     cmd.env("GIT_OPTIONAL_LOCKS", "0")
@@ -1013,7 +1160,7 @@ pub async fn git_commit(root: String, message: String, amend: bool) -> Result<St
     if amend {
         args.push("--amend");
     }
-    run_git(&root, &args).await?;
+    run_git_with_identity(&root, &args).await?;
     let hash_bytes = run_git(&root, &["rev-parse", "--short", "HEAD"]).await?;
     Ok(String::from_utf8_lossy(&hash_bytes).trim().to_string())
 }
@@ -1778,7 +1925,7 @@ pub async fn git_stash_push(
         args.push("-m");
         args.push(clean_msg);
     }
-    let out = run_git(&root, &args).await?;
+    let out = run_git_with_identity(&root, &args).await?;
     let text = String::from_utf8_lossy(&out).trim().to_string();
     if text.contains("No local changes to save") {
         return Err("没有可暂存的本地修改".to_string());
@@ -1931,7 +2078,11 @@ pub async fn git_create_tag(
         args.push(t);
     }
 
-    run_git(&root, &args).await?;
+    if clean_msg.is_some() {
+        run_git_with_identity(&root, &args).await?;
+    } else {
+        run_git(&root, &args).await?;
+    }
     Ok(())
 }
 
@@ -3429,5 +3580,92 @@ mod tests {
         let single = chunk_paths(&huge, 10, 10);
         assert_eq!(single.len(), 1);
         assert_eq!(single[0].len(), 1);
+    }
+
+    #[test]
+    fn identity_config_overrides_fill_only_missing_fields_and_append_count() {
+        let id = crate::git_credentials::GitIdentity {
+            name: "  Alice  ".to_string(),
+            email: " alice@example.com ".to_string(),
+        };
+
+        assert!(build_identity_config_overrides(true, true, Some(&id), 0).is_empty());
+        assert!(build_identity_config_overrides(false, false, None, 0).is_empty());
+
+        let both = build_identity_config_overrides(false, false, Some(&id), 0);
+        assert_eq!(
+            both,
+            vec![
+                ("GIT_CONFIG_KEY_0".to_string(), "user.name".to_string()),
+                ("GIT_CONFIG_VALUE_0".to_string(), "Alice".to_string()),
+                ("GIT_CONFIG_KEY_1".to_string(), "user.email".to_string()),
+                (
+                    "GIT_CONFIG_VALUE_1".to_string(),
+                    "alice@example.com".to_string()
+                ),
+                ("GIT_CONFIG_COUNT".to_string(), "2".to_string()),
+            ]
+        );
+
+        let email_only_after_auth = build_identity_config_overrides(true, false, Some(&id), 2);
+        assert_eq!(
+            email_only_after_auth,
+            vec![
+                ("GIT_CONFIG_KEY_2".to_string(), "user.email".to_string()),
+                (
+                    "GIT_CONFIG_VALUE_2".to_string(),
+                    "alice@example.com".to_string()
+                ),
+                ("GIT_CONFIG_COUNT".to_string(), "3".to_string()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn identity_config_overrides_let_git_commit_succeed_without_local_config() {
+        let dir = std::env::temp_dir().join(format!("houxue-id-fallback-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().to_string();
+        let empty_global = dir.join("empty.gitconfig");
+        fs::write(&empty_global, "").unwrap();
+
+        run_git(&root, &["init"]).await.unwrap();
+        fs::write(dir.join("note.txt"), "hello").unwrap();
+        run_git(&root, &["add", "note.txt"]).await.unwrap();
+
+        let id = crate::git_credentials::GitIdentity {
+            name: "Fallback User".to_string(),
+            email: "fallback@example.com".to_string(),
+        };
+        let env = build_identity_config_overrides(false, false, Some(&id), 0);
+
+        let mut cmd = Command::new("git");
+        cmd.env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", &empty_global)
+            .env_remove("GIT_AUTHOR_NAME")
+            .env_remove("GIT_AUTHOR_EMAIL")
+            .env_remove("GIT_COMMITTER_NAME")
+            .env_remove("GIT_COMMITTER_EMAIL")
+            .envs(env)
+            .args(["commit", "-m", "test fallback identity"])
+            .current_dir(&root);
+        #[cfg(target_os = "windows")]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let output = cmd.output().await.unwrap();
+        assert!(
+            output.status.success(),
+            "commit failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let author = run_git(&root, &["log", "-1", "--format=%an <%ae>"])
+            .await
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&author).trim(),
+            "Fallback User <fallback@example.com>"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
