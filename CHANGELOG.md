@@ -6,16 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.5.2] - 2026-12-30
+## [0.6.0] - 2026-12-31
+
+> Includes all changes since the last stable release (`v0.5.1`), consolidating the unreleased `0.5.2` preparation and `v0.5.2-zh.1` preview.
 
 ### Added
+- **Simplified Chinese & English i18n**: Added a zero-dependency typed i18n layer (`src/i18n/`) with English and Simplified Chinese dictionaries, session-persisted language switching in **Settings** and the **View** menu, upright vertical rail styling for `zh-CN`, and localized UI across chrome, sidebar, editor, git, terminal, and modals.
+- **Git Clone Progress, Cancel & Network Error Hints**: Added a shared Rust `git_clone_progress` parser/classifier with `git:clone-progress` event streaming, cooperative cancellation, and partial-directory cleanup across desktop (`git.rs`) and mobile (`git_libgit2.rs`), plus a progress bar, elapsed timer, 15s stall warning, active **Cancel** button, and localized failure hints in `GitCloneModal`.
 - **Local Changes Flat / Directory Tree View Toggle**: Added a session-local `Group by Directory` toggle (plus `Expand All` / `Collapse All` actions and folder context menus) in **Git → Local Changes**, defaulting to `Flat`, with a persisted **Default view** option under **Settings → Git**.
 - **YAML Frontmatter Card & Code Syntax Highlighting**: Rendered Markdown YAML frontmatter as a collapsible metadata card and added syntax highlighting for fenced code blocks in preview mode (Classic Light & Darcula).
 
 ### Changed
 - **Preview-First Default for Markdown & HTML**: Changed the default view mode for Markdown and HTML files from split/editor to `preview`.
+- **CI & Release Workflows**: Sped up PR checks by dropping redundant Node builds from Rust jobs, introduced the `CI Gate` aggregator check, split `macos-15` to push/schedule/dispatch (or `run-macos` PR label), removed the `release: published` trigger from `pages.yml`, and upgraded GitHub Actions to Node 24 majors.
 
 ### Fixed
+- **Sidebar Header Wrapping at Narrow Widths**: Kept **Project** and **Outline** headers single-line with `shrink-0` icons/actions, compacted Project toolbar buttons to `18px` so Chinese `项目` and all 6 actions fit within `180px`, and raised the minimum left sidebar width from `160px` to `180px`.
 - **Startup & Local Changes Lag with Thousands of Changed Files**: Virtualized **Local Changes** rows (Flat & Directory Tree), isolated `CommitBox` state so typing never re-renders the file list, switched folder context menus to lazy string building, capped Rollback/Delete confirmation previews at 50 entries, optimized `fileTree` sorting with a cached `Intl.Collator` and lazy `collectNodeFiles`, memoized status lookups in `TabBar` and `BreadcrumbToolbar`, added promise-coalesced single-flight `refreshStatus`, removed redundant `git rev-parse` spawns and unnecessary full-worktree `git diff` scans when `core.autocrlf` is off, and chunked `git_stage` / `git_unstage` / `git_rollback` arguments to avoid Windows 32 KB command-line limits (`os error 206`).
 
 ## [0.5.1] - 2026-12-25
