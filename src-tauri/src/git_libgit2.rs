@@ -1400,7 +1400,10 @@ pub fn clone_with_progress(
         callbacks.transfer_progress(move |_| !cancel_tp.is_cancelled());
     }
 
+    let mut proxy_opts = git2::ProxyOptions::new();
+    proxy_opts.auto();
     let mut fetch_opts = git2::FetchOptions::new();
+    fetch_opts.proxy_options(proxy_opts);
     fetch_opts.remote_callbacks(callbacks);
 
     let mut builder = git2::build::RepoBuilder::new();
@@ -1466,9 +1469,18 @@ pub fn clone_with_progress(
         }
         let raw_err = format!("git clone 失败: {e} [{}]", tls_diagnostics());
         let mut msg = raw_err.clone();
-        if let Some(hint) = crate::git_credentials::missing_credential_hint(clean_url) {
-            msg.push('\n');
-            msg.push_str(&hint);
+        let lower = raw_err.to_lowercase();
+        let is_auth_err = e.code() == git2::ErrorCode::Auth
+            || lower.contains("authentication")
+            || lower.contains("没有可用于该远端的凭据")
+            || lower.contains("401")
+            || lower.contains("403")
+            || lower.contains("credentials");
+        if is_auth_err {
+            if let Some(hint) = crate::git_credentials::missing_credential_hint(clean_url) {
+                msg.push('\n');
+                msg.push_str(&hint);
+            }
         } else if let Some(hint) = crate::git_clone_progress::clone_error_hint(&raw_err) {
             msg.push('\n');
             msg.push_str(hint);
@@ -1545,6 +1557,13 @@ fn init_tls() {
             match CA_BUNDLE.get() {
                 Some(bundle) => {
                     let exists = bundle.is_file();
+                    if exists {
+                        // Also export SSL_CERT_FILE so vendored OpenSSL's
+                        // SSL_CTX_set_default_verify_paths() always trusts our
+                        // bundled Mozilla CA store even if libgit2's
+                        // set_ssl_cert_file returns an error on Android.
+                        std::env::set_var("SSL_CERT_FILE", bundle);
+                    }
                     let rc = if exists {
                         apply_ca_file(bundle)
                     } else {
@@ -1561,10 +1580,12 @@ fn init_tls() {
                 }
                 None => state.push_str("ca_file=none "),
             }
-            // Fall back to the platform store, but only when it is readable.
+            // Fall back to the platform store, preferring Android 14+'s
+            // Conscrypt APEX store (which holds up-to-date root CAs) before
+            // the legacy /system/etc/security/cacerts directory.
             for dir in [
-                "/system/etc/security/cacerts",
                 "/apex/com.android.conscrypt/cacerts",
+                "/system/etc/security/cacerts",
             ] {
                 let has_certs = std::fs::read_dir(dir)
                     .map(|entries| {

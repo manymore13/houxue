@@ -232,7 +232,15 @@ export function SettingsModal() {
           setActiveTab(null);
         }
       }}
-      style={isMobileUi ? { backgroundColor: "var(--m-bg)" } : undefined}
+      style={
+        isMobileUi
+          ? {
+              backgroundColor: "var(--m-bg)",
+              paddingTop: "env(safe-area-inset-top)",
+              paddingBottom: "env(safe-area-inset-bottom)",
+            }
+          : undefined
+      }
       className={`fixed inset-0 z-50 flex items-center justify-center ${
         isMobileUi ? "p-0" : "bg-black/35 p-4"
       } select-none`}
@@ -570,53 +578,55 @@ export function SettingsModal() {
                     })}
                   </div>
 
-                  {/* Live IDE Chrome Preview */}
-                  <div
-                    style={{
-                      fontFamily: previewUiFontStack,
-                      backgroundColor: previewIsDark ? "#3C3F41" : "#F2F2F2",
-                      color: previewIsDark ? "#BBBBBB" : "#000000",
-                      borderColor: previewIsDark ? "#515151" : "#D1D1D1",
-                    }}
-                    className="border rounded-[2px] overflow-hidden"
-                  >
+                  {/* Live IDE Chrome Preview (desktop-only) */}
+                  {!isMobileUi && (
                     <div
                       style={{
-                        fontSize: `${draft.uiFontSize}px`,
-                        borderBottomColor: previewIsDark ? "#515151" : "#D1D1D1",
+                        fontFamily: previewUiFontStack,
+                        backgroundColor: previewIsDark ? "#3C3F41" : "#F2F2F2",
+                        color: previewIsDark ? "#BBBBBB" : "#000000",
+                        borderColor: previewIsDark ? "#515151" : "#D1D1D1",
                       }}
-                      className="px-2.5 py-1 border-b flex items-center gap-3 overflow-hidden whitespace-nowrap"
+                      className="border rounded-[2px] overflow-hidden"
                     >
-                      <span>{t("menu.file")}</span>
-                      <span>{t("menu.edit")}</span>
-                      <span>{t("menu.view")}</span>
-                      <span>{t("menu.navigate")}</span>
-                      <span>{t("menu.git")}</span>
-                      <span
-                        style={{ color: previewIsDark ? "#9A9A9A" : "#787878" }}
-                        className="ml-auto"
-                      >
-                        {t("settings.appearance.previewTag")}
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        fontSize: `${draft.uiFontSize}px`,
-                        backgroundColor: previewIsDark ? "#313335" : "#FFFFFF",
-                      }}
-                      className="px-2.5 py-1.5 flex items-center justify-between gap-2 overflow-hidden whitespace-nowrap"
-                    >
-                      <span>▾ src / components / SettingsModal.tsx</span>
-                      <span
+                      <div
                         style={{
-                          fontSize: `${Math.round(draft.uiFontSize * (11 / 12) * 10) / 10}px`,
-                          color: previewIsDark ? "#9A9A9A" : "#595959",
+                          fontSize: `${draft.uiFontSize}px`,
+                          borderBottomColor: previewIsDark ? "#515151" : "#D1D1D1",
                         }}
+                        className="px-2.5 py-1 border-b flex items-center gap-3 overflow-hidden whitespace-nowrap"
                       >
-                        {t("common.ready")} · UTF-8 · LF
-                      </span>
+                        <span>{t("menu.file")}</span>
+                        <span>{t("menu.edit")}</span>
+                        <span>{t("menu.view")}</span>
+                        <span>{t("menu.navigate")}</span>
+                        <span>{t("menu.git")}</span>
+                        <span
+                          style={{ color: previewIsDark ? "#9A9A9A" : "#787878" }}
+                          className="ml-auto"
+                        >
+                          {t("settings.appearance.previewTag")}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          fontSize: `${draft.uiFontSize}px`,
+                          backgroundColor: previewIsDark ? "#313335" : "#FFFFFF",
+                        }}
+                        className="px-2.5 py-1.5 flex items-center justify-between gap-2 overflow-hidden whitespace-nowrap"
+                      >
+                        <span>▾ src / components / SettingsModal.tsx</span>
+                        <span
+                          style={{
+                            fontSize: `${Math.round(draft.uiFontSize * (11 / 12) * 10) / 10}px`,
+                            color: previewIsDark ? "#9A9A9A" : "#595959",
+                          }}
+                        >
+                          {t("common.ready")} · UTF-8 · LF
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <p className="text-[11px] text-[#787878]">
                     {t("settings.appearance.uiFontHint")}
@@ -656,42 +666,44 @@ export function SettingsModal() {
                     <span className="text-[11px] text-[#787878]">300 – 10000 ms</span>
                   </div>
 
-                  {/* Project Opening */}
-                  <div className="pt-2.5 border-t border-[#EEEEEE] space-y-1.5">
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <label className="w-[175px] text-[#333333]">
-                        {t("settings.appearance.openProjectIn")}
-                      </label>
-                      <div className="flex items-center gap-4">
-                        {(
-                          [
-                            { value: "ask", labelKey: "settings.appearance.openAsk" },
-                            { value: "this-window", labelKey: "settings.appearance.openThisWindow" },
-                            { value: "new-window", labelKey: "settings.appearance.openNewWindow" },
-                          ] as const
-                        ).map((opt) => (
-                          <label
-                            key={opt.value}
-                            className="inline-flex items-center gap-1.5 cursor-pointer text-[12px]"
-                          >
-                            <input
-                              type="radio"
-                              name="projectOpenMode"
-                              checked={draft.projectOpenMode === opt.value}
-                              onChange={() =>
-                                setDraft((d) => ({ ...d, projectOpenMode: opt.value }))
-                              }
-                              className="accent-[#3672B8]"
-                            />
-                            <span>{t(opt.labelKey)}</span>
-                          </label>
-                        ))}
+                  {/* Project Opening (desktop multi-window only) */}
+                  {!isMobileUi && (
+                    <div className="pt-2.5 border-t border-[#EEEEEE] space-y-1.5">
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <label className="w-[175px] text-[#333333]">
+                          {t("settings.appearance.openProjectIn")}
+                        </label>
+                        <div className="flex items-center gap-4">
+                          {(
+                            [
+                              { value: "ask", labelKey: "settings.appearance.openAsk" },
+                              { value: "this-window", labelKey: "settings.appearance.openThisWindow" },
+                              { value: "new-window", labelKey: "settings.appearance.openNewWindow" },
+                            ] as const
+                          ).map((opt) => (
+                            <label
+                              key={opt.value}
+                              className="inline-flex items-center gap-1.5 cursor-pointer text-[12px]"
+                            >
+                              <input
+                                type="radio"
+                                name="projectOpenMode"
+                                checked={draft.projectOpenMode === opt.value}
+                                onChange={() =>
+                                  setDraft((d) => ({ ...d, projectOpenMode: opt.value }))
+                                }
+                                className="accent-[#3672B8]"
+                              />
+                              <span>{t(opt.labelKey)}</span>
+                            </label>
+                          ))}
+                        </div>
                       </div>
+                      <p className="text-[11px] text-[#787878]">
+                        {t("settings.appearance.openProjectHint")}
+                      </p>
                     </div>
-                    <p className="text-[11px] text-[#787878]">
-                      {t("settings.appearance.openProjectHint")}
-                    </p>
-                  </div>
+                  )}
 
                   <div className="pt-2 border-t border-[#EEEEEE]">
                     <label className="flex items-center gap-2 cursor-pointer">
@@ -709,56 +721,59 @@ export function SettingsModal() {
                     </p>
                   </div>
 
-                  <div className="pt-3 border-t border-[#EEEEEE] space-y-2.5">
-                    <div className="text-[12px] font-semibold text-[#1D1D1D]">
-                      {t("settings.appearance.updatesTitle")}
-                    </div>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={draft.autoCheckUpdates}
-                        onChange={(e) =>
-                          setDraft((d) => ({ ...d, autoCheckUpdates: e.target.checked }))
-                        }
-                      />
-                      <span>{t("settings.appearance.autoCheckUpdates")}</span>
-                    </label>
-
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-3">
-                        <label className="w-[175px] text-[#333333] shrink-0">
-                          {t("settings.appearance.mirrorPrefix")}
-                        </label>
-                        <input
-                          type="text"
-                          value={draft.updateMirrorPrefix}
-                          onChange={(e) =>
-                            setDraft((d) => ({ ...d, updateMirrorPrefix: e.target.value }))
-                          }
-                          placeholder={t("settings.appearance.mirrorPlaceholder")}
-                          className="flex-1 min-w-0 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF] font-mono text-[11px]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateSettings({
-                              autoCheckUpdates: draft.autoCheckUpdates,
-                              updateMirrorPrefix: draft.updateMirrorPrefix,
-                            });
-                            void persistSessionNow();
-                            setActiveTab(null);
-                            void useUpdateStore.getState().checkForUpdates({ silent: false });
-                          }}
-                          className="px-2.5 py-1 bg-white border border-[#B5B5B5] text-[#1D1D1D] rounded-[3px] hover:bg-[#EAEAEA] shrink-0"
-                        >
-                          {t("settings.appearance.checkNow")}
-                        </button>
+                  {/* Software Updates (desktop OTA only) */}
+                  {!isMobileUi && (
+                    <div className="pt-3 border-t border-[#EEEEEE] space-y-2.5">
+                      <div className="text-[12px] font-semibold text-[#1D1D1D]">
+                        {t("settings.appearance.updatesTitle")}
                       </div>
-                      <p className="text-[11px] text-[#787878] ml-[187px]">
-                        {t("settings.appearance.mirrorHint")}
-                      </p>
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={draft.autoCheckUpdates}
+                          onChange={(e) =>
+                            setDraft((d) => ({ ...d, autoCheckUpdates: e.target.checked }))
+                          }
+                        />
+                        <span>{t("settings.appearance.autoCheckUpdates")}</span>
+                      </label>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-3">
+                          <label className="w-[175px] text-[#333333] shrink-0">
+                            {t("settings.appearance.mirrorPrefix")}
+                          </label>
+                          <input
+                            type="text"
+                            value={draft.updateMirrorPrefix}
+                            onChange={(e) =>
+                              setDraft((d) => ({ ...d, updateMirrorPrefix: e.target.value }))
+                            }
+                            placeholder={t("settings.appearance.mirrorPlaceholder")}
+                            className="flex-1 min-w-0 px-2 py-1 border border-[#C4C4C4] rounded-[2px] bg-white focus:outline-none focus:border-[#2675BF] font-mono text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateSettings({
+                                autoCheckUpdates: draft.autoCheckUpdates,
+                                updateMirrorPrefix: draft.updateMirrorPrefix,
+                              });
+                              void persistSessionNow();
+                              setActiveTab(null);
+                              void useUpdateStore.getState().checkForUpdates({ silent: false });
+                            }}
+                            className="px-2.5 py-1 bg-white border border-[#B5B5B5] text-[#1D1D1D] rounded-[3px] hover:bg-[#EAEAEA] shrink-0"
+                          >
+                            {t("settings.appearance.checkNow")}
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-[#787878] ml-[187px]">
+                          {t("settings.appearance.mirrorHint")}
+                        </p>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
             )}

@@ -182,6 +182,25 @@ html[data-mobile-layout="landscape"] .fixed.inset-0.z-50 > form {
   padding: 16px;
 }
 
+.m-settings-body [class*="pl-["],
+.m-settings-body [class*="ml-["] {
+  padding-left: 0 !important;
+  margin-left: 0 !important;
+}
+
+.m-settings-body label[class*="w-["] {
+  width: auto !important;
+}
+
+.m-settings-body .flex.items-center {
+  flex-wrap: wrap;
+}
+
+.m-settings-body select {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
 .m-settings-body select,
 .m-settings-body input[type="text"],
 .m-settings-body input[type="number"],
