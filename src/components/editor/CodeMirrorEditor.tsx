@@ -520,6 +520,17 @@ export function CodeMirrorEditor({
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
+    // On mobile WebViews / mobile layout, let the OS show its native Cut/Copy/Paste
+    // floating bar instead of intercepting long-press with a custom menu.
+    const mobileAttr = document.documentElement.dataset.mobileLayout;
+    if (
+      mobileAttr === "portrait" ||
+      mobileAttr === "landscape" ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+    ) {
+      return;
+    }
+
     e.preventDefault();
     e.stopPropagation();
     const view = viewRef.current;

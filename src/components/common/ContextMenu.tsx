@@ -82,6 +82,19 @@ function isAndroidWebView(): boolean {
   return /Android/i.test(navigator.userAgent);
 }
 
+/** Mobile touch WebViews provide their own native Cut/Copy/Paste selection bar. */
+function isMobileTouchWebView(): boolean {
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
+function isEditableTarget(el: EventTarget | null): boolean {
+  if (isTextInputElement(el)) return true;
+  if (el instanceof HTMLElement) {
+    return el.isContentEditable || Boolean(el.closest("[contenteditable='true']"));
+  }
+  return false;
+}
+
 function pasteFailureMessage(reason: string): string {
   return isAndroidWebView()
     ? `粘贴失败：${reason}。请长按输入框，用系统弹出的“粘贴”完成。`
@@ -526,15 +539,28 @@ export function ContextMenuHost() {
   useEffect(() => {
     const onGlobalContextMenu = (e: MouseEvent) => {
       if (e.defaultPrevented) return;
-      e.preventDefault();
 
       const target = e.target;
+      const selection = window.getSelection()?.toString() ?? "";
+
+      // On Android/iOS (and mobile layout), never hijack native Cut/Copy/Paste
+      // popups on inputs, textareas, contenteditable editors, or text selections:
+      // Android WebView rejects JS navigator.clipboard.readText(), so the OS
+      // floating paste toolbar is the only reliable paste path.
+      if (isMobileTouchWebView() || isCompact) {
+        if (isEditableTarget(target) || selection.length > 0) {
+          closeContextMenu();
+          return;
+        }
+      }
+
+      e.preventDefault();
+
       if (isTextInputElement(target)) {
         openContextMenu(e.clientX, e.clientY, buildInputContextMenu(target));
         return;
       }
 
-      const selection = window.getSelection()?.toString() ?? "";
       if (selection.length > 0) {
         openContextMenu(e.clientX, e.clientY, [
           {
@@ -558,7 +584,7 @@ export function ContextMenuHost() {
 
     window.addEventListener("contextmenu", onGlobalContextMenu);
     return () => window.removeEventListener("contextmenu", onGlobalContextMenu);
-  }, []);
+  }, [isCompact]);
 
   // Ctrl+V fallback: if the native paste produced no change (WebView2 ignores the
   // keybinding in some focuses), insert the clipboard text ourselves.

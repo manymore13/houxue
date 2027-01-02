@@ -140,7 +140,7 @@ html[data-mobile-layout="landscape"] .cm-content {
   display: none;
 }
 
-/* Prevent iOS Safari auto-zoom on focused inputs in mobile shell */
+/* Prevent iOS Safari auto-zoom and preserve native OS Cut/Copy/Paste callout on inputs */
 html[data-mobile-layout="portrait"] input:not([type="checkbox"]):not([type="radio"]),
 html[data-mobile-layout="portrait"] textarea,
 html[data-mobile-layout="portrait"] select,
@@ -148,6 +148,20 @@ html[data-mobile-layout="landscape"] input:not([type="checkbox"]):not([type="rad
 html[data-mobile-layout="landscape"] textarea,
 html[data-mobile-layout="landscape"] select {
   font-size: 16px;
+}
+
+html[data-mobile-layout="portrait"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-mobile-layout="portrait"] textarea,
+html[data-mobile-layout="portrait"] [contenteditable="true"],
+html[data-mobile-layout="landscape"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-mobile-layout="landscape"] textarea,
+html[data-mobile-layout="landscape"] [contenteditable="true"],
+.platform-mobile input:not([type="checkbox"]):not([type="radio"]),
+.platform-mobile textarea,
+.platform-mobile [contenteditable="true"] {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
 }
 
 /* Soften desktop modals when opened inside mobile layout */

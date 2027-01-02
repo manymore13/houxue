@@ -221,12 +221,22 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
   const useCenteredMeasure = previewCentered && markdownMode === "preview";
 
   const handleContextMenu = (e: React.MouseEvent) => {
+    const mobileAttr = document.documentElement.dataset.mobileLayout;
+    const isMobileEnv =
+      mobileAttr === "portrait" ||
+      mobileAttr === "landscape" ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const anchorEl = (e.target as HTMLElement | null)?.closest("a") as HTMLAnchorElement | null;
+    if (isMobileEnv && !anchorEl) {
+      // Allow native mobile text selection & copy popup on reading surfaces.
+      return;
+    }
+
     e.preventDefault();
     e.stopPropagation();
     const selectedText = window.getSelection()?.toString() ?? "";
     const ui = useUiStore.getState();
     const fileName = path.replace(/\\/g, "/").split("/").pop() || "document.md";
-    const anchorEl = (e.target as HTMLElement | null)?.closest("a") as HTMLAnchorElement | null;
     const rawHref = anchorEl
       ? (anchorEl.getAttribute("data-href") ?? anchorEl.getAttribute("href") ?? "").trim()
       : "";
