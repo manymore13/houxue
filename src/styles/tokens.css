@@ -60,6 +60,24 @@
 
   /* 动态焦点感知选中色 */
   --selection-active: var(--bg-selected-unfocused);
+
+  /* Mobile Workbench Design Tokens (IntelliJ Light) */
+  --m-bg: #F5F6F8;
+  --m-surface: #FFFFFF;
+  --m-surface-subtle: #ECEEF2;
+  --m-border: rgba(0, 0, 0, 0.08);
+  --m-text: #111827;
+  --m-text-secondary: #5F6672;
+  --m-accent: #2675BF;
+  --m-accent-soft: rgba(38, 117, 191, 0.12);
+  --m-danger: #D51010;
+  --m-danger-soft: rgba(213, 16, 16, 0.1);
+  --m-success: #0A7700;
+  --m-success-soft: rgba(10, 119, 0, 0.12);
+  --m-warning: #B45309;
+  --m-warning-soft: rgba(180, 83, 9, 0.12);
+  --m-radius-card: 12px;
+  --m-radius-ctrl: 10px;
 }
 
 body.window-blurred {
@@ -113,6 +131,24 @@ body.window-blurred {
   --md-quote-border: #4B6EAF;
   --md-code-pill-bg: #3C3F41;
   --md-code-pill-border: #515151;
+
+  /* Mobile Workbench Design Tokens (Darcula Dark) */
+  --m-bg: #1E1F22;
+  --m-surface: #2B2D30;
+  --m-surface-subtle: #35373B;
+  --m-border: rgba(255, 255, 255, 0.09);
+  --m-text: #E6E8EC;
+  --m-text-secondary: #9CA3AF;
+  --m-accent: #589DF6;
+  --m-accent-soft: rgba(88, 157, 246, 0.18);
+  --m-danger: #FF6B68;
+  --m-danger-soft: rgba(255, 107, 104, 0.16);
+  --m-success: #629755;
+  --m-success-soft: rgba(98, 151, 85, 0.18);
+  --m-warning: #E5A93C;
+  --m-warning-soft: rgba(229, 169, 60, 0.16);
+  --m-radius-card: 12px;
+  --m-radius-ctrl: 10px;
 }
 
 /* High Contrast Light */
@@ -135,4 +171,22 @@ body.window-blurred {
   --text-primary: #000000;
   --text-secondary: #222222;
   --text-muted: #444444;
+
+  /* Mobile Workbench Design Tokens (High Contrast Light) */
+  --m-bg: #F2F2F2;
+  --m-surface: #FFFFFF;
+  --m-surface-subtle: #E5E5E5;
+  --m-border: #666666;
+  --m-text: #000000;
+  --m-text-secondary: #222222;
+  --m-accent: #0044AA;
+  --m-accent-soft: #D6E4FF;
+  --m-danger: #B00000;
+  --m-danger-soft: #FFE0E0;
+  --m-success: #006600;
+  --m-success-soft: #DDF5DD;
+  --m-warning: #8A4B00;
+  --m-warning-soft: #FFF0CC;
+  --m-radius-card: 8px;
+  --m-radius-ctrl: 6px;
 }

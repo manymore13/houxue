@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useT } from "../../i18n";
+import { useMobileLayout } from "../../hooks/useNarrowViewport";
 import { useUiStore, type ToastKind } from "../../stores/uiStore";
 
 const KIND_STYLES: Record<ToastKind, { border: string; accent: string; badge: string }> = {
@@ -27,10 +28,52 @@ const KIND_STYLES: Record<ToastKind, { border: string; accent: string; badge: st
 
 export function ToastContainer() {
   const t = useT();
+  const mobileLayout = useMobileLayout();
   const toasts = useUiStore((s) => s.toasts);
   const dismissToast = useUiStore((s) => s.dismissToast);
 
   if (toasts.length === 0) return null;
+
+  if (mobileLayout !== "none") {
+    return (
+      <div
+        aria-live="polite"
+        style={{ top: "calc(env(safe-area-inset-top) + 10px)" }}
+        className="fixed inset-x-3 z-[140] flex flex-col items-center gap-2 pointer-events-none select-none"
+      >
+        {toasts.map((item) => {
+          const style = KIND_STYLES[item.kind];
+          return (
+            <div
+              key={item.id}
+              onClick={() => dismissToast(item.id)}
+              style={{
+                backgroundColor: "var(--m-surface)",
+                borderColor: "var(--m-border)",
+                color: "var(--m-text)",
+              }}
+              className="m-anim-fade pointer-events-auto w-full max-w-[380px] flex items-center gap-2.5 px-3 py-2.5 border shadow-lg rounded-[12px] text-[13px]"
+            >
+              <span className={`w-2 h-2 rounded-full shrink-0 ${style.accent}`} />
+              <div className="flex-1 min-w-0 leading-snug break-words">{item.message}</div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  dismissToast(item.id);
+                }}
+                className="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                style={{ color: "var(--m-text-secondary)" }}
+                aria-label={t("common.dismiss")}
+              >
+                <X size={14} strokeWidth={2} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div

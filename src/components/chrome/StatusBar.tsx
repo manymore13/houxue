@@ -1,5 +1,6 @@
 import { Download, Lock, Unlock, Maximize2, Zap } from "lucide-react";
 import { useT } from "../../i18n";
+import { useNarrowViewport } from "../../hooks/useNarrowViewport";
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -9,6 +10,7 @@ import { IdeaToolGitIcon } from "../icons/IdeaIcons";
 
 export function StatusBar() {
   const t = useT();
+  const isNarrow = useNarrowViewport();
   const statusMessage = useUiStore((s) => s.statusMessage);
   const zenMode = useUiStore((s) => s.zenMode);
   const toggleZenMode = useUiStore((s) => s.toggleZenMode);
@@ -89,28 +91,32 @@ export function StatusBar() {
             <span className="hover:bg-[#DFDFDF] px-1 rounded-[2px] cursor-default">
               {activeTab.cursorLine}:{activeTab.cursorCol}
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                const nextEol = activeTab.eol === "LF" ? "CRLF" : "LF";
-                void convertLineSeparator(activeTab.path, nextEol);
-              }}
-              className="hover:bg-[#DFDFDF] px-1 rounded-[2px]"
-              title={t("statusBar.eolTitle")}
-            >
-              {activeTab.eol}
-            </button>
-            <span className="hover:bg-[#DFDFDF] px-1 rounded-[2px] cursor-default">
-              UTF-8
-            </span>
-            <button
-              type="button"
-              onClick={() => updateSettings({ tabSize: tabSize === 2 ? 4 : 2 })}
-              className="hover:bg-[#DFDFDF] px-1 rounded-[2px]"
-              title={t("statusBar.indentTitle")}
-            >
-              {t("statusBar.spaces", { count: tabSize })}
-            </button>
+            {!isNarrow && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextEol = activeTab.eol === "LF" ? "CRLF" : "LF";
+                    void convertLineSeparator(activeTab.path, nextEol);
+                  }}
+                  className="hover:bg-[#DFDFDF] px-1 rounded-[2px]"
+                  title={t("statusBar.eolTitle")}
+                >
+                  {activeTab.eol}
+                </button>
+                <span className="hover:bg-[#DFDFDF] px-1 rounded-[2px] cursor-default">
+                  UTF-8
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateSettings({ tabSize: tabSize === 2 ? 4 : 2 })}
+                  className="hover:bg-[#DFDFDF] px-1 rounded-[2px]"
+                  title={t("statusBar.indentTitle")}
+                >
+                  {t("statusBar.spaces", { count: tabSize })}
+                </button>
+              </>
+            )}
           </>
         )}
 

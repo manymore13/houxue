@@ -1,0 +1,195 @@
+/* ==========================================================================
+   Houxue Mobile Workbench Styles
+   Scoped to html[data-mobile-layout="portrait" | "landscape"] so tablet &
+   desktop IntelliJ IDEA Classic UI stays 100% untouched.
+   ========================================================================== */
+
+html[data-mobile-layout="portrait"],
+html[data-mobile-layout="landscape"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.m-shell {
+  background-color: var(--m-bg);
+  color: var(--m-text);
+}
+
+.m-surface {
+  background-color: var(--m-surface);
+  color: var(--m-text);
+  border-color: var(--m-border);
+}
+
+.m-surface-subtle {
+  background-color: var(--m-surface-subtle);
+  color: var(--m-text);
+}
+
+.m-card {
+  background-color: var(--m-surface);
+  border: 1px solid var(--m-border);
+  border-radius: var(--m-radius-card);
+  overflow: hidden;
+}
+
+.m-pressable {
+  transition: transform 120ms ease, background-color 120ms ease, opacity 120ms ease;
+  touch-action: manipulation;
+}
+
+.m-pressable:active {
+  transform: scale(0.98);
+}
+
+/* Smooth GPU-only sheet and page entrance transitions */
+@keyframes m-sheet-up {
+  from {
+    transform: translateY(100%);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes m-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes m-slide-in-right {
+  from {
+    transform: translateX(24px);
+    opacity: 0.85;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.m-anim-sheet {
+  animation: m-sheet-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.m-anim-fade {
+  animation: m-fade-in 160ms ease-out both;
+}
+
+.m-anim-push {
+  animation: m-slide-in-right 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-anim-sheet,
+  .m-anim-fade,
+  .m-anim-push {
+    animation: none !important;
+  }
+  .m-pressable:active {
+    transform: none !important;
+  }
+}
+
+/* Mobile Markdown reading comfort & touch-friendly checkboxes */
+html[data-mobile-layout="portrait"] .md-preview,
+html[data-mobile-layout="landscape"] .md-preview {
+  font-size: calc(15.5px * var(--m-read-scale, 1));
+  line-height: 1.75;
+}
+
+html[data-mobile-layout="portrait"] .md-preview pre,
+html[data-mobile-layout="landscape"] .md-preview pre {
+  border-radius: 10px;
+}
+
+html[data-mobile-layout="portrait"] .md-preview input[type="checkbox"],
+html[data-mobile-layout="landscape"] .md-preview input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  margin-right: 8px;
+  vertical-align: -4px;
+  accent-color: var(--m-accent);
+  cursor: pointer;
+}
+
+/* Mobile CodeMirror comfortable breathing room when line numbers are hidden */
+html[data-mobile-layout="portrait"] .cm-content,
+html[data-mobile-layout="landscape"] .cm-content {
+  padding: 12px 14px 48px !important;
+}
+
+/* Frosted glass bar elevation for mobile headers & tab bars */
+.m-glass-bar {
+  background-color: color-mix(in srgb, var(--m-surface) 88%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Hide scrollbars on horizontal chip strips while preserving touch scroll */
+.m-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.m-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Prevent iOS Safari auto-zoom on focused inputs in mobile shell */
+html[data-mobile-layout="portrait"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-mobile-layout="portrait"] textarea,
+html[data-mobile-layout="portrait"] select,
+html[data-mobile-layout="landscape"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-mobile-layout="landscape"] textarea,
+html[data-mobile-layout="landscape"] select {
+  font-size: 16px;
+}
+
+/* Soften desktop modals when opened inside mobile layout */
+html[data-mobile-layout="portrait"] .fixed.inset-0.z-50 > div:not([role="dialog"]),
+html[data-mobile-layout="portrait"] .fixed.inset-0.z-50 > form,
+html[data-mobile-layout="landscape"] .fixed.inset-0.z-50 > div:not([role="dialog"]),
+html[data-mobile-layout="landscape"] .fixed.inset-0.z-50 > form {
+  border-radius: var(--m-radius-card);
+  overflow: hidden;
+  max-height: 90dvh;
+}
+
+/* Native touch-friendly card styling for Settings form on mobile */
+.m-settings-body > div {
+  background-color: var(--m-surface);
+  border: 1px solid var(--m-border);
+  border-radius: var(--m-radius-card);
+  padding: 16px;
+}
+
+.m-settings-body select,
+.m-settings-body input[type="text"],
+.m-settings-body input[type="number"],
+.m-settings-body input[type="password"] {
+  min-height: 40px;
+  border-radius: 10px !important;
+  border-color: var(--m-border) !important;
+  background-color: var(--m-surface-subtle) !important;
+  color: var(--m-text) !important;
+  padding-left: 10px !important;
+  padding-right: 10px !important;
+}
+
+.m-settings-body input[type="checkbox"],
+.m-settings-body input[type="radio"] {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--m-accent);
+  flex-shrink: 0;
+}
+
+.m-settings-body label {
+  font-size: 14px;
+  color: var(--m-text);
+}

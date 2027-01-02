@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Minus, Plus, RotateCcw, Search, X } from "lucide-react";
 import { LANGUAGE_OPTIONS, translate, useT, type LanguageId, type MessageKey } from "../../i18n";
+import { useMobileLayout } from "../../hooks/useNarrowViewport";
 import { DEFAULT_IDE_SETTINGS, type IdeSettings, useUiStore } from "../../stores/uiStore";
 import { useUpdateStore } from "../../stores/updateStore";
 import { GitCredentialsSection } from "./GitCredentialsSection";
@@ -75,6 +76,8 @@ const FONT_FAMILIES = [
 
 export function SettingsModal() {
   const t = useT();
+  const mobileLayout = useMobileLayout();
+  const isMobileUi = mobileLayout !== "none";
   const activeTab = useUiStore((s) => s.settingsModalTab);
   const setActiveTab = useUiStore((s) => s.setSettingsModalTab);
   const updateSettings = useUiStore((s) => s.updateSettings);
@@ -229,35 +232,99 @@ export function SettingsModal() {
           setActiveTab(null);
         }
       }}
-      className="fixed inset-0 z-50 bg-black/25 flex items-center justify-center p-4 select-none"
+      style={isMobileUi ? { backgroundColor: "var(--m-bg)" } : undefined}
+      className={`fixed inset-0 z-50 flex items-center justify-center ${
+        isMobileUi ? "p-0" : "bg-black/35 p-4"
+      } select-none`}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={t("settings.title")}
-        className="w-[740px] max-w-[95vw] h-[560px] max-h-[88vh] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl flex flex-col text-[12px] text-[#000000]"
+        style={
+          isMobileUi
+            ? {
+                backgroundColor: "var(--m-bg)",
+                color: "var(--m-text)",
+              }
+            : undefined
+        }
+        className={
+          isMobileUi
+            ? "m-anim-push w-full h-full flex flex-col text-[14px]"
+            : "w-[740px] max-w-[95vw] h-[560px] max-h-[88vh] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl flex flex-col text-[12px] text-[#000000]"
+        }
       >
         {/* Title Bar */}
-        <div className="h-[30px] px-3 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
-          <span className="font-semibold text-[12px]">{t("settings.title")}</span>
+        <div
+          style={
+            isMobileUi
+              ? {
+                  backgroundColor: "var(--m-surface)",
+                  borderBottom: "1px solid var(--m-border)",
+                }
+              : undefined
+          }
+          className={
+            isMobileUi
+              ? "h-[52px] px-4 flex items-center justify-between shrink-0"
+              : "h-[30px] px-3 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between shrink-0"
+          }
+        >
+          <span className={isMobileUi ? "font-bold text-[17px]" : "font-semibold text-[12px]"}>
+            {t("settings.title")}
+          </span>
           <button
             type="button"
             onClick={() => {
               setRecordingId(null);
               setActiveTab(null);
             }}
-            className="w-5 h-5 flex items-center justify-center rounded-[2px] hover:bg-[#DFDFDF] text-[#595959]"
+            style={
+              isMobileUi
+                ? {
+                    backgroundColor: "var(--m-surface-subtle)",
+                    color: "var(--m-text-secondary)",
+                  }
+                : undefined
+            }
+            className={
+              isMobileUi
+                ? "m-pressable w-[36px] h-[36px] rounded-full flex items-center justify-center"
+                : "w-5 h-5 flex items-center justify-center rounded-[2px] hover:bg-[#DFDFDF] text-[#595959]"
+            }
             title={t("common.closeEsc")}
           >
-            <X size={13} />
+            <X size={isMobileUi ? 18 : 13} />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 min-h-0 flex overflow-hidden">
-          {/* Left Category Sidebar */}
-          <aside className="w-[185px] bg-[#E8E8E8] border-r border-[#D1D1D1] py-2 shrink-0 flex flex-col gap-0.5">
-            {NAV_ITEMS.map((item) => {
+        <div
+          className={`flex-1 min-h-0 flex ${
+            isMobileUi ? "flex-col" : "flex-row"
+          } overflow-hidden`}
+        >
+          {/* Left Category Sidebar (modern pill strip on mobile) */}
+          <aside
+            style={
+              isMobileUi
+                ? {
+                    backgroundColor: "var(--m-surface)",
+                    borderBottom: "1px solid var(--m-border)",
+                  }
+                : undefined
+            }
+            className={
+              isMobileUi
+                ? "w-full px-3 py-2 shrink-0 flex flex-row gap-1.5 overflow-x-auto m-no-scrollbar"
+                : "w-[185px] bg-[#E8E8E8] border-r border-[#D1D1D1] py-2 shrink-0 flex flex-col gap-0.5"
+            }
+          >
+            {(isMobileUi
+              ? NAV_ITEMS.filter((item) => item.id !== "keymap")
+              : NAV_ITEMS
+            ).map((item) => {
               const selected = activeTab === item.id;
               return (
                 <button
@@ -267,11 +334,25 @@ export function SettingsModal() {
                     setRecordingId(null);
                     setActiveTab(item.id);
                   }}
-                  className={`mx-1.5 px-2.5 py-1.5 text-left rounded-[2px] text-[12px] ${
-                    selected
-                      ? "bg-[#2675BF] text-white font-medium"
-                      : "text-[#1D1D1D] hover:bg-[#DADADA]"
-                  }`}
+                  style={
+                    isMobileUi
+                      ? {
+                          backgroundColor: selected
+                            ? "var(--m-accent)"
+                            : "var(--m-surface-subtle)",
+                          color: selected ? "#FFFFFF" : "var(--m-text)",
+                        }
+                      : undefined
+                  }
+                  className={
+                    isMobileUi
+                      ? "m-pressable h-[34px] px-3.5 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0"
+                      : `mx-1.5 px-2.5 py-1.5 text-left rounded-[2px] text-[12px] ${
+                          selected
+                            ? "bg-[#2675BF] text-white font-medium"
+                            : "text-[#1D1D1D] hover:bg-[#DADADA]"
+                        }`
+                  }
                 >
                   {t(item.labelKey)}
                 </button>
@@ -280,7 +361,14 @@ export function SettingsModal() {
           </aside>
 
           {/* Right Form Content */}
-          <div className="flex-1 bg-[#FFFFFF] p-5 overflow-y-auto">
+          <div
+            style={isMobileUi ? { backgroundColor: "var(--m-bg)" } : undefined}
+            className={
+              isMobileUi
+                ? "m-settings-body flex-1 p-4 overflow-y-auto"
+                : "flex-1 bg-[#FFFFFF] p-5 overflow-y-auto"
+            }
+          >
             {activeTab === "appearance" && (
               <div className="space-y-4">
                 <h3 className="text-[13px] font-semibold pb-1.5 border-b border-[#E5E5E5]">
@@ -1081,41 +1169,83 @@ export function SettingsModal() {
         </div>
 
         {/* Footer */}
-        <div className="h-[40px] px-3 bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between shrink-0">
+        <div
+          style={
+            isMobileUi
+              ? {
+                  backgroundColor: "var(--m-surface)",
+                  borderTop: "1px solid var(--m-border)",
+                }
+              : undefined
+          }
+          className={
+            isMobileUi
+              ? "px-3 py-2.5 flex items-center justify-between gap-2 shrink-0"
+              : "h-[40px] px-3 bg-[#F2F2F2] border-t border-[#D1D1D1] flex items-center justify-between shrink-0"
+          }
+        >
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#595959] hover:text-[#000000] hover:bg-[#E2E2E2] rounded-[2px]"
+            style={isMobileUi ? { color: "var(--m-text-secondary)" } : undefined}
+            className={
+              isMobileUi
+                ? "m-pressable inline-flex items-center gap-1.5 h-[40px] px-3 text-[13px] rounded-[10px]"
+                : "inline-flex items-center gap-1 px-2.5 py-1 text-[11px] text-[#595959] hover:text-[#000000] hover:bg-[#E2E2E2] rounded-[2px]"
+            }
             title={t("settings.resetDefaultsTitle")}
           >
-            <RotateCcw size={12} />
+            <RotateCcw size={isMobileUi ? 15 : 12} />
             <span>{t("settings.resetDefaults")}</span>
           </button>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleOk}
-              className="px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] font-medium"
-            >
-              {t("common.ok")}
-            </button>
+            {!isMobileUi && (
+              <button
+                type="button"
+                onClick={applyChanges}
+                className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
+              >
+                {t("common.apply")}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
                 setRecordingId(null);
                 setActiveTab(null);
               }}
-              className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
+              style={
+                isMobileUi
+                  ? {
+                      backgroundColor: "var(--m-surface-subtle)",
+                      color: "var(--m-text)",
+                    }
+                  : undefined
+              }
+              className={
+                isMobileUi
+                  ? "m-pressable h-[42px] px-4 rounded-[10px] text-[14px] font-medium"
+                  : "px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
+              }
             >
               {t("common.cancel")}
             </button>
             <button
               type="button"
-              onClick={applyChanges}
-              className="px-4 py-1 bg-white border border-[#C4C4C4] rounded-[3px] hover:bg-[#EAEAEA]"
+              onClick={handleOk}
+              style={
+                isMobileUi
+                  ? { backgroundColor: "var(--m-accent)", color: "#FFFFFF" }
+                  : undefined
+              }
+              className={
+                isMobileUi
+                  ? "m-pressable h-[42px] px-5 rounded-[10px] text-[14px] font-semibold"
+                  : "px-4 py-1 bg-[#2675BF] text-white rounded-[3px] hover:bg-[#1E63A6] font-medium"
+              }
             >
-              {t("common.apply")}
+              {t("common.ok")}
             </button>
           </div>
         </div>

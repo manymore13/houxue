@@ -24,7 +24,7 @@ import { useEditorStore } from "../../stores/editorStore";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { requestOpenProject } from "../../utils/openProject";
-import { useNarrowViewport } from "../../hooks/useNarrowViewport";
+import { useMobileLayout, useNarrowViewport, useTouchInput } from "../../hooks/useNarrowViewport";
 import { usePlatform } from "../../hooks/usePlatform";
 import { TouchKeyBar } from "./TouchKeyBar";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
@@ -41,7 +41,13 @@ import {
   IdeaToolGitIcon,
 } from "../icons/IdeaIcons";
 
-export function EditorWorkspace() {
+export function EditorWorkspace({
+  hideTabBar = false,
+  hideFloatingModeBar = false,
+}: {
+  hideTabBar?: boolean;
+  hideFloatingModeBar?: boolean;
+} = {}) {
   const t = useT();
   const tabs = useEditorStore((s) => s.tabs);
   const activeTabPath = useEditorStore((s) => s.activeTabPath);
@@ -61,7 +67,10 @@ export function EditorWorkspace() {
   const setQuickOpenVisible = useUiStore((s) => s.setQuickOpenVisible);
   const setGlobalSearchVisible = useUiStore((s) => s.setGlobalSearchVisible);
   const setGitCloneModalOpen = useUiStore((s) => s.setGitCloneModalOpen);
+  const mobileLayout = useMobileLayout();
+  const isCompact = mobileLayout !== "none";
   const isNarrow = useNarrowViewport();
+  const isTouchInput = useTouchInput();
   const platform = usePlatform();
   const theme = useUiStore((s) => s.theme);
 
@@ -182,7 +191,7 @@ export function EditorWorkspace() {
 
   return (
     <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#FFFFFF]">
-      {tabs.length > 0 && (
+      {!hideTabBar && tabs.length > 0 && (
         <div className="houxue-no-print">
           <TabBar />
         </div>
@@ -190,17 +199,23 @@ export function EditorWorkspace() {
 
       <div ref={splitBoxRef} className="flex-1 min-h-0 flex relative overflow-hidden">
         {/* IntelliJ IDEA 2024.3 经典右上角悬浮 Markdown 三态切换工具条 */}
-        {isMarkdown && (
-          <div className="houxue-no-print absolute top-2.5 right-4 z-20 flex items-center gap-0.5 bg-[#F2F2F2]/95 border border-[#D1D1D1] rounded-[3px] p-0.5 shadow-sm select-none">
+        {!hideFloatingModeBar && isMarkdown && (
+          <div
+            className={`houxue-no-print absolute ${
+              isCompact ? "top-2 right-2 gap-1 p-1 rounded-[6px]" : "top-2.5 right-4 gap-0.5 p-0.5 rounded-[3px]"
+            } z-20 flex items-center bg-[#F2F2F2]/95 border border-[#D1D1D1] shadow-sm select-none`}
+          >
             <button
               type="button"
               onClick={() => setMarkdownMode("edit")}
-              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
-                effectiveMdMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+              className={`${
+                isCompact ? "w-[36px] h-[32px] rounded-[4px]" : "w-[22px] h-[20px] rounded-[2px]"
+              } flex items-center justify-center transition-colors ${
+                effectiveMdMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2] active:bg-[#D5D5D5]"
               }`}
               title={t("editor.mode.editOnly")}
             >
-              <IdeaMdEditorOnlyIcon size={14} />
+              <IdeaMdEditorOnlyIcon size={isCompact ? 16 : 14} />
             </button>
             {!isNarrow && (
               <button
@@ -217,53 +232,65 @@ export function EditorWorkspace() {
             <button
               type="button"
               onClick={() => setMarkdownMode("preview")}
-              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
-                effectiveMdMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+              className={`${
+                isCompact ? "w-[36px] h-[32px] rounded-[4px]" : "w-[22px] h-[20px] rounded-[2px]"
+              } flex items-center justify-center transition-colors ${
+                effectiveMdMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2] active:bg-[#D5D5D5]"
               }`}
               title={t("editor.mode.previewOnly")}
             >
-              <IdeaMdPreviewOnlyIcon size={14} />
+              <IdeaMdPreviewOnlyIcon size={isCompact ? 16 : 14} />
             </button>
 
-            <div className="w-[1px] h-[14px] bg-[#D1D1D1] mx-0.5" />
+            <div className={`w-[1px] ${isCompact ? "h-[18px]" : "h-[14px]"} bg-[#D1D1D1] mx-0.5`} />
 
             {effectiveMdMode !== "edit" && (
               <button
                 type="button"
                 onClick={togglePreviewCentered}
-                className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center ${
-                  previewCentered ? "bg-[#D5D5D5] text-[#000000]" : "text-[#6E6E6E] hover:bg-[#E2E2E2]"
+                className={`${
+                  isCompact ? "w-[36px] h-[32px] rounded-[4px]" : "w-[22px] h-[20px] rounded-[2px]"
+                } flex items-center justify-center ${
+                  previewCentered ? "bg-[#D5D5D5] text-[#000000]" : "text-[#6E6E6E] hover:bg-[#E2E2E2] active:bg-[#D5D5D5]"
                 }`}
                 title={previewCentered ? t("editor.mode.centered") : t("editor.mode.fullWidth")}
               >
-                <AlignCenter size={12} strokeWidth={1.6} />
+                <AlignCenter size={isCompact ? 15 : 12} strokeWidth={1.6} />
               </button>
             )}
             <button
               type="button"
               onClick={toggleZenMode}
-              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center ${
-                zenMode ? "bg-[#D5D5D5] text-[#000000]" : "text-[#6E6E6E] hover:bg-[#E2E2E2]"
+              className={`${
+                isCompact ? "w-[36px] h-[32px] rounded-[4px]" : "w-[22px] h-[20px] rounded-[2px]"
+              } flex items-center justify-center ${
+                zenMode ? "bg-[#D5D5D5] text-[#000000]" : "text-[#6E6E6E] hover:bg-[#E2E2E2] active:bg-[#D5D5D5]"
               }`}
               title={t("editor.mode.zen")}
             >
-              <Maximize2 size={11} strokeWidth={1.6} />
+              <Maximize2 size={isCompact ? 14 : 11} strokeWidth={1.6} />
             </button>
           </div>
         )}
 
         {/* IntelliJ IDEA 2024.3 经典右上角悬浮 HTML 三态切换 + 刷新 + 外部浏览器工具条 */}
-        {isHtml && (
-          <div className="houxue-no-print absolute top-2.5 right-4 z-20 flex items-center gap-0.5 bg-[#F2F2F2]/95 border border-[#D1D1D1] rounded-[3px] p-0.5 shadow-sm select-none">
+        {!hideFloatingModeBar && isHtml && (
+          <div
+            className={`houxue-no-print absolute ${
+              isCompact ? "top-2 right-2 gap-1 p-1 rounded-[6px]" : "top-2.5 right-4 gap-0.5 p-0.5 rounded-[3px]"
+            } z-20 flex items-center bg-[#F2F2F2]/95 border border-[#D1D1D1] shadow-sm select-none`}
+          >
             <button
               type="button"
               onClick={() => setHtmlPreviewMode("edit")}
-              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
-                effectiveHtmlMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+              className={`${
+                isCompact ? "w-[36px] h-[32px] rounded-[4px]" : "w-[22px] h-[20px] rounded-[2px]"
+              } flex items-center justify-center transition-colors ${
+                effectiveHtmlMode === "edit" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2] active:bg-[#D5D5D5]"
               }`}
               title={t("editor.mode.editOnly")}
             >
-              <IdeaMdEditorOnlyIcon size={14} />
+              <IdeaMdEditorOnlyIcon size={isCompact ? 16 : 14} />
             </button>
             {!isNarrow && (
               <button
@@ -280,15 +307,17 @@ export function EditorWorkspace() {
             <button
               type="button"
               onClick={() => setHtmlPreviewMode("preview")}
-              className={`w-[22px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors ${
-                effectiveHtmlMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2]"
+              className={`${
+                isCompact ? "w-[36px] h-[32px] rounded-[4px]" : "w-[22px] h-[20px] rounded-[2px]"
+              } flex items-center justify-center transition-colors ${
+                effectiveHtmlMode === "preview" ? "bg-[#D5D5D5]" : "hover:bg-[#E2E2E2] active:bg-[#D5D5D5]"
               }`}
               title={t("editor.mode.previewOnly")}
             >
-              <IdeaMdPreviewOnlyIcon size={14} />
+              <IdeaMdPreviewOnlyIcon size={isCompact ? 16 : 14} />
             </button>
 
-            <div className="w-[1px] h-[14px] bg-[#D1D1D1] mx-0.5" />
+            <div className={`w-[1px] ${isCompact ? "h-[18px]" : "h-[14px]"} bg-[#D1D1D1] mx-0.5`} />
 
             {effectiveHtmlMode !== "edit" && (
               <button
@@ -299,10 +328,12 @@ export function EditorWorkspace() {
                   }
                   setManualHtmlReload((v) => v + 1);
                 }}
-                className="w-[22px] h-[20px] rounded-[2px] flex items-center justify-center text-[#6E6E6E] hover:bg-[#E2E2E2] hover:text-[#000000]"
+                className={`${
+                  isCompact ? "w-[36px] h-[32px] rounded-[4px]" : "w-[22px] h-[20px] rounded-[2px]"
+                } flex items-center justify-center text-[#6E6E6E] hover:bg-[#E2E2E2] active:bg-[#D5D5D5] hover:text-[#000000]`}
                 title={t("editor.html.refresh")}
               >
-                <RotateCw size={11} strokeWidth={1.7} />
+                <RotateCw size={isCompact ? 14 : 11} strokeWidth={1.7} />
               </button>
             )}
             <button
@@ -447,6 +478,7 @@ export function EditorWorkspace() {
               >
                 <CodeMirrorEditor
                   tab={activeTab}
+                  hideLineNumbers={isCompact && !!isMarkdown}
                   onRegisterView={(v) => {
                     cmViewRef.current = v;
                   }}
@@ -490,8 +522,52 @@ export function EditorWorkspace() {
         )}
       </div>
 
-      {platform.isMobile && activeTab && showEditor && !activeTab.isVirtual && !activeTab.isBinary && (
+      {(platform.isMobile || isCompact || isTouchInput) &&
+        activeTab &&
+        showEditor &&
+        !activeTab.isVirtual &&
+        !activeTab.isBinary && (
         <TouchKeyBar
+          onUndo={() =>
+            window.dispatchEvent(new CustomEvent("houxue:editor-action", { detail: { action: "undo" } }))
+          }
+          onRedo={() =>
+            window.dispatchEvent(new CustomEvent("houxue:editor-action", { detail: { action: "redo" } }))
+          }
+          onInsertSnippet={(spec) => {
+            const view = cmViewRef.current;
+            if (!view) return;
+            view.focus();
+            const sel = view.state.selection.main;
+            if (spec.wrapSuffix) {
+              const selected = view.state.sliceDoc(sel.from, sel.to);
+              const insert = `${spec.text}${selected}${spec.wrapSuffix}`;
+              let anchor = sel.from + spec.text.length + selected.length;
+              let head = anchor;
+              if (spec.selectRange === "suffix-inner" && selected.length > 0) {
+                // e.g. [selected](url) -> select "url" so user can immediately type/paste URL
+                const openParen = spec.wrapSuffix.indexOf("(");
+                const closeParen = spec.wrapSuffix.lastIndexOf(")");
+                if (openParen >= 0 && closeParen > openParen) {
+                  const base = sel.from + spec.text.length + selected.length;
+                  anchor = base + openParen + 1;
+                  head = base + closeParen;
+                }
+              } else if (selected.length === 0) {
+                anchor = sel.from + spec.text.length;
+                head = anchor;
+              } else {
+                anchor = sel.from + insert.length;
+                head = anchor;
+              }
+              view.dispatch({
+                changes: { from: sel.from, to: sel.to, insert },
+                selection: { anchor, head },
+              });
+              return;
+            }
+            view.dispatch(view.state.replaceSelection(spec.text));
+          }}
           onInsertText={(text) => {
             const view = cmViewRef.current;
             if (!view) return;

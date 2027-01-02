@@ -223,9 +223,9 @@ export function GitPushModal() {
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !pushing) setOpen(false);
       }}
-      className="fixed inset-0 z-50 bg-black/25 flex items-center justify-center p-4 select-none"
+      className="fixed inset-0 z-50 bg-black/25 flex items-center justify-center p-2 sm:p-4 select-none"
     >
-      <div className="w-[760px] max-w-[94vw] h-[460px] max-h-[85vh] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl flex flex-col text-[12px] text-[#000000]">
+      <div className="w-full sm:w-[760px] max-w-[96vw] sm:max-w-[94vw] h-[90dvh] sm:h-[460px] sm:max-h-[85vh] bg-[#F2F2F2] border border-[#A0A0A0] shadow-xl flex flex-col text-[12px] text-[#000000]">
         {/* 标题栏 */}
         <div className="h-[30px] px-3 border-b border-[#D1D1D1] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-1.5 font-semibold">
@@ -253,10 +253,10 @@ export function GitPushModal() {
           </div>
         </div>
 
-        {/* 主体双栏 */}
-        <div className="flex-1 min-h-0 flex bg-white overflow-hidden">
+        {/* 主体双栏（手机竖屏上下堆叠） */}
+        <div className="flex-1 min-h-0 flex flex-col sm:flex-row bg-white overflow-hidden">
           {/* 左栏：分支映射 + 待推送 Commits + 待推送 Tags */}
-          <div className="w-[56%] min-w-[260px] border-r border-[#D1D1D1] flex flex-col min-h-0">
+          <div className="w-full sm:w-[56%] h-[55%] sm:h-auto sm:min-w-[260px] border-b sm:border-b-0 sm:border-r border-[#D1D1D1] flex flex-col min-h-0">
             {/* 分支映射头 */}
             <div className="px-2.5 py-2 bg-[#F7F7F7] border-b border-[#E0E0E0] shrink-0">
               {loading && !preview ? (

@@ -13,6 +13,7 @@ import {
   Scissors,
   ClipboardPaste,
   FolderOpen,
+  MoreVertical,
   RefreshCw,
   Search,
   X,
@@ -24,6 +25,7 @@ import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuS
 import { useEditorStore } from "../../stores/editorStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
+import { useCompactViewport, useNarrowViewport } from "../../hooks/useNarrowViewport";
 import { usePlatform } from "../../hooks/usePlatform";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { dirname, isPathInside, isSamePath } from "../../utils/pathUtils";
@@ -136,6 +138,8 @@ export function ProjectTree() {
   const setStatusMessage = useUiStore((s) => s.setStatusMessage);
   const pushToast = useUiStore((s) => s.pushToast);
   const { isMobile } = usePlatform();
+  const isCompact = useCompactViewport();
+  const isNarrow = useNarrowViewport();
 
   const staged = useGitStore((s) => s.staged);
   const unstaged = useGitStore((s) => s.unstaged);
@@ -921,49 +925,63 @@ export function ProjectTree() {
       className="idea-tree h-full flex flex-col bg-[#FFFFFF] focus:outline-none select-none relative"
     >
       {/* 顶部栏 Project ▾ + 经典 IntelliJ 操作图标 */}
-      <div className="h-[26px] px-1 bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between gap-0.5 shrink-0 overflow-hidden">
+      <div
+        className={`${
+          isCompact ? "h-[38px] px-2" : "h-[26px] px-1"
+        } bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between gap-0.5 shrink-0 overflow-hidden`}
+      >
         <div
-          className="flex items-center gap-0.5 min-w-0 whitespace-nowrap text-[12px] font-medium text-[#000000]"
+          className={`flex items-center gap-1 min-w-0 whitespace-nowrap ${
+            isCompact ? "text-[13px]" : "text-[12px]"
+          } font-medium text-[#000000]`}
           title={t("tree.title")}
         >
-          <IdeaFolderIcon size={14} className="shrink-0" />
+          <IdeaFolderIcon size={isCompact ? 16 : 14} className="shrink-0" />
           <span className="whitespace-nowrap truncate">{t("tree.title")}</span>
           <ChevronDown size={11} className="text-[#6E6E6E] shrink-0" />
         </div>
-        <div className="flex items-center gap-0 text-[#6E6E6E] shrink-0">
+        <div className={`flex items-center ${isCompact ? "gap-1" : "gap-0"} text-[#6E6E6E] shrink-0`}>
           <button
             type="button"
             onClick={() => {
               if (activeTabPath) void revealPathInTree(activeTabPath);
             }}
-            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className={`${
+              isCompact ? "w-[32px] h-[32px]" : "w-[18px] h-[20px]"
+            } shrink-0 rounded-[3px] hover:bg-[#DFDFDF] active:bg-[#DFDFDF] flex items-center justify-center`}
             title={t("tree.selectOpened")}
           >
-            <IdeaLocateIcon size={13} />
+            <IdeaLocateIcon size={isCompact ? 16 : 13} />
           </button>
           <button
             type="button"
             onClick={() => void expandLoadedDirs()}
-            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className={`${
+              isCompact ? "w-[32px] h-[32px]" : "w-[18px] h-[20px]"
+            } shrink-0 rounded-[3px] hover:bg-[#DFDFDF] active:bg-[#DFDFDF] flex items-center justify-center`}
             title={t("tree.expandAll")}
           >
-            <ChevronsUpDown size={13} strokeWidth={1.6} />
+            <ChevronsUpDown size={isCompact ? 16 : 13} strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={collapseAllDirs}
-            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className={`${
+              isCompact ? "w-[32px] h-[32px]" : "w-[18px] h-[20px]"
+            } shrink-0 rounded-[3px] hover:bg-[#DFDFDF] active:bg-[#DFDFDF] flex items-center justify-center`}
             title={t("tree.collapseAll")}
           >
-            <ChevronsDownUp size={13} strokeWidth={1.6} />
+            <ChevronsDownUp size={isCompact ? 16 : 13} strokeWidth={1.6} />
           </button>
           <button
             type="button"
             onClick={() => void refreshExpandedDirs()}
-            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className={`${
+              isCompact ? "w-[32px] h-[32px]" : "w-[18px] h-[20px]"
+            } shrink-0 rounded-[3px] hover:bg-[#DFDFDF] active:bg-[#DFDFDF] flex items-center justify-center`}
             title={t("tree.reload")}
           >
-            <IdeaRefreshIcon size={13} />
+            <IdeaRefreshIcon size={isCompact ? 16 : 13} />
           </button>
           <button
             type="button"
@@ -972,19 +990,23 @@ export function ProjectTree() {
                 setInlineEdit({ mode: "new-file", parentDir: rootPath, value: "" });
               }
             }}
-            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+            className={`${
+              isCompact ? "w-[32px] h-[32px]" : "w-[18px] h-[20px]"
+            } shrink-0 rounded-[3px] hover:bg-[#DFDFDF] active:bg-[#DFDFDF] flex items-center justify-center`}
             title={t("tree.newFile")}
           >
-            <FilePlus size={13} strokeWidth={1.6} />
+            <FilePlus size={isCompact ? 16 : 13} strokeWidth={1.6} />
           </button>
-          <button
-            type="button"
-            onClick={() => setLeftOpen(false)}
-            className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
-            title={t("tree.hide")}
-          >
-            <Minus size={13} strokeWidth={1.6} />
-          </button>
+          {!isCompact && (
+            <button
+              type="button"
+              onClick={() => setLeftOpen(false)}
+              className="w-[18px] h-[20px] shrink-0 rounded-[3px] hover:bg-[#DFDFDF] flex items-center justify-center"
+              title={t("tree.hide")}
+            >
+              <Minus size={13} strokeWidth={1.6} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -1186,6 +1208,11 @@ export function ProjectTree() {
                         void toggleDir(node.path);
                       } else {
                         void openFile(node.path, rootPath);
+                        if (isCompact) {
+                          useUiStore.getState().setMobileActivePane("editor");
+                        } else if (isNarrow) {
+                          setLeftOpen(false);
+                        }
                       }
                     }}
                     onContextMenu={(e) => {
@@ -1194,7 +1221,11 @@ export function ProjectTree() {
                       setSelectedPath(node.path);
                       showTreeContextMenu(e.clientX, e.clientY, node);
                     }}
-                    className={`idea-tree-row flex items-center gap-1 pr-2 cursor-pointer text-[12px] ${
+                    className={`idea-tree-row flex items-center ${
+                      isCompact
+                        ? "min-h-[40px] gap-2 pr-1 text-[13.5px]"
+                        : "gap-1 pr-2 text-[12px]"
+                    } cursor-pointer ${
                       isDropTarget
                         ? "bg-[#D4E7FB] ring-1 ring-inset ring-[#3574F0]"
                         : isSelected
@@ -1205,14 +1236,19 @@ export function ProjectTree() {
                     <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-[#6E6E6E]">
                       {node.isDir ? (
                         isExpanded ? (
-                          <ChevronDown size={12} strokeWidth={1.6} />
+                          <ChevronDown size={isCompact ? 15 : 12} strokeWidth={1.6} />
                         ) : (
-                          <ChevronRight size={12} strokeWidth={1.6} />
+                          <ChevronRight size={isCompact ? 15 : 12} strokeWidth={1.6} />
                         )
                       ) : null}
                     </span>
 
-                    <FileTypeIcon name={node.name} isDir={node.isDir} isOpen={isExpanded} size={15} />
+                    <FileTypeIcon
+                      name={node.name}
+                      isDir={node.isDir}
+                      isOpen={isExpanded}
+                      size={isCompact ? 17 : 15}
+                    />
 
                     {isRenaming && inlineEdit ? (
                       <input
@@ -1225,17 +1261,33 @@ export function ProjectTree() {
                           if (e.key === "Enter") void submitInlineEdit();
                           if (e.key === "Escape") setInlineEdit(null);
                         }}
-                        className="flex-1 min-w-0 h-[18px] px-1 text-[12px] bg-white text-[#000000] border border-[#4F9EE3] rounded-[2px] focus:outline-none"
+                        className="flex-1 min-w-0 h-[28px] sm:h-[18px] px-1.5 sm:px-1 text-[14px] sm:text-[12px] bg-white text-[#000000] border border-[#4F9EE3] rounded-[2px] focus:outline-none"
                       />
                     ) : (
-                      <span
-                        className={`truncate flex-1 ${gitStatusTextClass(gitInfo?.status, {
-                          untracked: gitInfo?.untracked,
-                          isIgnored,
-                        })}`}
-                      >
-                        {renderHighlightedName(node.name, speedSearch)}
-                      </span>
+                      <>
+                        <span
+                          className={`truncate flex-1 ${gitStatusTextClass(gitInfo?.status, {
+                            untracked: gitInfo?.untracked,
+                            isIgnored,
+                          })}`}
+                        >
+                          {renderHighlightedName(node.name, speedSearch)}
+                        </span>
+                        {isCompact && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedPath(node.path);
+                              showTreeContextMenu(e.clientX, e.clientY, node);
+                            }}
+                            className="w-[34px] h-[34px] rounded-[4px] flex items-center justify-center text-[#6E6E6E] active:bg-[#DFDFDF] shrink-0"
+                            aria-label="More actions"
+                          >
+                            <MoreVertical size={16} strokeWidth={1.7} />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 );

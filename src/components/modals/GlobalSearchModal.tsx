@@ -92,9 +92,9 @@ export function GlobalSearchModal() {
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) setVisible(false);
       }}
-      className="fixed inset-0 z-50 bg-black/15 flex items-start justify-center pt-[10vh]"
+      className="fixed inset-0 z-50 bg-black/15 flex items-start justify-center pt-2 sm:pt-[10vh] px-2 sm:px-0"
     >
-      <div className="w-[720px] max-w-[94vw] bg-white border border-[#C4C4C4] rounded-[2px] shadow-xl overflow-hidden text-[12px]">
+      <div className="w-full sm:w-[720px] max-w-[96vw] sm:max-w-[94vw] max-h-[90dvh] flex flex-col bg-white border border-[#C4C4C4] rounded-[2px] shadow-xl overflow-hidden text-[12px]">
         {/* Row 1: Query + Flags */}
         <div className="h-[36px] px-3 border-b border-[#D1D1D1] flex items-center gap-1.5 bg-[#F2F2F2]">
           <Search size={14} strokeWidth={1.6} className="text-inkMuted shrink-0" />
@@ -169,7 +169,7 @@ export function GlobalSearchModal() {
         </div>
 
         {/* Row 2: File Mask + Large Files Toggle */}
-        <div className="px-3 py-1.5 bg-[#F7F7F7] border-b border-[#D1D1D1] flex items-center gap-3 text-[11px]">
+        <div className="px-3 py-1.5 bg-[#F7F7F7] border-b border-[#D1D1D1] flex flex-wrap items-center gap-2 sm:gap-3 text-[11px]">
           <div className="flex items-center gap-1.5 flex-1 min-w-0">
             <Filter size={12} className="text-[#6E6E6E] shrink-0" />
             <span className="text-[#595959] shrink-0">{t("modal.search.fileMask")}</span>

@@ -111,9 +111,9 @@ export function BreadcrumbToolbar() {
   const activeGitEntry = activeRelNorm ? statusByRel.get(activeRelNorm) : undefined;
 
   return (
-    <div className="h-[30px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between px-2 text-[12px] shrink-0 select-none">
+    <div className="h-[30px] bg-[#F2F2F2] border-b border-[#D1D1D1] flex items-center justify-between px-2 gap-1 text-[12px] shrink-0 select-none">
       {/* 左侧导航面包屑 (wx-card > AGENTS.md) */}
-      <div ref={popupRef} className="flex items-center min-w-0 overflow-visible gap-0.5">
+      <div ref={popupRef} className="flex items-center min-w-0 flex-1 overflow-visible gap-0.5">
         <div className="relative">
           <button
             type="button"

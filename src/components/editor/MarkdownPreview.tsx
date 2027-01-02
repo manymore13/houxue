@@ -3,6 +3,7 @@ import { AlignCenter, Copy, ExternalLink, FileCode, Link2, TextSelect } from "lu
 import { useT } from "../../i18n";
 import { openContextMenu, type ContextMenuItem } from "../../stores/contextMenuStore";
 import { exportMarkdownToHtml } from "../../utils/exportHtml";
+import { triggerHaptic } from "../../utils/haptics";
 import { openMarkdownLink, slugifyHeading } from "../../utils/markdownLinks";
 import { hydrateMermaidBlocks, renderMarkdownDocument } from "../../utils/markdownRenderer";
 import { useEditorStore } from "../../stores/editorStore";
@@ -180,6 +181,7 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
     }
 
     if (target.tagName === "INPUT" && (target as HTMLInputElement).type === "checkbox") {
+      e.stopPropagation();
       const lineStr = target.dataset.taskLine;
       if (!lineStr) return;
       const lineNum = Number(lineStr);
@@ -192,6 +194,7 @@ export function MarkdownPreview({ path, content, syncTargetLine, onPreviewScroll
         const updated = lines.join(eol);
         updateContent(path, updated);
         void saveTab(path);
+        triggerHaptic("light");
       }
     }
   };

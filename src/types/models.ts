@@ -1,6 +1,7 @@
 export type MarkdownViewMode = "edit" | "split" | "preview";
 export type LeftToolTab = "project" | "outline";
 export type BottomToolTab = "git" | "terminal";
+export type MobilePane = "files" | "editor" | "git" | "terminal";
 export type GitSubTab = "changes" | "log";
 export type LocalChangesViewMode = "flat" | "tree";
 export type DiffViewMode = "unified" | "side-by-side";

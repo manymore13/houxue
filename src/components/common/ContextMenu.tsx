@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronRight, Clipboard, Copy, Scissors, TextSelect } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Clipboard, Copy, Scissors, TextSelect, X } from "lucide-react";
 import { backend } from "../../services/backend";
+import { translate } from "../../i18n/messages";
+import { useMobileLayout, useTouchInput } from "../../hooks/useNarrowViewport";
 import { useUiStore } from "../../stores/uiStore";
 import {
   closeContextMenu,
@@ -92,6 +94,7 @@ async function writeClipboardText(text: string): Promise<void> {
 }
 
 function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): ContextMenuItem[] {
+  const lang = useUiStore.getState().language;
   const start = el.selectionStart ?? 0;
   const end = el.selectionEnd ?? 0;
   const hasSelection = end > start;
@@ -100,7 +103,7 @@ function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): Cont
 
   return [
     {
-      label: "Cut",
+      label: translate(lang, "mobile.ctx.cut"),
       shortcut: "Ctrl+X",
       icon: <Scissors size={13} strokeWidth={1.6} />,
       disabled: isReadOnly || !hasSelection,
@@ -114,7 +117,7 @@ function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): Cont
       },
     },
     {
-      label: "Copy",
+      label: translate(lang, "mobile.ctx.copy"),
       shortcut: "Ctrl+C",
       icon: <Copy size={13} strokeWidth={1.6} />,
       disabled: !hasSelection,
@@ -127,7 +130,7 @@ function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): Cont
       },
     },
     {
-      label: "Paste",
+      label: translate(lang, "mobile.ctx.paste"),
       shortcut: "Ctrl+V",
       icon: <Clipboard size={13} strokeWidth={1.6} />,
       disabled: isReadOnly,
@@ -143,7 +146,7 @@ function buildInputContextMenu(el: HTMLInputElement | HTMLTextAreaElement): Cont
     },
     { divider: true },
     {
-      label: "Select All",
+      label: translate(lang, "mobile.ctx.selectAll"),
       shortcut: "Ctrl+A",
       icon: <TextSelect size={13} strokeWidth={1.6} />,
       disabled: el.value.length === 0,
@@ -170,6 +173,7 @@ function MenuPanel({
   parentRect?: DOMRect | null;
   onClose: () => void;
 }) {
+  const isTouchInput = useTouchInput();
   const panelRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y });
   const [activeIdx, setActiveIdx] = useState<number>(-1);
@@ -287,8 +291,15 @@ function MenuPanel({
             <button
               type="button"
               disabled={isDisabled}
-              onClick={() => {
-                if (isDisabled || hasChildren) return;
+              onClick={(e) => {
+                if (isDisabled) return;
+                if (hasChildren) {
+                  if (isTouchInput) {
+                    setOpenSubIdx((cur) => (cur === idx ? null : idx));
+                    setSubAnchorRect(e.currentTarget.getBoundingClientRect());
+                  }
+                  return;
+                }
                 onClose();
                 void item.onClick?.();
               }}
@@ -365,6 +376,138 @@ function MenuPanel({
   );
 }
 
+function MobileActionSheet({
+  items,
+  onClose,
+}: {
+  items: ContextMenuItem[];
+  onClose: () => void;
+}) {
+  const [stack, setStack] = useState<Array<{ title: string; items: ContextMenuItem[] }>>([]);
+  const current = stack.length > 0 ? stack[stack.length - 1] : null;
+  const activeItems = current ? current.items : items;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (stack.length > 0) {
+          setStack((s) => s.slice(0, -1));
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [stack.length, onClose]);
+
+  return (
+    <div
+      className="idea-context-menu fixed inset-0 z-[120] flex flex-col justify-end select-none"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      <div
+        onPointerDown={onClose}
+        className="absolute inset-0 bg-black/35"
+      />
+      <div
+        role="menu"
+        className="idea-context-sheet relative z-10 w-full max-h-[75dvh] rounded-t-[12px] bg-[#F2F2F2] border-t border-[#C4C4C4] shadow-2xl flex flex-col overflow-hidden"
+        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      >
+        {/* Drag pill + header */}
+        <div className="pt-2 pb-1.5 px-3 border-b border-[#D1D1D1] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {current ? (
+              <button
+                type="button"
+                onClick={() => setStack((s) => s.slice(0, -1))}
+                className="min-w-[36px] h-[34px] px-2 -ml-1 rounded-[4px] flex items-center gap-1 text-[13px] font-medium text-[#2675BF] active:bg-[#DFDFDF]"
+              >
+                <ArrowLeft size={16} />
+                <span className="truncate">{current.title}</span>
+              </button>
+            ) : (
+              <div className="w-9 h-1 rounded-full bg-[#C4C4C4] mx-auto" />
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-[34px] h-[34px] rounded-[4px] flex items-center justify-center text-[#595959] active:bg-[#DFDFDF] shrink-0"
+            aria-label="Close"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Touch-sized action list */}
+        <div className="flex-1 overflow-y-auto bg-white py-1">
+          {activeItems.map((item, idx) => {
+            if (item.divider) {
+              return (
+                <div
+                  key={`sheet-div-${idx}`}
+                  className="idea-context-divider my-1 border-t border-[#E5E5E5]"
+                />
+              );
+            }
+            const hasChildren = !!(item.children && item.children.length > 0);
+            const isDisabled = !!item.disabled;
+
+            return (
+              <button
+                key={item.id ?? `${item.label ?? "item"}-${idx}`}
+                type="button"
+                disabled={isDisabled}
+                onClick={() => {
+                  if (isDisabled) return;
+                  if (hasChildren && item.children) {
+                    setStack((s) => [...s, { title: item.label ?? "", items: item.children! }]);
+                    return;
+                  }
+                  onClose();
+                  void item.onClick?.();
+                }}
+                className={`idea-context-item w-full min-h-[44px] px-4 py-2 text-left flex items-center justify-between gap-3 text-[14px] transition-colors ${
+                  isDisabled
+                    ? "idea-context-item-disabled text-[#999999] cursor-default"
+                    : item.danger
+                      ? "idea-context-item-danger text-[#D51010] active:bg-[#FFF5F5]"
+                      : "text-[#000000] active:bg-[#EDF5FC]"
+                }`}
+              >
+                <span className="flex items-center gap-3 min-w-0 flex-1">
+                  <span
+                    className={`w-[18px] h-[18px] flex items-center justify-center shrink-0 ${
+                      isDisabled
+                        ? "text-[#B0B0B0]"
+                        : item.danger
+                          ? "text-[#D51010]"
+                          : "text-[#595959]"
+                    }`}
+                  >
+                    {item.checked ? <Check size={15} strokeWidth={2.2} /> : item.icon}
+                  </span>
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {hasChildren && (
+                  <ChevronRight size={16} strokeWidth={1.8} className="text-[#787878] shrink-0" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Global right-click interceptor + unified portal renderer for all context menus.
  * Suppresses native WebView2 browser context menus everywhere in the app and
@@ -372,6 +515,8 @@ function MenuPanel({
  * Copy for non-empty text selections in read-only surfaces.
  */
 export function ContextMenuHost() {
+  const mobileLayout = useMobileLayout();
+  const isCompact = mobileLayout !== "none";
   const open = useContextMenuStore((s) => s.open);
   const x = useContextMenuStore((s) => s.x);
   const y = useContextMenuStore((s) => s.y);
@@ -477,7 +622,11 @@ export function ContextMenuHost() {
   if (!open || items.length === 0) return null;
 
   return createPortal(
-    <MenuPanel items={items} x={x} y={y} onClose={closeContextMenu} />,
+    isCompact ? (
+      <MobileActionSheet items={items} onClose={closeContextMenu} />
+    ) : (
+      <MenuPanel items={items} x={x} y={y} onClose={closeContextMenu} />
+    ),
     document.body,
   );
 }

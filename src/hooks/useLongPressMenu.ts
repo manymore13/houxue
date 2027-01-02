@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { usePlatform } from "./usePlatform";
+import { useTouchInput } from "./useNarrowViewport";
 
 const LONG_PRESS_MS = 500;
 const MOVE_TOLERANCE_PX = 12;
@@ -14,9 +15,11 @@ const MOVE_TOLERANCE_PX = 12;
  */
 export function useLongPressMenu(): void {
   const { isMobile } = usePlatform();
+  const isTouchInput = useTouchInput();
+  const enabled = isMobile || isTouchInput;
 
   useEffect(() => {
-    if (!isMobile) return;
+    if (!enabled) return;
 
     let timer: number | null = null;
     let startX = 0;
@@ -104,5 +107,5 @@ export function useLongPressMenu(): void {
       document.removeEventListener("click", onClickCapture, true);
       document.removeEventListener("contextmenu", onContextMenuCapture, true);
     };
-  }, [isMobile]);
+  }, [enabled]);
 }

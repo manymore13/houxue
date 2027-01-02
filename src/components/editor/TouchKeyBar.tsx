@@ -1,24 +1,39 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Keyboard } from "lucide-react";
+import { ChevronDown, ChevronUp, Keyboard, Redo2, Undo2 } from "lucide-react";
+import { useT } from "../../i18n";
+import { triggerHaptic } from "../../utils/haptics";
 
 const STORAGE_KEY = "houxue.touchKeyBar.collapsed";
 
+export interface TouchSnippetSpec {
+  label: string;
+  /** Plain text to insert when not wrapping, or opening delimiter when wrapping. */
+  text: string;
+  /** Closing delimiter for smart-wrap around selection (e.g. "**", "`", "](url)"). */
+  wrapSuffix?: string;
+  /** Optional placeholder selected inside wrap when selection is empty. */
+  placeholder?: string;
+  /** Select the suffix interior (e.g. "url" in "[text](url)") after wrapping. */
+  selectRange?: "inner" | "suffix-inner";
+}
+
 const CONTROL_KEYS: Array<{ label: string; key: string }> = [
-  { label: "Esc", key: "Escape" },
   { label: "Tab", key: "Tab" },
   { label: "←", key: "ArrowLeft" },
   { label: "↑", key: "ArrowUp" },
   { label: "↓", key: "ArrowDown" },
   { label: "→", key: "ArrowRight" },
-  { label: "Enter", key: "Enter" },
+  { label: "Esc", key: "Escape" },
 ];
 
-const SNIPPETS: Array<{ label: string; text: string }> = [
+const SNIPPETS: TouchSnippetSpec[] = [
   { label: "#", text: "# " },
+  { label: "- [ ]", text: "- [ ] " },
+  { label: "**B**", text: "**", wrapSuffix: "**" },
+  { label: "*I*", text: "*", wrapSuffix: "*" },
+  { label: "`code`", text: "`", wrapSuffix: "`" },
+  { label: "[link]", text: "[", wrapSuffix: "](url)", selectRange: "suffix-inner" },
   { label: "-", text: "- " },
-  { label: "**", text: "**" },
-  { label: "`", text: "`" },
-  { label: "[]", text: "[]" },
   { label: ">", text: "> " },
 ];
 
@@ -66,21 +81,28 @@ function insertSnippet(el: HTMLElement, text: string): void {
 }
 
 const KEY_BUTTON_CLASS =
-  "h-[28px] min-w-[30px] px-2 shrink-0 rounded-[3px] border border-[#C4C4C4] bg-white text-[12px] text-[#1D1D1D] active:bg-[#2675BF] active:text-white active:border-[#2675BF] flex items-center justify-center";
+  "houxue-touch-key m-pressable h-[34px] min-w-[36px] px-2.5 shrink-0 rounded-[8px] border border-[#C4C4C4] bg-white text-[13px] font-medium text-[#1D1D1D] active:bg-[#2675BF] active:text-white active:border-[#2675BF] flex items-center justify-center touch-manipulation";
 
 /**
- * On-screen key strip for tablets without a hardware keyboard.
+ * On-screen key strip for phones and tablets without a hardware keyboard.
  *
  * Sends real keyboard events to the focused editor instead of synthesising
  * text, so CodeMirror's own keymap (Tab indent, Escape, arrow motion) applies.
  */
 export function TouchKeyBar({
   onInsertText,
+  onInsertSnippet,
   onControlKey,
+  onUndo,
+  onRedo,
 }: {
   onInsertText?: (text: string) => void;
+  onInsertSnippet?: (spec: TouchSnippetSpec) => void;
   onControlKey?: (key: string) => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }) {
+  const t = useT();
   const lastEditableRef = useRef<HTMLElement | null>(null);
 
   // Tapping a <button> moves focus onto it, which used to leave
@@ -131,23 +153,87 @@ export function TouchKeyBar({
 
   if (collapsed) {
     return (
-      <div className="houxue-no-print h-[24px] shrink-0 border-t border-[#D1D1D1] bg-[#F2F2F2] flex items-center justify-end px-1.5">
+      <div className="houxue-touch-keybar houxue-no-print h-[30px] shrink-0 border-t border-[#D1D1D1] bg-[#F2F2F2] flex items-center justify-end px-2">
         <button
           type="button"
           onClick={toggle}
-          className="h-[20px] px-1.5 flex items-center gap-1 rounded-[2px] text-[11px] text-[#595959] hover:bg-[#E2E2E2]"
+          className="h-[26px] px-2 flex items-center gap-1 rounded-[3px] text-[12px] text-[#595959] active:bg-[#E2E2E2]"
           title="Show on-screen keys"
         >
-          <Keyboard size={11} strokeWidth={1.7} />
-          <span>Keys</span>
-          <ChevronUp size={11} strokeWidth={1.7} />
+          <Keyboard size={13} strokeWidth={1.7} />
+          <span>{t("mobile.keys.show")}</span>
+          <ChevronUp size={13} strokeWidth={1.7} />
         </button>
       </div>
     );
   }
 
   return (
-    <div className="houxue-no-print shrink-0 border-t border-[#D1D1D1] bg-[#F2F2F2] px-1.5 py-1 flex items-center gap-1 overflow-x-auto">
+    <div className="houxue-touch-keybar houxue-no-print shrink-0 border-t border-[#D1D1D1] bg-[#F2F2F2] px-2 py-1.5 flex items-center gap-1.5 overflow-x-auto select-none">
+      {onUndo && (
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic("light");
+            onUndo();
+          }}
+          onPointerDown={holdFocus}
+          onMouseDown={holdFocus}
+          className={KEY_BUTTON_CLASS}
+          title="Undo"
+          aria-label="Undo"
+        >
+          <Undo2 size={15} strokeWidth={1.8} />
+        </button>
+      )}
+      {onRedo && (
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic("light");
+            onRedo();
+          }}
+          onPointerDown={holdFocus}
+          onMouseDown={holdFocus}
+          className={KEY_BUTTON_CLASS}
+          title="Redo"
+          aria-label="Redo"
+        >
+          <Redo2 size={15} strokeWidth={1.8} />
+        </button>
+      )}
+      {(onUndo || onRedo) && (
+        <div className="w-[1px] h-5 bg-[#D1D1D1] mx-0.5 shrink-0" />
+      )}
+      {SNIPPETS.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          onClick={() => {
+            const el = keyTarget();
+            if (!el) return;
+            triggerHaptic("light");
+            if (onInsertSnippet && el.isContentEditable) {
+              onInsertSnippet(item);
+              return;
+            }
+            if (onInsertText && el.isContentEditable) {
+              onInsertText(item.text + (item.wrapSuffix ?? ""));
+              return;
+            }
+            insertSnippet(el, item.text + (item.wrapSuffix ?? ""));
+          }}
+          onPointerDown={holdFocus}
+          onMouseDown={holdFocus}
+          className={`${KEY_BUTTON_CLASS} font-mono text-[12.5px]`}
+          title={`Insert ${item.text}${item.wrapSuffix ?? ""}`}
+        >
+          {item.label}
+        </button>
+      ))}
+
+      <div className="w-[1px] h-5 bg-[#D1D1D1] mx-0.5 shrink-0" />
+
       {CONTROL_KEYS.map((item) => (
         <button
           key={item.key}
@@ -155,6 +241,7 @@ export function TouchKeyBar({
           onClick={() => {
             const el = keyTarget();
             if (!el) return;
+            triggerHaptic("light");
             // Synthetic KeyboardEvents are not honoured by every WebView input
             // path, so control keys go straight to CodeMirror's commands.
             if (onControlKey && el.isContentEditable) {
@@ -167,32 +254,6 @@ export function TouchKeyBar({
           onMouseDown={holdFocus}
           className={KEY_BUTTON_CLASS}
           title={item.key}
-        >
-          {item.label}
-        </button>
-      ))}
-
-      <div className="w-[1px] h-4 bg-[#D1D1D1] mx-0.5 shrink-0" />
-
-      {SNIPPETS.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          onClick={() => {
-            const el = keyTarget();
-            if (!el) return;
-            // execCommand("insertText") is a no-op in the Android WebView, so
-            // snippets go through CodeMirror's own transaction instead.
-            if (onInsertText && el.isContentEditable) {
-              onInsertText(item.text);
-              return;
-            }
-            insertSnippet(el, item.text);
-          }}
-          onPointerDown={holdFocus}
-          onMouseDown={holdFocus}
-          className={`${KEY_BUTTON_CLASS} font-mono`}
-          title={`Insert ${item.text}`}
         >
           {item.label}
         </button>

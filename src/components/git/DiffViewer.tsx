@@ -12,6 +12,7 @@ import {
 import { ArrowUp, ArrowDown, ChevronDown, HelpCircle } from "lucide-react";
 import type { GitDiffPayload } from "../../types/models";
 import { useT } from "../../i18n";
+import { useNarrowViewport } from "../../hooks/useNarrowViewport";
 import { openContextMenu } from "../../stores/contextMenuStore";
 import { useGitStore } from "../../stores/gitStore";
 import { useUiStore } from "../../stores/uiStore";
@@ -53,9 +54,11 @@ export function DiffViewer({
   newLabel?: string;
 }) {
   const t = useT();
+  const isNarrow = useNarrowViewport();
   const resolvedOldLabel = oldLabel ?? t("git.diff.oldDefault");
   const resolvedNewLabel = newLabel ?? t("git.diff.newDefault");
   const diffMode = useGitStore((s) => s.diffMode);
+  const effectiveDiffMode = isNarrow ? "unified" : diffMode;
   const setDiffMode = useGitStore((s) => s.setDiffMode);
   const storeDiffLoading = useGitStore((s) => s.diffLoading);
   const effectiveLoading = loading ?? storeDiffLoading;
@@ -91,7 +94,7 @@ export function DiffViewer({
         ? [darculaEditorTheme, syntaxHighlighting(intellijDarculaHighlight)]
         : [syntaxHighlighting(intellijLightHighlight)];
 
-    if (diffMode === "unified") {
+    if (effectiveDiffMode === "unified") {
       const view = new EditorView({
         state: EditorState.create({
           doc: diff.newText,
@@ -149,7 +152,7 @@ export function DiffViewer({
       mergeViewRef.current?.destroy();
       mergeViewRef.current = null;
     };
-  }, [diff, diffMode, effectiveLoading, collapseUnchanged, theme]);
+  }, [diff, effectiveDiffMode, effectiveLoading, collapseUnchanged, theme]);
 
   const jumpChunk = (dir: "prev" | "next") => {
     const view = unifiedViewRef.current ?? mergeViewRef.current?.b;
@@ -213,16 +216,18 @@ export function DiffViewer({
 
           <div className="w-[1px] h-[14px] bg-[#D1D1D1] mx-0.5 shrink-0" />
 
-          {/* Unified / Side-by-side 经典下拉样式切换 */}
-          <button
-            type="button"
-            onClick={() => setDiffMode(diffMode === "unified" ? "side-by-side" : "unified")}
-            className="idea-control-surface h-[20px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[2px] flex items-center gap-1.5 text-[11px] text-[#000000] whitespace-nowrap shrink-0"
-            title={t("git.diff.switchMode")}
-          >
-            <span>{diffMode === "unified" ? t("git.diff.unified") : t("git.diff.sideBySide")}</span>
-            <ChevronDown size={10} className="text-[#6E6E6E] shrink-0" />
-          </button>
+          {/* Unified / Side-by-side 经典下拉样式切换（窄屏强制 Unified） */}
+          {!isNarrow && (
+            <button
+              type="button"
+              onClick={() => setDiffMode(diffMode === "unified" ? "side-by-side" : "unified")}
+              className="idea-control-surface h-[20px] px-2 bg-white border border-[#C4C4C4] hover:border-[#87AFDA] rounded-[2px] flex items-center gap-1.5 text-[11px] text-[#000000] whitespace-nowrap shrink-0"
+              title={t("git.diff.switchMode")}
+            >
+              <span>{diffMode === "unified" ? t("git.diff.unified") : t("git.diff.sideBySide")}</span>
+              <ChevronDown size={10} className="text-[#6E6E6E] shrink-0" />
+            </button>
+          )}
 
           <button
             type="button"

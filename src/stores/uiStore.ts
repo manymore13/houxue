@@ -6,6 +6,7 @@ import type {
   LeftToolTab,
   LocalChangesViewMode,
   MarkdownViewMode,
+  MobilePane,
   NewEntryMode,
   PlatformInfo,
   ProjectOpenMode,
@@ -13,6 +14,7 @@ import type {
   SettingsTab,
   ThemeId,
 } from "../types/models";
+import { COMPACT_VIEWPORT_MAX_WIDTH } from "../hooks/useNarrowViewport";
 
 export interface IdeSettings {
   theme: ThemeId;
@@ -105,6 +107,7 @@ interface UiState {
   leftTab: LeftToolTab;
   bottomOpen: boolean;
   bottomTab: BottomToolTab;
+  mobileActivePane: MobilePane;
   markdownMode: MarkdownViewMode;
   htmlPreviewMode: MarkdownViewMode;
   htmlPreviewVersion: number;
@@ -173,6 +176,7 @@ interface UiState {
   setLeftOpen: (open: boolean) => void;
   toggleBottomTab: (tab: BottomToolTab) => void;
   setBottomOpen: (open: boolean) => void;
+  setMobileActivePane: (pane: MobilePane) => void;
   openGitAndFocusCommit: () => void;
   setMarkdownMode: (mode: MarkdownViewMode) => void;
   setHtmlPreviewMode: (mode: MarkdownViewMode) => void;
@@ -248,6 +252,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   leftTab: "project",
   bottomOpen: true,
   bottomTab: "git",
+  mobileActivePane: "editor",
   markdownMode: "preview",
   htmlPreviewMode: "preview",
   htmlPreviewVersion: 0,
@@ -298,6 +303,17 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   toggleLeftTab: (tab) => {
     const { leftOpen, leftTab, zenMode } = get();
+    const isCompact =
+      typeof window !== "undefined" && window.innerWidth < COMPACT_VIEWPORT_MAX_WIDTH;
+    if (isCompact) {
+      set({
+        zenMode: false,
+        zenSnapshot: null,
+        leftTab: tab,
+        mobileActivePane: "files",
+      });
+      return;
+    }
     if (zenMode) {
       set({ zenMode: false, zenSnapshot: null, leftOpen: true, leftTab: tab });
       return;
@@ -313,6 +329,17 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   toggleBottomTab: (tab) => {
     const { bottomOpen, bottomTab, zenMode } = get();
+    const isCompact =
+      typeof window !== "undefined" && window.innerWidth < COMPACT_VIEWPORT_MAX_WIDTH;
+    if (isCompact) {
+      set({
+        zenMode: false,
+        zenSnapshot: null,
+        bottomTab: tab,
+        mobileActivePane: tab === "terminal" ? "terminal" : "git",
+      });
+      return;
+    }
     if (zenMode) {
       set({ zenMode: false, zenSnapshot: null, bottomOpen: true, bottomTab: tab });
       return;
@@ -326,12 +353,21 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   setBottomOpen: (open) => set({ bottomOpen: open }),
 
+  setMobileActivePane: (pane) =>
+    set((s) => ({
+      mobileActivePane: pane,
+      ...(pane === "git" ? { bottomTab: "git" as const } : {}),
+      ...(pane === "terminal" ? { bottomTab: "terminal" as const } : {}),
+      ...(s.zenMode ? { zenMode: false, zenSnapshot: null } : {}),
+    })),
+
   openGitAndFocusCommit: () =>
     set((s) => ({
       zenMode: false,
       zenSnapshot: null,
       bottomOpen: true,
       bottomTab: "git",
+      mobileActivePane: "git",
       commitFocusTrigger: s.commitFocusTrigger + 1,
     })),
 

@@ -71,9 +71,9 @@ export function QuickOpenModal() {
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) setVisible(false);
       }}
-      className="fixed inset-0 z-50 bg-black/15 flex items-start justify-center pt-[12vh]"
+      className="fixed inset-0 z-50 bg-black/15 flex items-start justify-center pt-2 sm:pt-[12vh] px-2 sm:px-0"
     >
-      <div className="w-[580px] max-w-[92vw] bg-white border border-[#C4C4C4] rounded-[2px] shadow-xl overflow-hidden text-[12px]">
+      <div className="w-full sm:w-[580px] max-w-[96vw] sm:max-w-[92vw] max-h-[88dvh] flex flex-col bg-white border border-[#C4C4C4] rounded-[2px] shadow-xl overflow-hidden text-[12px]">
         <div className="h-[34px] px-3 border-b border-[#D1D1D1] flex items-center gap-2 bg-[#F2F2F2]">
           <Search size={14} strokeWidth={1.6} className="text-inkMuted shrink-0" />
           <input

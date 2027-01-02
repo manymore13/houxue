@@ -1362,8 +1362,80 @@ html.platform-mobile .houxue-titlebar {
 
 /* Comfortable touch targets for form controls in dialogs and settings. */
 .platform-mobile input:not([type="checkbox"]):not([type="radio"]),
-.platform-mobile select {
+.platform-mobile select,
+html[data-viewport-tier="compact"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-viewport-tier="compact"] select {
   min-height: calc(34px * var(--ui-row-scale, 1));
+}
+
+/* Also enlarge splitter hit areas on coarse-pointer (touch) browsers. */
+@media (pointer: coarse) {
+  .houxue-splitter-v::before,
+  .houxue-splitter-h::before {
+    content: "";
+    position: absolute;
+    background-color: transparent;
+  }
+  .houxue-splitter-v::before {
+    top: 0;
+    bottom: 0;
+    left: -7px;
+    right: -7px;
+  }
+  .houxue-splitter-h::before {
+    left: 0;
+    right: 0;
+    top: -7px;
+    bottom: -7px;
+  }
+}
+
+/* Prevent horizontal overflow inside Settings/dialog forms on compact portrait. */
+html[data-viewport-tier="compact"] [role="dialog"] select,
+html[data-viewport-tier="compact"] [role="dialog"] input[type="text"],
+html[data-viewport-tier="compact"] [role="dialog"] input[type="number"] {
+  max-width: 100%;
+}
+
+/* Darcula dark theme overrides for compact mobile bottom navigation, action sheet & touch key bar. */
+html[data-theme="darcula"] .houxue-mobile-nav {
+  background-color: #3c3f41;
+  border-color: #323232;
+}
+html[data-theme="darcula"] .houxue-mobile-nav button {
+  color: #a9b7c6;
+}
+html[data-theme="darcula"] .houxue-mobile-nav button[aria-current="page"] {
+  color: #589df6;
+  background-color: #4b4f52;
+}
+html[data-theme="darcula"] .idea-context-sheet {
+  background-color: #3c3f41;
+  border-color: #555555;
+}
+html[data-theme="darcula"] .houxue-touch-keybar {
+  background-color: #3c3f41;
+  border-color: #323232;
+}
+html[data-theme="darcula"] .houxue-touch-key {
+  background-color: #4b4f52;
+  border-color: #5e6060;
+  color: #bbbbbb;
+}
+
+/* Prevent iOS Safari auto-zoom on focused inputs on compact touch screens. */
+@media (pointer: coarse) {
+  html[data-viewport-tier="compact"] input:not([type="checkbox"]):not([type="radio"]),
+  html[data-viewport-tier="compact"] textarea,
+  html[data-viewport-tier="compact"] select {
+    font-size: 16px;
+  }
+}
+
+/* Comfortable checkbox hit target on compact touch screens. */
+html[data-viewport-tier="compact"] input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
 }
 
 /* Suppress the WebView's native long-press callout; the app owns the gesture

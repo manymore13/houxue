@@ -19,6 +19,7 @@ import { openContextMenu } from "../../stores/contextMenuStore";
 import type { TerminalShell } from "../../types/models";
 import { useUiStore } from "../../stores/uiStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { useMobileLayout, useTouchInput } from "../../hooks/useNarrowViewport";
 import { usePlatform } from "../../hooks/usePlatform";
 
 interface TermTab {
@@ -306,6 +307,9 @@ function XtermInstance({
 }
 
 export function TerminalPanel() {
+  const mobileLayout = useMobileLayout();
+  const isMobileUi = mobileLayout !== "none";
+  const isTouchInput = useTouchInput();
   const rootPath = useWorkspaceStore((s) => s.rootPath) ?? "";
   const setBottomOpen = useUiStore((s) => s.setBottomOpen);
   const { supportsLocalPty } = usePlatform();
@@ -471,14 +475,16 @@ export function TerminalPanel() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setBottomOpen(false)}
-          className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
-          title={t("terminal.hideTitle")}
-        >
-          <Minus size={12} strokeWidth={1.5} />
-        </button>
+        {!isMobileUi && (
+          <button
+            type="button"
+            onClick={() => setBottomOpen(false)}
+            className="p-1 rounded-[4px] hover:bg-hover text-inkMuted hover:text-ink"
+            title={t("terminal.hideTitle")}
+          >
+            <Minus size={12} strokeWidth={1.5} />
+          </button>
+        )}
       </div>
 
       <div className="flex-1 min-h-0 overflow-hidden bg-editor">
@@ -496,6 +502,47 @@ export function TerminalPanel() {
           />
         ))}
       </div>
+
+      {(isMobileUi || isTouchInput) && (
+        <div
+          className="houxue-touch-keybar houxue-no-print shrink-0 px-1.5 py-1.5 flex items-center gap-1 overflow-x-auto m-no-scrollbar select-none"
+          style={{
+            backgroundColor: "var(--m-surface)",
+            borderTop: "1px solid var(--m-border)",
+          }}
+        >
+          {[
+            { label: "Esc", seq: "\x1b" },
+            { label: "Tab", seq: "\t" },
+            { label: "^C", seq: "\x03" },
+            { label: "↑", seq: "\x1b[A" },
+            { label: "↓", seq: "\x1b[B" },
+            { label: "←", seq: "\x1b[D" },
+            { label: "→", seq: "\x1b[C" },
+            { label: "clear", seq: "clear\r" },
+          ].map((k) => (
+            <button
+              key={k.label}
+              type="button"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const activeTab = tabs.find((item) => item.id === activeId);
+                if (activeTab?.ptyId) {
+                  void backend.ptyWrite(activeTab.ptyId, k.seq);
+                }
+              }}
+              style={{
+                backgroundColor: "var(--m-surface-subtle)",
+                borderColor: "var(--m-border)",
+                color: "var(--m-text)",
+              }}
+              className="m-pressable flex-1 h-[34px] min-w-[34px] px-1.5 rounded-[8px] border text-[12px] font-mono flex items-center justify-center touch-manipulation"
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

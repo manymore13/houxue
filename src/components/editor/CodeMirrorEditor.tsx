@@ -158,11 +158,17 @@ function getLanguageExtension(filename: string, isLarge: boolean): Extension {
 
 interface Props {
   tab: TabItem;
+  hideLineNumbers?: boolean;
   onRegisterView?: (view: EditorView | null) => void;
   onEditorScroll?: (topLine: number) => void;
 }
 
-export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props) {
+export function CodeMirrorEditor({
+  tab,
+  hideLineNumbers = false,
+  onRegisterView,
+  onEditorScroll,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const stateCacheRef = useRef<Map<string, EditorState>>(new Map());
@@ -251,7 +257,7 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
       doc: t.content,
       extensions: [
         lineNumCompartmentRef.current.of(
-          ui.showLineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : [],
+          ui.showLineNumbers && !hideLineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : [],
         ),
         activeLineCompartmentRef.current.of(
           ui.highlightActiveLine ? highlightActiveLine() : [],
@@ -401,7 +407,7 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
           !tab.isLarge && wordWrap ? EditorView.lineWrapping : [],
         ),
         lineNumCompartmentRef.current.reconfigure(
-          showLineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : [],
+          showLineNumbers && !hideLineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : [],
         ),
         activeLineCompartmentRef.current.reconfigure(
           highlightActiveLineOpt ? highlightActiveLine() : [],
@@ -420,6 +426,7 @@ export function CodeMirrorEditor({ tab, onRegisterView, onEditorScroll }: Props)
     tabSize,
     wordWrap,
     showLineNumbers,
+    hideLineNumbers,
     highlightActiveLineOpt,
     tab.isReadOnly,
     tab.path,

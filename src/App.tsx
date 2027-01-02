@@ -18,7 +18,7 @@ import { useWorkspaceStore } from "./stores/workspaceStore";
 import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
 import { useFsSync } from "./hooks/useFsSync";
 import { useLongPressMenu } from "./hooks/useLongPressMenu";
-import { useNarrowViewport, useViewportTier } from "./hooks/useNarrowViewport";
+import { useMobileLayout, useNarrowViewport, useViewportTier } from "./hooks/useNarrowViewport";
 import { useKeyboardInset } from "./hooks/useKeyboardInset";
 import { applyUiFontToDocument } from "./utils/uiFont";
 import { isSamePath } from "./utils/pathUtils";
@@ -29,6 +29,7 @@ import { WebDemoBanner } from "./components/chrome/WebDemoBanner";
 import { BreadcrumbToolbar } from "./components/chrome/BreadcrumbToolbar";
 import { BottomToolBar } from "./components/chrome/BottomToolBar";
 import { StatusBar } from "./components/chrome/StatusBar";
+import { MobileShell } from "./components/mobile/MobileShell";
 import { ToolWindowRail } from "./components/sidebar/ToolWindowRail";
 import { ProjectTree } from "./components/sidebar/ProjectTree";
 import { OutlinePanel } from "./components/sidebar/OutlinePanel";
@@ -103,6 +104,8 @@ export default function App() {
   const setWindowFocused = useUiStore((s) => s.setWindowFocused);
 
   const viewportTier = useViewportTier();
+  const mobileLayout = useMobileLayout();
+  const isMobileShell = mobileLayout !== "none";
   const isNarrow = useNarrowViewport();
   const keyboardInset = useKeyboardInset();
 
@@ -169,10 +172,14 @@ export default function App() {
     };
   }, []);
 
-  // Expose the detected platform & viewport tier to CSS so layout/inset rules can branch on them
+  // Expose the detected platform, viewport tier & mobile layout to CSS
   useEffect(() => {
     document.documentElement.dataset.viewportTier = viewportTier;
   }, [viewportTier]);
+
+  useEffect(() => {
+    document.documentElement.dataset.mobileLayout = mobileLayout;
+  }, [mobileLayout]);
 
   useEffect(() => {
     if (!platformInfo) return;
@@ -192,7 +199,7 @@ export default function App() {
   // Lazy-activate Terminal only when the platform supports one (desktop PTY or
   // mobile built-in Workspace Shell).
   useEffect(() => {
-    if (!platformInfo) return;
+    if (!platformInfo || isMobileShell) return;
     const canHostTerminal = platformInfo.supportsTerminal ?? true;
     if (bottomTab === "terminal" && !canHostTerminal) {
       toggleBottomTab("git");
@@ -201,7 +208,7 @@ export default function App() {
     if (bottomOpen && bottomTab === "terminal" && canHostTerminal) {
       setTerminalActivated(true);
     }
-  }, [bottomOpen, bottomTab, platformInfo, rootPath]);
+  }, [bottomOpen, bottomTab, isMobileShell, platformInfo, rootPath, toggleBottomTab]);
 
   // Window focus/blur awareness, auto-save on blur & unsaved-changes guard on exit
   useEffect(() => {
@@ -427,96 +434,102 @@ export default function App() {
       {/* Web Demo 沙盒提示条（仅 VITE_WEB_DEMO=true 构建时渲染） */}
       {import.meta.env.VITE_WEB_DEMO === "true" && <WebDemoBanner />}
 
-      {/* 区域 1：自定义标题栏 + 经典菜单栏 (28px) */}
-      <TitleMenuBar />
+      {isMobileShell ? (
+        <MobileShell orientation={mobileLayout} keyboardInset={keyboardInset} />
+      ) : (
+        <>
+          {/* 区域 1：自定义标题栏 + 经典菜单栏 (28px) */}
+          <TitleMenuBar />
 
-      {/* 区域 2：面包屑 + Git 微胶囊工具栏 (28px)，Zen 模式隐藏 */}
-      {!zenMode && (
-        <div className="houxue-no-print">
-          <BreadcrumbToolbar />
-        </div>
-      )}
-
-      {/* 中间核心工作区 */}
-      <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {/* 区域 3：22px 竖排 Tool Window 条 */}
-        {!zenMode && (
-          <div className="houxue-no-print flex">
-            <ToolWindowRail />
-          </div>
-        )}
-
-        {/* 区域 4：左侧可折叠侧边栏（窄视口下降级为覆盖式抽屉） */}
-        {!zenMode && leftOpen && (
-          <>
-            {isNarrow && (
-              <div
-                onPointerDown={() => setLeftOpen(false)}
-                className="houxue-no-print absolute inset-0 z-30 bg-black/20"
-              />
-            )}
-            <aside
-              style={{
-                width: `${isNarrow ? Math.min(leftWidth, 320) : leftWidth}px`,
-              }}
-              className={`houxue-no-print h-full shrink-0 overflow-hidden ${
-                isNarrow
-                  ? "absolute inset-y-0 left-0 z-40 bg-[#F2F2F2] shadow-lg"
-                  : ""
-              }`}
-            >
-              {leftTab === "project" ? <ProjectTree /> : <OutlinePanel />}
-            </aside>
-            {!isNarrow && (
-              <div
-                onPointerDown={startLeftDrag}
-                onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
-                title={t("app.resizeSidebar")}
-                className={`houxue-no-print houxue-splitter-v ${draggingLeft ? "dragging" : ""}`}
-              />
-            )}
-          </>
-        )}
-
-        {/* 右侧主体：编辑器 + 底部可折叠面板 */}
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
-          <EditorWorkspace />
-
-          {!zenMode && bottomOpen && (
-            <>
-              <div
-                onPointerDown={startBottomDrag}
-                onDoubleClick={() => setBottomHeight(DEFAULT_BOTTOM_HEIGHT)}
-                title={t("app.resizePanel")}
-                className={`houxue-no-print houxue-splitter-h ${draggingBottom ? "dragging" : ""}`}
-              />
-              <section
-                style={{ height: `${bottomHeight}px` }}
-                className="houxue-no-print w-full shrink-0 overflow-hidden border-t border-[#D1D1D1]"
-              >
-                <div className={bottomTab === "git" ? "h-full" : "hidden"}>
-                  <GitPanel />
-                </div>
-                {terminalActivated && (
-                  <div className={bottomTab === "terminal" ? "h-full" : "hidden"}>
-                    <TerminalPanel key={rootPath ?? ""} />
-                  </div>
-                )}
-              </section>
-            </>
+          {/* 区域 2：面包屑 + Git 微胶囊工具栏 (28px)，Zen 模式隐藏 */}
+          {!zenMode && (
+            <div className="houxue-no-print">
+              <BreadcrumbToolbar />
+            </div>
           )}
-        </main>
-      </div>
 
-      {/* 区域 7a：底部工具窗口切换条 (22px) */}
-      {!zenMode && (
-        <div className="houxue-no-print">
-          <BottomToolBar />
-        </div>
+          {/* 中间核心工作区 */}
+          <div className="flex-1 min-h-0 flex overflow-hidden relative">
+            {/* 区域 3：22px 竖排 Tool Window 条 */}
+            {!zenMode && (
+              <div className="houxue-no-print flex">
+                <ToolWindowRail />
+              </div>
+            )}
+
+            {/* 区域 4：左侧可折叠侧边栏（窄视口下降级为覆盖式抽屉） */}
+            {!zenMode && leftOpen && (
+              <>
+                {isNarrow && (
+                  <div
+                    onPointerDown={() => setLeftOpen(false)}
+                    className="houxue-no-print absolute inset-0 z-30 bg-black/20"
+                  />
+                )}
+                <aside
+                  style={{
+                    width: `${isNarrow ? Math.min(leftWidth, 320) : leftWidth}px`,
+                  }}
+                  className={`houxue-no-print h-full shrink-0 overflow-hidden ${
+                    isNarrow
+                      ? "absolute inset-y-0 left-0 z-40 bg-[#F2F2F2] shadow-lg"
+                      : ""
+                  }`}
+                >
+                  {leftTab === "project" ? <ProjectTree /> : <OutlinePanel />}
+                </aside>
+                {!isNarrow && (
+                  <div
+                    onPointerDown={startLeftDrag}
+                    onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
+                    title={t("app.resizeSidebar")}
+                    className={`houxue-no-print houxue-splitter-v ${draggingLeft ? "dragging" : ""}`}
+                  />
+                )}
+              </>
+            )}
+
+            {/* 右侧主体：编辑器 + 底部可折叠面板 */}
+            <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+              <EditorWorkspace />
+
+              {!zenMode && bottomOpen && (
+                <>
+                  <div
+                    onPointerDown={startBottomDrag}
+                    onDoubleClick={() => setBottomHeight(DEFAULT_BOTTOM_HEIGHT)}
+                    title={t("app.resizePanel")}
+                    className={`houxue-no-print houxue-splitter-h ${draggingBottom ? "dragging" : ""}`}
+                  />
+                  <section
+                    style={{ height: `${bottomHeight}px` }}
+                    className="houxue-no-print w-full shrink-0 overflow-hidden border-t border-[#D1D1D1]"
+                  >
+                    <div className={bottomTab === "git" ? "h-full" : "hidden"}>
+                      <GitPanel />
+                    </div>
+                    {terminalActivated && (
+                      <div className={bottomTab === "terminal" ? "h-full" : "hidden"}>
+                        <TerminalPanel key={rootPath ?? ""} />
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+            </main>
+          </div>
+
+          {/* 区域 7a：底部工具窗口切换条 (22px) */}
+          {!zenMode && (
+            <div className="houxue-no-print">
+              <BottomToolBar />
+            </div>
+          )}
+
+          {/* 区域 7b：底部状态栏 (22px) */}
+          <StatusBar />
+        </>
       )}
-
-      {/* 区域 7b：底部状态栏 (22px) */}
-      <StatusBar />
 
       {/* 快捷弹窗与轻量提示 */}
       <QuickOpenModal />
