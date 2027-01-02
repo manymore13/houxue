@@ -65,7 +65,16 @@ jobs:
         run: |
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;26.1.10909125"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/26.1.10909125" >> "$GITHUB_ENV"
+          NDK_DIR="$ANDROID_HOME/ndk/26.1.10909125"
+          TOOLCHAIN_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          # NDK r23+ dropped target-prefixed ranlib/ar in favor of llvm-ranlib/llvm-ar,
+          # which vendored openssl-src's Makefile still invokes during install_dev.
+          for triple in aarch64-linux-android arm-linux-androideabi armv7a-linux-androideabi x86_64-linux-android; do
+            ln -sf "$TOOLCHAIN_BIN/llvm-ranlib" "$TOOLCHAIN_BIN/${triple}-ranlib"
+            ln -sf "$TOOLCHAIN_BIN/llvm-ar" "$TOOLCHAIN_BIN/${triple}-ar"
+          done
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "$TOOLCHAIN_BIN" >> "$GITHUB_PATH"
 
       - name: Resolve Rust target triple
         id: targets
